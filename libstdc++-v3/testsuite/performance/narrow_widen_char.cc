@@ -37,7 +37,7 @@ int main()
   resource_counter resource;
   const long iters = 200000000;
   char bufin[] = "This was an attempt to bypass string construction just for test.";
-  char bufout[sizeof(bufin) + 1];
+  char bufout[sizeof(bufin)];
 
   locale loc;
   const ctype<char>& ct = use_facet<ctype<char> >(loc);
