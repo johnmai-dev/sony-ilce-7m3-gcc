@@ -42,7 +42,7 @@ int main()
   start_counters(time, resource);
   for (int i = 0; i < iterations; ++i)
     {
-      float f = static_cast<float>(i);
+      float f = i * 3.14159265358979323846;
       out << f << "\n";
     }
   stop_counters(time, resource);
