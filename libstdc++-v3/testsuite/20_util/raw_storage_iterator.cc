@@ -28,16 +28,17 @@ void test01()
 
   // Check for required base class.
   long l;
-  raw_storage_iterator<long*, long> rs_it(&l);
-  iterator<output_iterator_tag, void, void, void, void>* base = &rs_it;
+  typedef raw_storage_iterator<long*, long> test_iterator;
+  typedef iterator<output_iterator_tag, void, void, void, void> base_iterator;
+  test_iterator rs_it(&l);
+  base_iterator* base = &rs_it;
 
   // Check for required typedefs
-  typedef raw_storage_iterator<long*, long>::value_type value_type;
-  typedef raw_storage_iterator<long*, long>::difference_type difference_type;
-  typedef raw_storage_iterator<long*, long>::pointer pointer;
-  typedef raw_storage_iterator<long*, long>::reference reference;
-  typedef raw_storage_iterator<long*, long>::iterator_category iteratory_category;
-
+  typedef test_iterator::value_type value_type;
+  typedef test_iterator::difference_type difference_type;
+  typedef test_iterator::pointer pointer;
+  typedef test_iterator::reference reference;
+  typedef test_iterator::iterator_category iteratory_category;
 }
 
 int main() 
