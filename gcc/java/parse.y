@@ -644,7 +644,7 @@ simple_name:
 	identifier		/* Default rule */
 	{
 	  if (strchr (IDENTIFIER_POINTER (EXPR_WFL_NODE ($$)), '$'))
-	    parse_error_context ($$, "Invalide name `%s'",
+	    parse_error_context ($$, "Invalid type name `%s'",
 				 IDENTIFIER_POINTER (EXPR_WFL_NODE ($$)));
 	}
 ;
