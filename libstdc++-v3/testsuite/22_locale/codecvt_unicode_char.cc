@@ -97,8 +97,6 @@ void test01()
 
   bool 			test = true;
   const ext_type* 	e_lit = "black pearl jasmine tea";
-  const ext_type*       efrom_next;
-  const int_type*       ifrom_next;
   int 			size = strlen(e_lit);
 
   int_type 		i_lit_base[24] = 
@@ -108,6 +106,8 @@ void test01()
   };
   const int_type* 	i_lit = i_lit_base;
 
+  const ext_type*       efrom_next;
+  const int_type*       ifrom_next;
   ext_type* 		e_arr = new ext_type[size + 1];
   ext_type*		eto_next;
   int_type* 		i_arr = new int_type[size + 1];
@@ -130,7 +130,7 @@ void test01()
   VERIFY( ito_next == i_arr + size );
 
   // out
-  unicode_codecvt::state_type state02;
+  unicode_codecvt::state_type state02("UNICODE", "ISO_8859-1");
   initialize_state(state02);  
   result r2 = cvt.out(state02, i_lit, i_lit + size, ifrom_next, 
 		       e_arr, e_arr + size, eto_next);
@@ -141,7 +141,7 @@ void test01()
 
   // unshift
   ext_traits::copy(e_arr, e_lit, size);
-  unicode_codecvt::state_type state03;
+  unicode_codecvt::state_type state03("UNICODE", "ISO_8859-1");
   initialize_state(state03);
   result r3 = cvt.unshift(state03, e_arr, e_arr + size, eto_next);
   VERIFY( r3 == codecvt_base::noconv );
@@ -153,7 +153,7 @@ void test01()
 
   VERIFY( !cvt.always_noconv() );
 
-  unicode_codecvt::state_type state04;
+  unicode_codecvt::state_type state04("UNICODE", "ISO_8859-1");
   initialize_state(state04);
   int j = cvt.length(state03, e_lit, e_lit + size, 5);
   VERIFY( j == 5 );
