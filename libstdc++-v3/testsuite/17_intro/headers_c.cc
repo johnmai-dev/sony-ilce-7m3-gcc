@@ -1,6 +1,6 @@
 // 2000-12-20 bkoz
 
-// Copyright (C) 2000 Free Software Foundation, Inc.
+// Copyright (C) 2000, 2001 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the
@@ -20,6 +20,7 @@
 
 // 17.4.1.2 Headers
 
+// This file tests C inclusion then C++ inclusion.
 
 // "C" headers
 #include <assert.h>
@@ -39,7 +40,7 @@
 #include <string.h>
 #include <time.h>
 
-// "C" headers
+// C++ headers
 #include <cassert>
 #include <cctype>
 #include <cerrno>
@@ -61,10 +62,9 @@
 #include <bits/c++config.h>
 #if _GLIBCPP_USE_WCHAR_T
   #include <wchar.h>
-  #include <cwchar>
   #include <wctype.h>
+  #include <cwchar>
   #include <cwctype>
 #endif
 
 int main() { }
-
