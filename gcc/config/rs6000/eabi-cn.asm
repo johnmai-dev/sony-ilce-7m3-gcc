@@ -93,3 +93,17 @@ __SBSS2_END__:
 	.globl	__EXCEPT_END__
 	.type	__EXCEPT_END__,@object
 __EXCEPT_END__:
+
+# Tail of __init used for static constructors in Solaris
+	.section ".init","ax"
+	lwz 0,12(1)
+	mtlr 0
+	addi 1,1,8
+	blr
+
+# Tail of __fini used for static destructors in Solaris
+	.section ".fini","ax"
+	lwz 0,12(1)
+	mtlr 0
+	addi 1,1,8
+	blr
