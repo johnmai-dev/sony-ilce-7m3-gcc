@@ -32,7 +32,9 @@
 #include <locale>
 #include <testsuite_hooks.h>
 
-class gnu_ctype: public std::ctype<char> { };
+typedef char char_type;
+typedef std::char_traits<char_type> traits_type;
+class gnu_ctype: public std::ctype<char_type> { };
 
 // These two macros take a ctype mask, a string and a pointer within
 // the string that the scan function should return, usually either the
@@ -40,25 +42,27 @@ class gnu_ctype: public std::ctype<char> { };
 // below.
 #define VERIFY_SCAN_IS(MASK, STRING, EXPECTED) \
   VERIFY(gctype.scan_is((MASK), (STRING), \
-			(STRING)+strlen(STRING)) == (EXPECTED))
+			(STRING) + traits_type::length(STRING)) == (EXPECTED))
 #define VERIFY_SCAN_NOT(MASK, STRING, EXPECTED) \
   VERIFY(gctype.scan_not((MASK), (STRING), \
-			 (STRING)+strlen(STRING)) == (EXPECTED))
+			 (STRING) + traits_type::length(STRING)) == (EXPECTED))
 
 // Sanity check scan_is() and scan_not().
 void test01()
 {
-  const char *const ca = "aaaaa";
-  const char *const cz = "zzzzz";
-  const char *const cA = "AAAAA";
-  const char *const cZ = "ZZZZZ";
-  const char *const c0 = "00000";
-  const char *const c9 = "99999";
-  const char *const cs = "     ";
-  const char *const xf = "fffff";
-  const char *const xF = "FFFFF";
-  const char *const p1 = "!!!!!";
-  const char *const p2 = "/////";
+  bool test = true;
+
+  const char_type *const ca = "aaaaa";
+  const char_type *const cz = "zzzzz";
+  const char_type *const cA = "AAAAA";
+  const char_type *const cZ = "ZZZZZ";
+  const char_type *const c0 = "00000";
+  const char_type *const c9 = "99999";
+  const char_type *const cs = "     ";
+  const char_type *const xf = "fffff";
+  const char_type *const xF = "FFFFF";
+  const char_type *const p1 = "!!!!!";
+  const char_type *const p2 = "/////";
   
   gnu_ctype gctype;
 
