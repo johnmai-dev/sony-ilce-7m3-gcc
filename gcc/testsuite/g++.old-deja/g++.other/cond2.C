@@ -1,11 +1,26 @@
-// Build don't link:
-// Origin: Loring Holden <lsh@cs.brown.edu>
+// Build don't run:
+// Origin: Mark Mitchell <mark@codesourcery.com>
 
-class Wpt {};
+template <class T>
+void f (T&) ;
 
-class RAYhit {
-   protected:
-      Wpt       _nearpt;
-   public:
-      Wpt       surf        () const { return true ? Wpt(): _nearpt; } 
-};
+template <>
+void f (void (&)()) 
+{
+}
+
+void g () 
+{
+}
+
+void h ()
+{
+}
+
+bool b;
+
+int main ()
+{
+  f (b ? g : h);
+}
+
