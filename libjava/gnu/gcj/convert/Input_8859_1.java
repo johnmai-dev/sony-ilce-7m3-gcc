@@ -1,4 +1,4 @@
-/* Copyright (C) 1999  Free Software Foundation
+/* Copyright (C) 1999, 2000  Free Software Foundation
 
    This file is part of libgcj.
 
@@ -9,7 +9,7 @@ details.  */
 package gnu.gcj.convert;
 
 /**
- * Convert ISO-Latin-1 (8851-1) text to Unicode.
+ * Convert ISO-Latin-1 (8859-1) text to Unicode.
  * @author Per Bothner <bothner@cygnus.com>
  * @date March 1999.
  */
