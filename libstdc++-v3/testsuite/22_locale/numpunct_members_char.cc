@@ -75,19 +75,12 @@ void test01()
 
   VERIFY( dp2 != dp3 );
   VERIFY( th2 != th3 );
-#if 0
-  // XXX isn't actually supported right now.
-  VERIFY( t2 != t3 );
-  VERIFY( f2 != f3 );
-#endif
 
   VERIFY( dp2 != dp4 );
   VERIFY( th2 != th4 );
-#if 0
-  // XXX isn't actually supported right now.
-  VERIFY( t2 != t3 );
-  VERIFY( f2 != f3 );
-#endif
+  // XXX This isn't actually supported right now.
+  // VERIFY( t2 != t3 );
+  // VERIFY( f2 != f3 );
 }
 
 int main()
