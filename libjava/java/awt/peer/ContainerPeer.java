@@ -12,7 +12,6 @@ import java.awt.Insets;
 
 public interface ContainerPeer extends ComponentPeer
 {
-  Insets insets();
   Insets getInsets();
   void beginValidate();
   void endValidate();
