@@ -27,11 +27,9 @@
 
 #include <vector>
 #include <set>
-#include <list>
 #include <sstream>
 #include <testsuite_performance.h>
 
-// adjust for your setup
 static const unsigned max_size = 1000000; // avoid excessive swap file use!
 static const unsigned iterations = 10;    // make results less random while
 static const unsigned step = 50000;       // keeping the total time reasonable
@@ -45,37 +43,20 @@ int main()
   resource_counter resource;
 
   typedef set<unsigned>  the_set;
-  typedef list<unsigned> the_list;
 
   vector<unsigned> v(max_size, 0);
   for (unsigned i = 0; i != max_size; ++i)
     v[i] = i; // initialize sorted array
 
-  report_header(__FILE__, "set:");
   for (unsigned count = step; count <= max_size; count += step)
     {
       ostringstream oss;
       oss << count;
 
-      // measure set construction time
+      // measure set construction time (linear in count (Table 69))
       start_counters(time, resource);
       for (unsigned i = 0; i != iterations; ++i)
 	the_set(v.begin(), v.begin() + count);
-      stop_counters(time, resource);
-      report_performance(__FILE__, oss.str(), time, resource);
-      clear_counters(time, resource);
-    }
-
-  report_header(__FILE__, "list:");
-  for (unsigned count = step; count <= max_size; count += step)
-    {
-      ostringstream oss;
-      oss << count;
-
-      // measure list construction time (surely linear in count)
-      start_counters(time, resource);
-      for (unsigned i = 0; i != iterations; ++i)
-	the_list(v.begin(), v.begin() + count);
       stop_counters(time, resource);
       report_performance(__FILE__, oss.str(), time, resource);
       clear_counters(time, resource);
