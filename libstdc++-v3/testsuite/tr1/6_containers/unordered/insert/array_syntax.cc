@@ -44,7 +44,7 @@ void test01()
   VERIFY(m.begin()->second == 17);
   VERIFY(m["red"] == 17);
 
-  m["blue"] == 9;
+  m["blue"] = 9;
   VERIFY(m.size() == 2);
   VERIFY(m["blue"] == 9);
 
