@@ -43,9 +43,22 @@ void test01()
   // sanity check the constructed locale has the specialized facet.
   VERIFY( has_facet<gnu_codecvt>(loc) );
 
-  const ccodecvt& cvt01 = use_facet<ccodecvt>(cloc); 
-  const gnu_codecvt& cvt02 = use_facet<gnu_codecvt>(loc); 
-  // VERIFY( cvt01.id != cvt02.id ); // XXX no way to do this, really :(
+  try 
+    { const ccodecvt& cvt01 = use_facet<ccodecvt>(cloc); }
+  catch(...)
+    { VERIFY( false ); }
+
+  try
+    { const gnu_codecvt& cvt02 = use_facet<gnu_codecvt>(loc); } 
+  catch(...)
+    { VERIFY( false ); }
+
+  try 
+    { const ccodecvt& cvt03 = use_facet<gnu_codecvt>(cloc); }
+  catch(bad_cast& obj)
+    { VERIFY( true ); }
+    catch(...)
+    { VERIFY( false ); }
 }
 
 int main ()
