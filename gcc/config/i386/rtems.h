@@ -32,3 +32,4 @@ Boston, MA 02111-1307, USA.  */
 #define TARGET_MEM_FUNCTIONS
 #endif
 
+/* end of i386/rtems.h */
