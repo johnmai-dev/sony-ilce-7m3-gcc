@@ -47,9 +47,9 @@ int main (void)
 { 
   check_vect ();
   
-  return main1 (100, 100);
-  return main1 (0, 15);
+  main1 (100, 100);
+  main1 (0, 15);
 }
 
-/* { dg-final { scan-tree-dump-times "vectorized 3 loops" 1 "vect" { xfail {! vect_reduction} } } } */
+/* { dg-final { scan-tree-dump-times "vectorized 3 loops" 1 "vect" { xfail i?86-*-* x86_64-*-* } } } */
 /* { dg-final { cleanup-tree-dump "vect" } } */
