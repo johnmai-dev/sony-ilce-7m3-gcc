@@ -3,6 +3,9 @@
 
 /* { dg-do compile } */
 /* { dg-options "-Wsign-compare" } */
+/* This test would fail on targets with short enums being default.  See
+   compare9.c.  */
+/* { dg-skip-if "" { arm*-*-eabi* arm*-*-symbianelf* }  { "*" } { "" } } */
 
 int tf = 1;
 
