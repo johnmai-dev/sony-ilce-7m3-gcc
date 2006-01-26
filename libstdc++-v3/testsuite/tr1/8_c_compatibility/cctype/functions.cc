@@ -1,3 +1,5 @@
+// { dg-do compile }
+
 // 2006-01-25  Paolo Carlini  <pcarlini@suse.de>
 //
 // Copyright (C) 2006 Free Software Foundation, Inc.
@@ -22,17 +24,12 @@
 
 #include <tr1/cctype>
 
-void test01(int r = 0)
+void test01()
 {
 #if _GLIBCXX_USE_C99_CTYPE_TR1
-  r = std::tr1::isblank(0);
-#else
-  r = 0;
-#endif
-}
 
-int main()
-{
-  test01();
-  return 0;
+  int ch = 0, r;
+  r = std::tr1::isblank(ch);
+
+#endif
 }
