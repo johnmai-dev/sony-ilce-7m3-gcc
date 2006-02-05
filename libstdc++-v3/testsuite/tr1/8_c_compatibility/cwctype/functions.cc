@@ -28,7 +28,7 @@
 
 void test01()
 {
-#if _GLIBCXX_USE_C99_WCTYPE_TR1
+#if _GLIBCXX_HAVE_ISWBLANK
 
   std::wint_t ch = 0;
   int ret;

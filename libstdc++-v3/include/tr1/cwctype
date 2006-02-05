@@ -40,21 +40,17 @@
 
 #include <cwctype>
 
-#if _GLIBCXX_USE_C99_WCTYPE_TR1
-
-#undef iswblank
-
 // namespace std::tr1
 namespace std
 {
 _GLIBCXX_BEGIN_NAMESPACE(tr1)
 
-  using ::iswblank;
+#if _GLIBCXX_HAVE_ISWBLANK
+  using std::iswblank;
+#endif  
 
 _GLIBCXX_END_NAMESPACE
 }
-
-#endif
 
 #endif
 
