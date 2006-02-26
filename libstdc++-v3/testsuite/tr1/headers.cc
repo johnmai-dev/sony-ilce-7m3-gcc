@@ -29,6 +29,7 @@
 #include <tr1/cmath>
 #include <tr1/complex>
 #include <tr1/cstdarg>
+#include <tr1/cstdbool>
 #include <tr1/cstdint>
 #include <tr1/cstdio>
 #include <tr1/cstdlib>
@@ -44,6 +45,7 @@
 #include <tr1/math.h>
 #include <tr1/memory>
 #include <tr1/stdarg.h>
+#include <tr1/stdbool.h>
 #include <tr1/stdint.h>
 #include <tr1/stdio.h>
 #include <tr1/stdlib.h>
