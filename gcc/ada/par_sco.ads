@@ -211,4 +211,7 @@ package Par_SCO is
    --  unit U in the ALI file, as recorded by previous calls to SCO_Record,
    --  possibly modified by calls to Set_SCO_Condition.
 
+   procedure pscos;
+   --  Debugging procedure to output contents of SCO binary tables in SCOs
+
 end Par_SCO;
