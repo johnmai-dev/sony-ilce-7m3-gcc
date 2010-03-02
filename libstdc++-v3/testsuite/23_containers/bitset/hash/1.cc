@@ -1,4 +1,3 @@
-// { dg-do compile }
 // { dg-options "-std=gnu++0x" }
 
 // Copyright (C) 2010 Free Software Foundation, Inc.
@@ -20,8 +19,27 @@
 
 #include <bitset>
 
-// bitset hash
-std::hash<std::bitset<0>>    h1;
-std::hash<std::bitset<10>>   h2;
-std::hash<std::bitset<100>>  h3;
-std::hash<std::bitset<1000>> h4;
+void test01()
+{
+  std::bitset<0>    b0;
+  std::hash<std::bitset<0>>    h0;
+  h0(b0);
+
+  std::bitset<10>   b1;
+  std::hash<std::bitset<10>>   h1;
+  h1(b1);
+
+  std::bitset<100>  b2;
+  std::hash<std::bitset<100>>  h2;
+  h2(b2);
+
+  std::bitset<1000> b3;
+  std::hash<std::bitset<1000>> h3;
+  h3(b3);
+}
+
+int main()
+{
+  test01();
+  return 0;
+}
