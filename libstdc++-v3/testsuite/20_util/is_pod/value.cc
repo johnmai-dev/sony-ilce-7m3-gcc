@@ -22,6 +22,34 @@
 #include <testsuite_hooks.h>
 #include <testsuite_tr1.h>
 
+struct NType   // neither trivial nor standard-layout
+{
+  int i;
+  int j;
+  virtual ~NType();
+};
+
+struct TType   // trivial but not standard-layout
+{
+  int i;
+
+private:
+  int j;
+};
+
+struct SLType  // standard-layout but not trivial
+{
+  int i;
+  int j;
+  ~SLType();
+};
+
+struct PODType // both trivial and standard-layout
+{
+  int i;
+  int j;
+};
+
 void test01()
 {
   bool test __attribute__((unused)) = true;
@@ -43,8 +71,12 @@ void test01()
   VERIFY( (test_category<is_pod, int (ClassType::*[2][3])>(true)) );
   VERIFY( (test_category<is_pod, int (ClassType::*[][2][3]) (int)>(true)) );
   VERIFY( (test_category<is_pod, ClassType>(true)) );
+  VERIFY( (test_category<is_pod, PODType>(true)) );
 
   VERIFY( (test_category<is_pod, void>(false)) );
+  VERIFY( (test_category<is_pod, NType>(false)) );
+  VERIFY( (test_category<is_pod, TType>(false)) );
+  VERIFY( (test_category<is_pod, SLType>(false)) );
 }
 
 int main()
