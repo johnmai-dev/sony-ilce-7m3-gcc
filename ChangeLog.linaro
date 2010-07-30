@@ -1,5 +1,14 @@
 2010-07-15  Jie Zhang  <jie@codesourcery.com>
 
+	Backport from mainline (originally from Sourcery G++ 4.4):
+
+	gcc/
+	2010-07-07  Jie Zhang  <jie@codesourcery.com>
+	* genautomata.c (output_automata_list_min_issue_delay_code):
+	Correctly decompress min_issue_delay.
+
+2010-07-15  Jie Zhang  <jie@codesourcery.com>
+
 	Issue #8980
 
 	Backport from mainline (originally from Sourcery G++ 4.4):
