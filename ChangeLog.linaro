@@ -1,3 +1,16 @@
+2010-08-02  Ulrich Weigand  <uweigand@de.ibm.com>
+
+	LP: #604874
+	Backport from mainline:
+
+	gcc/cp/
+	PR c++/45112
+	* decl.c (duplicate_decls): Merge DECL_USER_ALIGN and DECL_PACKED.
+
+	gcc/testsuite/
+	PR c++/45112
+	* testsuite/g++.dg/pr45112.C: New test.
+
 2010-07-15  Jie Zhang  <jie@codesourcery.com>
 
 	Backport from mainline (originally from Sourcery G++ 4.4):
