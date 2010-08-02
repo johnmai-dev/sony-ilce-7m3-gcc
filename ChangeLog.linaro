@@ -1,5 +1,21 @@
 2010-07-15  Jie Zhang  <jie@codesourcery.com>
 
+	Issue #8497, #8893
+
+	Backport from mainline (originally from Sourcery G++ 4.4):
+
+	gcc/
+	2010-07-12  Jie Zhang  <jie@codesourcery.com>
+	* config/arm/arm.c (arm_get_frame_offsets): Don't use r3 to
+	align the stack when it's going to be saved.
+
+	gcc/testsuite/
+	2010-07-12  Jie Zhang  <jie@codesourcery.com>
+	* gcc.target/arm/interrupt-1.c: New test.
+	* gcc.target/arm/interrupt-2.c: New test.
+
+2010-07-15  Jie Zhang  <jie@codesourcery.com>
+
 	Backport from mainline (originally from Sourcery G++ 4.4):
 
 	gcc/
