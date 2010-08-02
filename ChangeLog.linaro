@@ -1,3 +1,12 @@
+2010-07-15  Yao Qi  <yao@codesourcery.com>
+
+	Merge from Sourcery G++ 4.4:
+
+	2010-02-25  Maxim Kuvyrkov  <maxim@codesourcery.com>
+
+	gcc/
+	* tree.c (initializer_zerop): Handle STRING_CST.
+
 2010-07-15  Sandra Loosemore  <sandra@codesourcery.com>
 
 	Backport from mainline:
