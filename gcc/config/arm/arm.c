@@ -16538,7 +16538,7 @@ arm_hard_regno_mode_ok (unsigned int regno, enum machine_mode mode)
 	return mode == SImode;
 
       if (IS_IWMMXT_REGNUM (regno))
-	return VALID_IWMMXT_REG_MODE (mode);
+	return VALID_IWMMXT_REG_MODE (mode) && mode != SImode;
     }
   
   /* We allow almost any value to be stored in the general registers.
