@@ -328,6 +328,9 @@
   HOST_WIDE_INT i = 1, base = 0;
   rtx elt;
 
+  if (low_irq_latency)
+    return false;
+
   if (count <= 1
       || GET_CODE (XVECEXP (op, 0, 0)) != SET)
     return false;
@@ -384,6 +387,9 @@
   rtx dest_addr;
   HOST_WIDE_INT i = 1, base = 0;
   rtx elt;
+
+  if (low_irq_latency)
+    return false;
 
   if (count <= 1
       || GET_CODE (XVECEXP (op, 0, 0)) != SET)
