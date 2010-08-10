@@ -1,3 +1,10 @@
+2010-08-10  Andrew Stubbs  <ams@codesourcery.com>
+
+	GCC Linaro 4.5-2010.08-1 released.
+
+	gcc/
+	*REVISION: Update.
+
 2010-08-06  Yao Qi  <yao@codesourcery.com>
 
 	LP: #612011
