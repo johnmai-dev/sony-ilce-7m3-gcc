@@ -1,5 +1,18 @@
 2010-07-26  Julian Brown  <julian@codesourcery.com>
 
+	Merge from Sourcery G++ 4.4:
+
+	2010-02-04  Daniel Jacobowitz  <dan@codesourcery.com>
+
+	Issue #7197 - backtrace() through throw()
+
+	libstdc++-v3/
+	* libsupc++/eh_personality.cc (PERSONALITY_FUNCTION): For
+	ARM EABI, skip handlers for _US_VIRTUAL_UNWIND_FRAME
+	| _US_FORCE_UNWIND.
+
+2010-07-26  Julian Brown  <julian@codesourcery.com>
+
 	Backport from FSF mainline:
 
 	2010-02-03  Daniel Gutson  <dgutson@codesourcery.com>
