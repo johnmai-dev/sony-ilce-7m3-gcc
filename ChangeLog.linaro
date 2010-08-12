@@ -2,6 +2,18 @@
 
 	Backport from FSF mainline:
 
+	2010-02-03  Daniel Gutson  <dgutson@codesourcery.com>
+
+	Issue #6472
+
+	gcc/
+	* config/arm/lib1funcs.asm (__ARM_ARCH__): __ARM_ARCH_7EM__
+	added to the preprocessor condition.
+
+2010-07-26  Julian Brown  <julian@codesourcery.com>
+
+	Backport from FSF mainline:
+
 	gcc/
 	* config/arm/thumb2.md (*thumb2_addsi3_compare0): New.
 	(*thumb2_addsi3_compare0_scratch): New.
