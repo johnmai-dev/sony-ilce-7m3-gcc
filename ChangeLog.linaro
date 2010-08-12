@@ -1,5 +1,16 @@
 2010-07-26  Julian Brown  <julian@codesourcery.com>
 
+	Merge from Sourcery G++ 4.4:
+	
+	2009-08-26  Kazu Hirata  <kazu@codesourcery.com>
+
+	Issue #6089
+	gcc/
+	* config/arm/arm.c (arm_rtx_costs_1): Don't special case for
+	Thumb-2 in the MINUS case.
+
+2010-07-26  Julian Brown  <julian@codesourcery.com>
+
 	Backport from FSF mainline:
 
 	gcc/
