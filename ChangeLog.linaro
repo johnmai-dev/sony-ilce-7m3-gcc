@@ -1,6 +1,18 @@
 2010-07-26  Julian Brown  <julian@codesourcery.com>
 
 	Merge from Sourcery G++ 4.4:
+
+	gcc/
+	* config/arm/arm.c (arm_override_options): Override alignments if
+	tuning for Cortex-A8.
+	(create_fix_barrier, arm_reorg): If aligning to jumps or loops,
+	make labels have a size.
+	* config/arm/arm.md (VUNSPEC_ALIGN16, VUNSPEC_ALIGN32): New constants.
+	(align_16, align_32): New patterns.
+
+2010-07-26  Julian Brown  <julian@codesourcery.com>
+
+	Merge from Sourcery G++ 4.4:
 	
 	Mark Shinwell  <shinwell@codesourcery.com>
 
