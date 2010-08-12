@@ -435,6 +435,9 @@ extern int arm_tune_xscale;
 /* Nonzero if tuning for stores via the write buffer.  */
 extern int arm_tune_wbuf;
 
+/* Nonzero if tuning for Cortex-A5.  */
+extern int arm_tune_cortex_a5;
+
 /* Nonzero if tuning for Cortex-A9.  */
 extern int arm_tune_cortex_a9;
 
@@ -2222,7 +2225,8 @@ typedef struct
 /* Try to generate sequences that don't involve branches, we can then use
    conditional instructions */
 #define BRANCH_COST(speed_p, predictable_p) \
-  (TARGET_32BIT ? (TARGET_THUMB2 && optimize_size ? 1 : 4) \
+  (TARGET_32BIT ? ((arm_tune_cortex_a5 && !optimize_size) ? 0 \
+		   : (TARGET_THUMB2 && optimize_size ? 1 : 4)) \
 		: (optimize > 0 ? 2 : 0))
 
 /* Position Independent Code.  */
