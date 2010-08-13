@@ -432,6 +432,20 @@
 	  (const_string "yes")
 	  (const_string "no"))))
 
+; Specifies which machine an alternative is tuned for.  Used to compute
+; attribute ENABLED.
+(define_attr "alt_tune" "all,onlya8,nota8" (const_string "all"))
+
+(define_attr "enabled" ""
+  (cond [(and (eq_attr "alt_tune" "onlya8")
+	      (not (eq_attr "tune" "cortexa8")))
+	 (const_int 0)
+
+	 (and (eq_attr "alt_tune" "nota8")
+	      (eq_attr "tune" "cortexa8"))
+	 (const_int 0)]
+	(const_int 1)))
+
 (include "arm-generic.md")
 (include "arm926ejs.md")
 (include "arm1020e.md")
