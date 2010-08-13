@@ -1,6 +1,17 @@
 2010-07-26  Julian Brown  <julian@codesourcery.com>
 
 	Merge from Sourcery G++ 4.4:
+
+	2010-06-14  Paul Brook  <paul@codesourcery.com>
+
+	Issue #8879
+	gcc/
+	* config/arm/arm.c (use_vfp_abi): Add sorry() for Thumb-1
+	hard-float ABI.
+
+2010-07-26  Julian Brown  <julian@codesourcery.com>
+
+	Merge from Sourcery G++ 4.4:
 	
 	2010-06-12  Jie Zhang  <jie@codesourcery.com>
 
