@@ -1,5 +1,19 @@
 2010-07-26  Julian Brown  <julian@codesourcery.com>
 
+	Merge from Sourcery G++ 4.4:
+
+	2010-02-15  Julian Brown  <julian@codesourcery.com>
+
+	Issue #7486
+
+	gcc/
+	* config/arm/arm.c (arm_libcall_uses_aapcs_base)
+	(arm_init_cumulative_args): Use correct ABI for double-precision
+	helper functions in hard-float mode if only single-precision
+	arithmetic is supported in hardware.
+
+2010-07-26  Julian Brown  <julian@codesourcery.com>
+
 	Backport from FSF mainline:
 
 	Julian Brown  <julian@codesourcery.com>
