@@ -2,6 +2,16 @@
 
 	Merge from Sourcery G++ 4.4:
 
+	2010-02-23  Julian Brown  <julian@codesourcery.com>
+
+	gcc/
+	* calls.c (precompute_register_parameters): Avoid generating a
+	register move if optimizing for size.
+
+2010-07-26  Julian Brown  <julian@codesourcery.com>
+
+	Merge from Sourcery G++ 4.4:
+
 	2010-02-15  Julian Brown  <julian@codesourcery.com>
 
 	Issue #7486
