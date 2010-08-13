@@ -5,6 +5,16 @@
 	2010-02-23  Julian Brown  <julian@codesourcery.com>
 
 	gcc/
+	* config/arm/arm.c (thumb2_size_rtx_costs): New.
+	(arm_rtx_costs): Call above for Thumb-2.
+
+2010-07-26  Julian Brown  <julian@codesourcery.com>
+
+	Merge from Sourcery G++ 4.4:
+
+	2010-02-23  Julian Brown  <julian@codesourcery.com>
+
+	gcc/
 	* calls.c (precompute_register_parameters): Avoid generating a
 	register move if optimizing for size.
 
