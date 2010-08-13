@@ -2,6 +2,16 @@
 
 	Merge from Sourcery G++ 4.4:
 	
+	2010-06-12  Jie Zhang  <jie@codesourcery.com>
+
+	gcc/
+	* config/arm/vfp.md (arm_movsi_vfp): Set neon_type correctly
+	for neon_ldr and neon_str instructions.
+
+2010-07-26  Julian Brown  <julian@codesourcery.com>
+
+	Merge from Sourcery G++ 4.4:
+	
 	2010-04-11  Julian Brown  <julian@codesourcery.com>
 
 	Issue #7326
