@@ -1,3 +1,11 @@
+2010-07-28  Julian Brown  <julian@codesourcery.com>
+
+	Backport from FSF mainline:
+
+	gcc/
+	* config/arm/thumb2.md (*thumb2_movdf_soft_insn): Fix alternatives
+	for pool ranges.
+
 2010-07-26  Julian Brown  <julian@codesourcery.com>
 
 	Merge from Sourcery G++ 4.4:
