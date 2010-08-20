@@ -1,3 +1,11 @@
+2010-08-04  Mark Mitchell  <mark@codesourcery.com>
+
+	Backport from mainline:
+
+	gcc/testsuite/
+	2010-08-04  Daniel Gutson  <dgutson@codesourcery.com>
+	* g++.dg/warn/miss-format-1.C: Update line number.
+
 2010-08-04  Julian Brown  <julian@codesourcery.com>
 
 	gcc/
