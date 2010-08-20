@@ -1,3 +1,12 @@
+2010-08-13  Jie Zhang  <jie@codesourcery.com>
+
+	Backport from mainline:
+
+	gcc/
+	2010-08-13  Jie Zhang  <jie@codesourcery.com>
+	* config/arm/arm.md (cstoredf4): Only valid when
+	!TARGET_VFP_SINGLE.
+
 2010-08-12  Jie Zhang  <jie@codesourcery.com>
 
 	Backport from mainline:
