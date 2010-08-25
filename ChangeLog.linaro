@@ -1,5 +1,17 @@
 2010-08-25  Andrew Stubbs  <ams@codesourcery.com>
 
+	Backport from FSF:
+
+	2010-08-25  Julian Brown  <julian@codesourcery.com>
+
+	* config/arm/arm.c (arm_issue_rate): Return 2 for Cortex-A5.
+	* config/arm/arm.md (generic_sched): No for Cortex-A5.
+	(generic_vfp): Likewise.
+	(cortex-a5.md): Include.
+	* config/arm/cortex-a5.md: New.
+
+2010-08-25  Andrew Stubbs  <ams@codesourcery.com>
+
 	Revert:
 
 	2010-07-26  Julian Brown  <julian@codesourcery.com>
