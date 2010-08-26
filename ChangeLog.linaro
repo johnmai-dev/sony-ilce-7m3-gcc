@@ -1,6 +1,14 @@
 2010-08-26  Paul Brook  <paul@codesourcery.com>
 
 	Merge from Sourcery G++ 4.3/4.4:
+	Issue #1510
+	2007-04-27  Paul Brook  <paul@codesourcery.com>
+	gcc/
+	* cse.c (cse_process_notes): Make sure PLUS are canonical.
+
+2010-08-26  Paul Brook  <paul@codesourcery.com>
+
+	Merge from Sourcery G++ 4.3/4.4:
 	2007-03-30  Paul Brook  <paul@codesourcery.com>
 	gcc/
 	* calls.c (store_one_arg): Check alignment of mode used for save.
