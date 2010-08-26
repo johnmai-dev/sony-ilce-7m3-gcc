@@ -1,3 +1,10 @@
+2010-08-26  Paul Brook  <paul@codesourcery.com>
+
+	Merge from Sourcery G++ 4.3/4.4:
+	2007-03-30  Paul Brook  <paul@codesourcery.com>
+	gcc/
+	* calls.c (store_one_arg): Check alignment of mode used for save.
+
 2010-08-26  Maciej Rozycki  <macro@codesourcery.com>
 
 	Merge from Sourcery G++ 4.4:
