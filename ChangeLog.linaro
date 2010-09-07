@@ -1,3 +1,14 @@
+2010-09-07  Andrew Stubbs  <ams@codesourcery.com>
+
+	Backport from gcc-patches:
+	http://gcc.gnu.org/ml/gcc-patches/2010-06/msg00658.html
+
+	gcc/
+	2010-06-07  Matthias Klose  <doko@ubuntu.com>
+	PR bootstrap/43847
+	* configure.ac (--enable-plugin): Enhance for cross builds.
+	* configure: Regenerate.
+
 2010-09-06  Mark Mitchell  <mark@codesourcery.com>
 
 	Issue #9022
