@@ -1,5 +1,10 @@
 2010-09-10  Andrew Stubbs  <ams@codesourcery.com>
 
+	gcc/
+	* REVISION: Bump version.
+
+2010-09-10  Andrew Stubbs  <ams@codesourcery.com>
+
 	GCC Linaro 4.5-2010.09-0 released.
 
 	gcc/
