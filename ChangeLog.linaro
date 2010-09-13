@@ -1,5 +1,12 @@
 2010-09-13  Andrew Stubbs  <ams@codesourcery.com>
 
+	GCC Linaro 4.5-2010.09-1 released.
+
+	gcc/
+	* REVISION: Update.
+
+2010-09-13  Andrew Stubbs  <ams@codesourcery.com>
+
 	Backport from FSF:
 
 	2010-09-13  Marcus Shawcroft  <marcus.shawcroft@arm.com>
