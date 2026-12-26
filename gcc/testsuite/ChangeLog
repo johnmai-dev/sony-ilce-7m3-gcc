@@ -1,3 +1,9 @@
+2011-03-02  Richard Sandiford  <richard.sandiford@linaro.org>
+
+	PR rtl-optimization/47925
+	* cse.c (count_reg_usage): Don't ignore the SET_DEST of instructions
+	with side effects.  Remove the more-specific check for volatile asms.
+
 2010-07-31  Release Manager
 
 	* GCC 4.5.1 released.
