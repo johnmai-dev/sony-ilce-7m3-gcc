@@ -1,5 +1,5 @@
 /* { dg-do compile } */
-/* { dg-options "-O2 -fpredictive-commoning -fdump-tree-pcom-details" } */
+/* { dg-options "-O2 -fpredictive-commoning -fdump-tree-pcom-details --param max-unroll-times=3" } */
 
 int a[1000], b[1000];
 

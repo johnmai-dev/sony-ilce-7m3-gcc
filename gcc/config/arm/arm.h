@@ -634,15 +634,21 @@ extern int low_irq_latency;
 /* Align definitions of arrays, unions and structures so that
    initializations and copies can be made more efficient.  This is not
    ABI-changing, so it only affects places where we can see the
-   definition.  */
-#define DATA_ALIGNMENT(EXP, ALIGN)					\
-  ((((ALIGN) < BITS_PER_WORD)                                           \
+   definition. Increasing the alignment tends to introduce padding,
+   so don't do this when optimizing for size/conserving stack space. */
+#define ARM_EXPAND_ALIGNMENT(COND, EXP, ALIGN)				\
+  (((COND) && ((ALIGN) < BITS_PER_WORD)					\
     && (TREE_CODE (EXP) == ARRAY_TYPE					\
 	|| TREE_CODE (EXP) == UNION_TYPE				\
 	|| TREE_CODE (EXP) == RECORD_TYPE)) ? BITS_PER_WORD : (ALIGN))
 
+/* Align global data. */
+#define DATA_ALIGNMENT(EXP, ALIGN)			\
+  ARM_EXPAND_ALIGNMENT(!optimize_size, EXP, ALIGN)
+
 /* Similarly, make sure that objects on the stack are sensibly aligned.  */
-#define LOCAL_ALIGNMENT(EXP, ALIGN) DATA_ALIGNMENT(EXP, ALIGN)
+#define LOCAL_ALIGNMENT(EXP, ALIGN)				\
+  ARM_EXPAND_ALIGNMENT(!flag_conserve_stack, EXP, ALIGN)
 
 /* Setting STRUCTURE_SIZE_BOUNDARY to 32 produces more efficient code, but the
    value set in previous versions of this toolchain was 8, which produces more
@@ -1137,6 +1143,9 @@ extern int arm_structure_size_boundary;
   ((MODE) == TImode || (MODE) == EImode || (MODE) == OImode \
    || (MODE) == CImode || (MODE) == XImode)
 
+/* The register numbers in sequence, for passing to arm_gen_load_multiple.  */
+extern int arm_regs_in_sequence[];
+
 /* The order in which register should be allocated.  It is good to use ip
    since no saving is required (though calls clobber it) and it never contains
    function parameters.  It is quite good to use lr since other calls may
@@ -1390,6 +1399,11 @@ enum reg_class
     ? GENERAL_REGS : NO_REGS)					\
    : THUMB_SECONDARY_INPUT_RELOAD_CLASS (CLASS, MODE, X)))
 
+#define SIGN_MAG_LOW_ADDR_BITS(VAL, N)					\
+      (((VAL) & ((1 << (N)) - 1))					\
+       ? (((VAL) & ((1 << ((N) + 1)) - 1)) ^ (1 << (N))) - (1 << (N))	\
+       : 0)
+
 /* Try a machine-dependent way of reloading an illegitimate address
    operand.  If we find one, push the reload and jump to WIN.  This
    macro is used in only one place: `find_reloads_address' in reload.c.
@@ -1409,26 +1423,135 @@ enum reg_class
 	  HOST_WIDE_INT val = INTVAL (XEXP (X, 1));			   \
 	  HOST_WIDE_INT low, high;					   \
 									   \
-	  if (MODE == DImode || (MODE == DFmode && TARGET_SOFT_FLOAT))	   \
-	    low = ((val & 0xf) ^ 0x8) - 0x8;				   \
-	  else if (TARGET_MAVERICK && TARGET_HARD_FLOAT)		   \
-	    /* Need to be careful, -256 is not a valid offset.  */	   \
-	    low = val >= 0 ? (val & 0xff) : -((-val) & 0xff);		   \
-	  else if (TARGET_REALLY_IWMMXT && MODE == SImode)		   \
-	    /* Need to be careful, -1024 is not a valid offset.  */	   \
-	    low = val >= 0 ? (val & 0x3ff) : -((-val) & 0x3ff);		   \
-	  else if (MODE == SImode					   \
-		   || (MODE == SFmode && TARGET_SOFT_FLOAT)		   \
-		   || ((MODE == HImode || MODE == QImode) && ! arm_arch4)) \
-	    /* Need to be careful, -4096 is not a valid offset.  */	   \
-	    low = val >= 0 ? (val & 0xfff) : -((-val) & 0xfff);		   \
-	  else if ((MODE == HImode || MODE == QImode) && arm_arch4)	   \
-	    /* Need to be careful, -256 is not a valid offset.  */	   \
-	    low = val >= 0 ? (val & 0xff) : -((-val) & 0xff);		   \
-	  else if (GET_MODE_CLASS (MODE) == MODE_FLOAT			   \
-		   && TARGET_HARD_FLOAT && TARGET_FPA)			   \
-	    /* Need to be careful, -1024 is not a valid offset.  */	   \
-	    low = val >= 0 ? (val & 0x3ff) : -((-val) & 0x3ff);		   \
+	  /* Detect coprocessor load/stores.  */			   \
+	  bool coproc_p = ((TARGET_HARD_FLOAT				   \
+			    && (TARGET_VFP || TARGET_FPA || TARGET_MAVERICK) \
+			    && (mode == SFmode || mode == DFmode	   \
+				|| (mode == DImode && TARGET_MAVERICK)))   \
+			   || (TARGET_REALLY_IWMMXT			   \
+			       && VALID_IWMMXT_REG_MODE (mode))		   \
+			   || (TARGET_NEON				   \
+			       && (VALID_NEON_DREG_MODE (mode)		   \
+				   || VALID_NEON_QREG_MODE (mode))));	   \
+									   \
+	  /* For some conditions, bail out when lower two bits are	   \
+	     unaligned.  */						   \
+	  if ((val & 0x3) != 0						   \
+	      /* Coprocessor load/store indexes are 8-bits + '00'	   \
+		 appended.  */						   \
+	      && (coproc_p 						   \
+		  /* For DI, and DF under soft-float: */		   \
+		  || ((mode == DImode || mode == DFmode)		   \
+		      /* Without ldrd, we use stm/ldm, which does not	   \
+			 fair well with unaligned bits.  */		   \
+		      && (! TARGET_LDRD					   \
+			  /* Thumb-2 ldrd/strd is [-1020,+1020] in	   \
+			     steps of 4.  */				   \
+			  || TARGET_THUMB2))))				   \
+	    break;						   	   \
+									   \
+	  /* When breaking down a [reg+index] reload address into	   \
+	     [(reg+high)+low], of which the (reg+high) gets turned into	   \
+	     a reload add insn, we try to decompose the index into	   \
+	     high/low values that can often also lead to better reload	   \
+	     CSE.  For example:						   \
+		     ldr r0, [r2, #4100]  // Offset too large		   \
+		     ldr r1, [r2, #4104]  // Offset too large		   \
+									   \
+	     is best reloaded as:					   \
+		     add t1, r2, #4096					   \
+		     ldr r0, [t1, #4]					   \
+		     add t2, r2, #4096					   \
+		     ldr r1, [t2, #8]					   \
+									   \
+	     which post-reload CSE can simplify in most cases to eliminate \
+	     the second add instruction:				   \
+		     add t1, r2, #4096					   \
+		     ldr r0, [t1, #4]					   \
+		     ldr r1, [t1, #8]					   \
+									   \
+	     The idea here is that we want to split out the bits of the	   \
+	     constant as a mask, rather than as subtracting the maximum	   \
+	     offset that the respective type of load/store used can	   \
+	     handle.							   \
+									   \
+	     When encountering negative offsets, we can still utilize it   \
+	     even if the overall offset is positive; sometimes this may	   \
+	     lead to an immediate that can be constructed with fewer	   \
+	     instructions.  For example:				   \
+		     ldr r0, [r2, #0x3FFFFC]				   \
+									   \
+	     This is best reloaded as:					   \
+		     add t1, r2, #0x400000				   \
+		     ldr r0, [t1, #-4]					   \
+									   \
+	     The trick for spotting this for a load insn with N bits of	   \
+	     offset (i.e. bits N-1:0) is to look at bit N; if it is set,   \
+	     then chose a negative offset that is going to make bit N and  \
+	     all the bits below it become zero in the remainder part.	   \
+									   \
+	     The SIGN_MAG_LOW_ADDR_BITS macro below implements this,	   \
+	     with respect to sign-magnitude addressing (i.e. separate	   \
+	     +- bit, or 1's complement), used in most cases of ARM	   \
+	     load/store instructions.  */				   \
+									   \
+	  if (coproc_p)							   \
+	    {								   \
+	      low = SIGN_MAG_LOW_ADDR_BITS (val, 10);			   \
+									   \
+	      /* NEON quad-word load/stores are made of two double-word	   \
+		 accesses, so the valid index range is reduced by 8.	   \
+		 Treat as 9-bit range if we go over it.  */		   \
+	      if (TARGET_NEON && VALID_NEON_QREG_MODE (mode) && low >= 1016) \
+		low = SIGN_MAG_LOW_ADDR_BITS (val, 9);			   \
+	    }								   \
+	  else if (GET_MODE_SIZE (mode) == 8)				   \
+	    {								   \
+	      if (TARGET_LDRD)						   \
+		low = (TARGET_THUMB2					   \
+		       ? SIGN_MAG_LOW_ADDR_BITS (val, 10)		   \
+		       : SIGN_MAG_LOW_ADDR_BITS (val, 8));		   \
+	      else							   \
+		/* For pre-ARMv5TE (without ldrd), we use ldm/stm(db/da/ib) \
+		   to access doublewords. The supported load/store offsets \
+		   are -8, -4, and 4, which we try to produce here.  */	   \
+		low = ((val & 0xf) ^ 0x8) - 0x8;			   \
+	    }								   \
+	  else if (GET_MODE_SIZE (mode) < 8)				   \
+	    {								   \
+	      /* NEON element load/stores do not have an offset.  */	   \
+	      if (TARGET_NEON_FP16 && mode == HFmode)			   \
+		break;							   \
+									   \
+	      if (TARGET_THUMB2)					   \
+		{							   \
+		  /* Thumb-2 has an asymmetrical index range of (-256,4096). \
+		     Try the wider 12-bit range first, and re-try if the   \
+		     result is out of range.  */			   \
+		  low = SIGN_MAG_LOW_ADDR_BITS (val, 12);		   \
+		  if (low < -255)					   \
+		    low = SIGN_MAG_LOW_ADDR_BITS (val, 8);		   \
+		}							   \
+	      else							   \
+		{							   \
+		  if (mode == HImode || mode == HFmode)			   \
+		    {							   \
+		      if (arm_arch4)					   \
+			low = SIGN_MAG_LOW_ADDR_BITS (val, 8);		   \
+		      else						   \
+			{						   \
+			  /* The storehi/movhi_bytes fallbacks can use	   \
+			     only [-4094,+4094] of the full ldrb/strb	   \
+			     index range.  */				   \
+			  low = SIGN_MAG_LOW_ADDR_BITS (val, 12);	   \
+			  if (low == 4095 || low == -4095)		   \
+			    break;					   \
+			}						   \
+		    }							   \
+		  else							   \
+		    low = SIGN_MAG_LOW_ADDR_BITS (val, 12);		   \
+		}							   \
+	    }								   \
 	  else								   \
 	    break;							   \
 									   \
@@ -1986,27 +2109,6 @@ typedef struct
 #ifndef TARGET_DEFAULT_WORD_RELOCATIONS
 #define TARGET_DEFAULT_WORD_RELOCATIONS 0
 #endif
-
-/* Nonzero if the constant value X is a legitimate general operand.
-   It is given that X satisfies CONSTANT_P or is a CONST_DOUBLE.
-
-   On the ARM, allow any integer (invalid ones are removed later by insn
-   patterns), nice doubles and symbol_refs which refer to the function's
-   constant pool XXX.
-
-   When generating pic allow anything.  */
-#define ARM_LEGITIMATE_CONSTANT_P(X)	(flag_pic || ! label_mentioned_p (X))
-
-#define THUMB_LEGITIMATE_CONSTANT_P(X)	\
- (   GET_CODE (X) == CONST_INT		\
-  || GET_CODE (X) == CONST_DOUBLE	\
-  || CONSTANT_ADDRESS_P (X)		\
-  || flag_pic)
-
-#define LEGITIMATE_CONSTANT_P(X)			\
-  (!arm_cannot_force_const_mem (X)			\
-   && (TARGET_32BIT ? ARM_LEGITIMATE_CONSTANT_P (X)	\
-		    : THUMB_LEGITIMATE_CONSTANT_P (X)))
 
 #ifndef SUBTARGET_NAME_ENCODING_LENGTHS
 #define SUBTARGET_NAME_ENCODING_LENGTHS
@@ -2814,5 +2916,9 @@ enum arm_builtins
 #ifndef NEED_INDICATE_EXEC_STACK
 #define NEED_INDICATE_EXEC_STACK	0
 #endif
+
+/* The maximum number of parallel loads or stores we support in an ldm/stm
+   instruction.  */
+#define MAX_LDM_STM_OPS 4
 
 #endif /* ! GCC_ARM_H */

@@ -645,7 +645,10 @@ struct gcc_target
   /* Return true if the target supports conditional execution.  */
   bool (* have_conditional_execution) (void);
 
-  /* True if the constant X cannot be placed in the constant pool.  */
+  /* See tm.texi.  */
+  bool (* legitimate_constant_p) (enum machine_mode, rtx);
+
+    /* True if the constant X cannot be placed in the constant pool.  */
   bool (* cannot_force_const_mem) (rtx);
 
   /* True if the insn X cannot be duplicated.  */

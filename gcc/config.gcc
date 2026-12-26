@@ -745,6 +745,13 @@ arm*-*-linux*)			# ARM GNU/Linux with ELF
 	    need_64bit_hwint=yes
 	    # The EABI requires the use of __cxa_atexit.
 	    default_use_cxa_atexit=yes
+
+	    # CE Linux Specific support
+	    case ${target} in
+	    arm-sony-linux-gnueabi)
+	        tm_file="$tm_file arm/sony-linux.h"
+		;;
+	    esac
 	    ;;
 	*)
 	    tmake_file="$tmake_file arm/t-linux"

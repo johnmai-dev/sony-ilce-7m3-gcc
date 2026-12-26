@@ -33,7 +33,10 @@
 
 #include <bits/c++config.h>
 #if _GLIBCXX_HAVE_FENV_H
+# undef _GLIBCXX_FENV_H
 # include_next <fenv.h>
+# undef _GLIBCXX_FENV_H
+# define _GLIBCXX_FENV_H 1
 #endif
 
 #ifdef __GXX_EXPERIMENTAL_CXX0X__

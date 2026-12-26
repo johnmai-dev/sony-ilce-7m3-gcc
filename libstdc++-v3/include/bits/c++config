@@ -39,7 +39,7 @@
 // _GLIBCXX_VISIBILITY_ATTR
 #define _GLIBCXX_HAVE_ATTRIBUTE_VISIBILITY
 
-#if _GLIBCXX_HAVE_ATTRIBUTE_VISIBILITY
+#if _GLIBCXX_HAVE_ATTRIBUTE_VISIBILITY && !defined(__ARMCC_VERSION)
 # define _GLIBCXX_VISIBILITY_ATTR(V) __attribute__ ((__visibility__ (#V)))
 #else
 // If this is not supplied by the OS-specific or CPU-specific
