@@ -27,6 +27,13 @@ MULTILIB_REUSE		=
 MULTILIB_MATCHES	=
 MULTILIB_REQUIRED	=
 
+# The Sony switches select distinct SDK roots.  Build the matching GCC
+# runtimes as well, leaving the optionless ARM926 build in the base directory.
+ifeq ($(target),arm-sony-linux-gnueabi)
+MULTILIB_OPTIONS = tarmv7a/tthumb2/tthumb2nfp
+MULTILIB_DIRNAMES = armv7a thumb2 thumb2nfp
+endif
+
 #MULTILIB_OPTIONS     += mcpu=fa606te/mcpu=fa626te/mcpu=fmp626/mcpu=fa726te
 #MULTILIB_DIRNAMES    += fa606te fa626te fmp626 fa726te
 #MULTILIB_EXCEPTIONS  += *mthumb/*mcpu=fa606te *mthumb/*mcpu=fa626te *mthumb/*mcpu=fmp626 *mthumb/*mcpu=fa726te*
