@@ -1,4 +1,4 @@
-// { dg-do assemble  }
+// { dg-do assemble }
 // g++ 1.37.1 bug 900330_02
 
 // The C++ Reference Manual says in section 13.1:
@@ -19,12 +19,12 @@ struct B {
 };
 
 struct D : public B {
-  int f(struct B);		// { dg-message "candidate is" } referred to below
+  int f(struct B);		// { dg-message "D::f|no known conversion" } referred to below
 };
 
 void h(D* pd)
 {
-  pd->f(1);		// { dg-error "no matching" } D::f(struct B) hides B::f(int)
+  pd->f(1);		// { dg-error "cannot convert" } D::f(struct B) hides B::f(int)
 }
 
 int main () { return 0; }

@@ -1,11 +1,16 @@
+/* { dg-require-effective-target trampolines } */
+
+void exit (int);
+
+void
 f (void (*func) ())
 {
   func ();
 }
 
-main ()
+int
+main (void)
 {
-#ifndef NO_TRAMPOLINES
   void t0 ()
     {
     }
@@ -23,6 +28,6 @@ main ()
   t1 ();
   t1 ();
   t2 ();
-#endif
+
   exit (0);
 }

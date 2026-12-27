@@ -1,4 +1,4 @@
-// Copyright (C) 2004, 2009 Free Software Foundation, Inc.
+// Copyright (C) 2004-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the
@@ -19,9 +19,11 @@
 // This file tests explicit instantiation of library containers
 
 #include <deque>
-#include <testsuite_hooks.h>
 #include <testsuite_api.h>
 
-// { dg-do compile }
+// { dg-options "-std=gnu++98" }
+// { dg-do compile { target c++98_only } }
 
+// N.B. Since C++11 we cannot instantiate with T == NonDefaultConstructible
+// because of [deque.cons] p4: "Requires: T shall be DefaultConstructible."
 template class std::deque<__gnu_test::NonDefaultConstructible>;

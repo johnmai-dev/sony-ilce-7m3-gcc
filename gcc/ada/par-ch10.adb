@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 B o d y                                  --
 --                                                                          --
---          Copyright (C) 1992-2009, Free Software Foundation, Inc.         --
+--          Copyright (C) 1992-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -114,6 +114,7 @@ package body Ch10 is
       Config_Pragmas     : List_Id;
       P                  : Node_Id;
       SR_Present         : Boolean;
+      No_Body            : Boolean;
 
       Cunit_Error_Flag : Boolean := False;
       --  This flag is set True if we have to scan for a compilation unit
@@ -145,12 +146,16 @@ package body Ch10 is
 
       SR_Present := False;
 
+      --  If we see a pragma No_Body, remember not to complain about no body
+
+      No_Body := False;
+
       if Token = Tok_Pragma then
          Save_Scan_State (Scan_State);
          Item := P_Pragma;
 
          if Item = Error
-           or else Pragma_Name (Item) /= Name_Source_Reference
+           or else Pragma_Name_Unmapped (Item) /= Name_Source_Reference
          then
             Restore_Scan_State (Scan_State);
 
@@ -179,8 +184,14 @@ package body Ch10 is
          Save_Scan_State (Scan_State);
          Item := P_Pragma;
 
+         if Item /= Error and then Pragma_Name_Unmapped (Item) = Name_No_Body
+         then
+            No_Body := True;
+         end if;
+
          if Item = Error
-           or else not Is_Configuration_Pragma_Name (Pragma_Name (Item))
+           or else
+             not Is_Configuration_Pragma_Name (Pragma_Name_Unmapped (Item))
          then
             Restore_Scan_State (Scan_State);
             exit;
@@ -268,10 +279,7 @@ package body Ch10 is
                Set_Private_Present (Comp_Unit_Node, True);
             end if;
 
-         elsif Token = Tok_Procedure
-           or else Token = Tok_Function
-           or else Token = Tok_Generic
-         then
+         elsif Token in Tok_Procedure | Tok_Function | Tok_Generic then
             Set_Private_Present (Comp_Unit_Node, True);
          end if;
       end if;
@@ -289,8 +297,7 @@ package body Ch10 is
 
          --  Allow task and protected for nice error recovery purposes
 
-         exit when Token = Tok_Task
-           or else Token = Tok_Protected;
+         exit when Token in Tok_Task | Tok_Protected;
 
          if Token = Tok_With then
             Error_Msg_SC ("misplaced WITH");
@@ -301,7 +308,13 @@ package body Ch10 is
 
          else
             if Operating_Mode = Check_Syntax and then Token = Tok_EOF then
-               Error_Msg_SC ("?file contains no compilation units");
+
+               --  Do not complain if there is a pragma No_Body
+
+               if not No_Body then
+                  Error_Msg_SC ("??file contains no compilation units");
+               end if;
+
             else
                Error_Msg_SC ("compilation unit expected");
                Cunit_Error_Flag := True;
@@ -344,12 +357,13 @@ package body Ch10 is
              Get_Expected_Unit_Type
                (File_Name (Current_Source_File)) = Expect_Body
          then
-            Error_Msg_BC ("keyword BODY expected here [see file name]");
+            Error_Msg_BC -- CODEFIX
+              ("keyword BODY expected here '[see file name']");
             Restore_Scan_State (Scan_State);
-            Set_Unit (Comp_Unit_Node, P_Package (Pf_Pbod));
+            Set_Unit (Comp_Unit_Node, P_Package (Pf_Pbod_Pexp));
          else
             Restore_Scan_State (Scan_State);
-            Set_Unit (Comp_Unit_Node, P_Package (Pf_Decl_Gins_Pbod_Rnam));
+            Set_Unit (Comp_Unit_Node, P_Package (Pf_Decl_Gins_Pbod_Rnam_Pexp));
          end if;
 
       elsif Token = Tok_Generic then
@@ -358,12 +372,9 @@ package body Ch10 is
       elsif Token = Tok_Separate then
          Set_Unit (Comp_Unit_Node, P_Subunit);
 
-      elsif Token = Tok_Function
-        or else Token = Tok_Not
-        or else Token = Tok_Overriding
-        or else Token = Tok_Procedure
+      elsif Token in Tok_Function | Tok_Not | Tok_Overriding | Tok_Procedure
       then
-         Set_Unit (Comp_Unit_Node, P_Subprogram (Pf_Decl_Gins_Pbod_Rnam));
+         Set_Unit (Comp_Unit_Node, P_Subprogram (Pf_Decl_Gins_Pbod_Rnam_Pexp));
 
          --  A little bit of an error recovery check here. If we just scanned
          --  a subprogram declaration (as indicated by an SIS entry being
@@ -374,15 +385,12 @@ package body Ch10 is
 
          if SIS_Entry_Active then
 
-            if Token = Tok_Begin
-               or else Token = Tok_Identifier
-               or else Token in Token_Class_Deckn
-            then
+            if Token in Tok_Begin | Tok_Identifier | Token_Class_Deckn then
                Push_Scope_Stack;
-               Scope.Table (Scope.Last).Etyp := E_Name;
-               Scope.Table (Scope.Last).Sloc := SIS_Sloc;
-               Scope.Table (Scope.Last).Ecol := SIS_Ecol;
-               Scope.Table (Scope.Last).Lreq := False;
+               Scopes (Scope.Last).Etyp := E_Name;
+               Scopes (Scope.Last).Sloc := SIS_Sloc;
+               Scopes (Scope.Last).Ecol := SIS_Ecol;
+               Scopes (Scope.Last).Lreq := False;
                SIS_Entry_Active := False;
 
                --  If we had a missing semicolon in the declaration, then
@@ -395,7 +403,8 @@ package body Ch10 is
                --  Otherwise we saved the semicolon position, so complain
 
                else
-                  Error_Msg (""";"" should be IS", SIS_Semicolon_Sloc);
+                  Error_Msg -- CODEFIX
+                    (""";"" should be IS", SIS_Semicolon_Sloc);
                end if;
 
                Body_Node := Unit (Comp_Unit_Node);
@@ -492,14 +501,12 @@ package body Ch10 is
 
       --  Another error from which it is hard to recover
 
-      if Nkind (Unit_Node) = N_Subprogram_Body_Stub
-        or else Nkind (Unit_Node) = N_Package_Body_Stub
-      then
+      if Nkind (Unit_Node) in N_Subprogram_Body_Stub | N_Package_Body_Stub then
          Cunit_Error_Flag := True;
          return Error;
       end if;
 
-      --  Only try this if we got an OK unit!
+      --  Only try this if we got an OK unit
 
       if Unit_Node /= Error then
          if Nkind (Unit_Node) = N_Subunit then
@@ -510,42 +517,57 @@ package body Ch10 is
             Unit_Node := Specification (Unit_Node);
          end if;
 
-         if Nkind (Unit_Node) = N_Package_Declaration
-           or else Nkind (Unit_Node) = N_Subprogram_Declaration
-           or else Nkind (Unit_Node) = N_Subprogram_Body
-           or else Nkind (Unit_Node) = N_Subprogram_Renaming_Declaration
+         if Nkind (Unit_Node) in N_Package_Declaration
+                               | N_Subprogram_Declaration
+                               | N_Subprogram_Body
+                               | N_Subprogram_Renaming_Declaration
          then
-            Unit_Node := Specification (Unit_Node);
-
-         elsif Nkind (Unit_Node) = N_Subprogram_Renaming_Declaration then
-            if Ada_Version = Ada_83 then
+            if Nkind (Unit_Node) = N_Subprogram_Renaming_Declaration
+              and then Ada_Version = Ada_83
+            then
                Error_Msg_N
                  ("(Ada 83) library unit renaming not allowed", Unit_Node);
             end if;
+
+            Unit_Node := Specification (Unit_Node);
          end if;
 
-         if Nkind (Unit_Node) = N_Task_Body
-           or else Nkind (Unit_Node) = N_Protected_Body
-           or else Nkind (Unit_Node) = N_Task_Type_Declaration
-           or else Nkind (Unit_Node) = N_Protected_Type_Declaration
-           or else Nkind (Unit_Node) = N_Single_Task_Declaration
-           or else Nkind (Unit_Node) = N_Single_Protected_Declaration
+         --  Disallow null procedures as library units and subunits
+
+         if Nkind (Unit_Node) = N_Procedure_Specification
+           and then Null_Present (Unit_Node)
+         then
+            Error_Msg_N
+              ("null procedure cannot be used as compilation unit", Unit_Node);
+         end if;
+
+         if Nkind (Unit_Node) in N_Task_Body
+                               | N_Protected_Body
+                               | N_Task_Type_Declaration
+                               | N_Protected_Type_Declaration
+                               | N_Single_Task_Declaration
+                               | N_Single_Protected_Declaration
          then
             Name_Node := Defining_Identifier (Unit_Node);
 
-         elsif Nkind (Unit_Node) = N_Function_Instantiation
-           or else Nkind (Unit_Node) = N_Function_Specification
-           or else Nkind (Unit_Node) = N_Generic_Function_Renaming_Declaration
-           or else Nkind (Unit_Node) = N_Generic_Package_Renaming_Declaration
-           or else Nkind (Unit_Node) = N_Generic_Procedure_Renaming_Declaration
-           or else Nkind (Unit_Node) = N_Package_Body
-           or else Nkind (Unit_Node) = N_Package_Instantiation
-           or else Nkind (Unit_Node) = N_Package_Renaming_Declaration
-           or else Nkind (Unit_Node) = N_Package_Specification
-           or else Nkind (Unit_Node) = N_Procedure_Instantiation
-           or else Nkind (Unit_Node) = N_Procedure_Specification
+         elsif Nkind (Unit_Node) in N_Function_Instantiation
+                                  | N_Function_Specification
+                                  | N_Generic_Function_Renaming_Declaration
+                                  | N_Generic_Package_Renaming_Declaration
+                                  | N_Generic_Procedure_Renaming_Declaration
+                                  | N_Package_Body
+                                  | N_Package_Instantiation
+                                  | N_Package_Renaming_Declaration
+                                  | N_Package_Specification
+                                  | N_Procedure_Instantiation
+                                  | N_Procedure_Specification
          then
             Name_Node := Defining_Unit_Name (Unit_Node);
+
+         elsif Nkind (Unit_Node) = N_Expression_Function then
+            Error_Msg_SP
+              ("expression function cannot be used as compilation unit");
+            return Comp_Unit_Node;
 
          --  Anything else is a serious error, abandon scan
 
@@ -556,7 +578,7 @@ package body Ch10 is
          Set_Sloc (Comp_Unit_Node, Sloc (Name_Node));
          Set_Sloc (Aux_Decls_Node (Comp_Unit_Node), Sloc (Name_Node));
 
-         --  Set Entity field in file table. Easier now that we have name!
+         --  Set Entity field in file table. Easier now that we have name.
          --  Note that this is also skipped if we had a bad unit
 
          if Nkind (Name_Node) = N_Defining_Program_Unit_Name then
@@ -575,12 +597,12 @@ package body Ch10 is
 
       else
          Cunit_Error_Flag := True;
-         Set_Fatal_Error (Current_Source_Unit);
+         Set_Fatal_Error (Current_Source_Unit, Error_Detected);
       end if;
 
       --  Clear away any missing semicolon indication, we are done with that
       --  unit, so what's done is done, and we don't want anything hanging
-      --  around from the attempt to parse it!
+      --  around from the attempt to parse it.
 
       SIS_Entry_Active := False;
 
@@ -632,7 +654,6 @@ package body Ch10 is
          --  Check we did not with any child units
 
          Item := First (Context_Items (Comp_Unit_Node));
-
          while Present (Item) loop
             if Nkind (Item) = N_With_Clause
               and then Nkind (Name (Item)) /= N_Identifier
@@ -706,7 +727,7 @@ package body Ch10 is
          --  cascaded messages in some situations.
 
          else
-            if not Fatal_Error (Current_Source_Unit) then
+            if Fatal_Error (Current_Source_Unit) /= Error_Detected then
                if Token in Token_Class_Cunit then
                   Error_Msg_SC
                     ("end of file expected, " &
@@ -738,7 +759,7 @@ package body Ch10 is
       --  An error resync is a serious bomb, so indicate result unit no good
 
       when Error_Resync =>
-         Set_Fatal_Error (Current_Source_Unit);
+         Set_Fatal_Error (Current_Source_Unit, Error_Detected);
          return Error;
    end P_Compilation_Unit;
 
@@ -836,14 +857,11 @@ package body Ch10 is
             end if;
 
             if Token /= Tok_With then
-               Error_Msg_SC ("unexpected LIMITED ignored");
+               Error_Msg_SC -- CODEFIX
+                 ("unexpected LIMITED ignored");
             end if;
 
-            if Ada_Version < Ada_05 then
-               Error_Msg_SP ("LIMITED WITH is an Ada 2005 extension");
-               Error_Msg_SP
-                 ("\unit must be compiled with -gnat05 switch");
-            end if;
+            Error_Msg_Ada_2005_Extension ("`LIMITED WITH`");
 
          elsif Token = Tok_Private then
             Has_Limited := False;
@@ -857,12 +875,9 @@ package body Ch10 is
 
                Restore_Scan_State (Scan_State); -- to PRIVATE
                return Item_List;
-
-            elsif Ada_Version < Ada_05 then
-               Error_Msg_SP ("`PRIVATE WITH` is an Ada 2005 extension");
-               Error_Msg_SP
-                 ("\unit must be compiled with -gnat05 switch");
             end if;
+
+            Error_Msg_Ada_2005_Extension ("`PRIVATE WITH`");
 
          else
             Has_Limited := False;
@@ -876,8 +891,7 @@ package body Ch10 is
 
                --  WITH TYPE is an obsolete GNAT specific extension
 
-               Error_Msg_SP
-                 ("`WITH TYPE` is an obsolete 'G'N'A'T extension");
+               Error_Msg_SP ("`WITH TYPE` is an obsolete 'G'N'A'T extension");
                Error_Msg_SP ("\use Ada 2005 `LIMITED WITH` clause instead");
 
                Scan;  -- past TYPE
@@ -911,7 +925,11 @@ package body Ch10 is
                   --  then the compilation of the child unit itself is the
                   --  place where such an "error" should be caught.
 
-                  Set_Name (With_Node, P_Qualified_Simple_Name);
+                  Set_Name (With_Node, P_Library_Unit_Name);
+                  if Name (With_Node) = Error then
+                     Remove (With_Node);
+                  end if;
+
                   Set_First_Name (With_Node, First_Flag);
                   Set_Limited_Present (With_Node, Has_Limited);
                   Set_Private_Present (With_Node, Has_Private);
@@ -928,10 +946,7 @@ package body Ch10 is
                   Save_Scan_State (Scan_State);
                   Scan; -- past comma
 
-                  if Token in Token_Class_Cunit
-                    or else Token = Tok_Use
-                    or else Token = Tok_Pragma
-                  then
+                  if Token in Token_Class_Cunit | Tok_Use | Tok_Pragma then
                      Restore_Scan_State (Scan_State);
                      exit;
                   end if;
@@ -944,7 +959,7 @@ package body Ch10 is
          --  Processing for USE clause
 
          elsif Token = Tok_Use then
-            Append (P_Use_Clause, Item_List);
+            P_Use_Clause (Item_List);
 
          --  Anything else is end of context clause
 
@@ -1023,16 +1038,16 @@ package body Ch10 is
       Scan; -- past SEPARATE;
 
       U_Left_Paren;
-      Set_Name (Subunit_Node, P_Qualified_Simple_Name);
+      Set_Name (Subunit_Node, P_Parent_Unit_Name);
       U_Right_Paren;
 
       Ignore (Tok_Semicolon);
 
-      if Token = Tok_Function or else Token = Tok_Procedure then
-         Body_Node := P_Subprogram (Pf_Pbod);
+      if Token in Tok_Function | Tok_Not | Tok_Overriding | Tok_Procedure then
+         Body_Node := P_Subprogram (Pf_Pbod_Pexp);
 
       elsif Token = Tok_Package then
-         Body_Node := P_Package (Pf_Pbod);
+         Body_Node := P_Package (Pf_Pbod_Pexp);
 
       elsif Token = Tok_Protected then
          Scan; -- past PROTECTED
@@ -1140,24 +1155,22 @@ package body Ch10 is
       Loc        : Source_Ptr;
       SR_Present : Boolean)
    is
-      Unum : constant Unit_Number_Type    := Get_Cunit_Unit_Number (Cunit);
-      Sind : constant Source_File_Index   := Source_Index (Unum);
-      Unam : constant Unit_Name_Type      := Unit_Name (Unum);
+      Unum : constant Unit_Number_Type  := Get_Cunit_Unit_Number (Cunit);
+      Sind : constant Source_File_Index := Source_Index (Unum);
+      Unam : constant Unit_Name_Type    := Unit_Name (Unum);
 
    begin
-      if List_Units then
-         Write_Str ("Unit ");
-         Write_Unit_Name (Unit_Name (Unum));
-         Unit_Location (Sind, Loc);
+      Write_Str ("Unit ");
+      Write_Unit_Name (Unit_Name (Unum));
+      Unit_Location (Sind, Loc);
 
-         if SR_Present then
-            Write_Str (", SR");
-         end if;
-
-         Write_Str (", file name ");
-         Write_Name (Get_File_Name (Unam, Nkind (Unit (Cunit)) = N_Subunit));
-         Write_Eol;
+      if SR_Present then
+         Write_Str (", SR");
       end if;
+
+      Write_Str (", file name ");
+      Write_Name (Get_File_Name (Unam, Nkind (Unit (Cunit)) = N_Subunit));
+      Write_Eol;
    end Unit_Display;
 
    -------------------
@@ -1173,7 +1186,7 @@ package body Ch10 is
       Write_Int (Int (Line));
 
       Write_Str (", file offset ");
-      Write_Int (Int (Loc) - Int (Source_First (Sind)));
+      Write_Int (Int (Loc - Source_First (Sind)));
    end Unit_Location;
 
 end Ch10;

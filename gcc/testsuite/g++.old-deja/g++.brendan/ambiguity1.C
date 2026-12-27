@@ -8,7 +8,7 @@ struct B {
   B (int);
 };
 
-void myfunc (const A& t0); // { dg-message "candidates" } 
+void myfunc (const A& t0); // { dg-message "note" } 
 void myfunc (const B& t0); // { dg-message "note" } 
 
 int main ()

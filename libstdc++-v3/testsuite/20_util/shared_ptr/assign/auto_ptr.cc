@@ -1,6 +1,9 @@
-// { dg-options "-std=gnu++0x" }
+// { dg-options "-Wno-deprecated-declarations" }
+// { dg-add-options using-deprecated }
+// { dg-do run { target c++11 } }
+// { dg-require-effective-target hosted }
 
-// Copyright (C) 2005, 2006, 2007, 2009 Free Software Foundation
+// Copyright (C) 2005-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the
@@ -62,7 +65,6 @@ int
 test01()
 {
   reset_count_struct __attribute__((unused)) reset;
-  bool test __attribute__((unused)) = true;
 
   std::shared_ptr<A> a(new A);
   std::auto_ptr<B> b(new B);
@@ -77,7 +79,7 @@ test01()
   return 0;
 }
 
-int 
+int
 main()
 {
   test01();

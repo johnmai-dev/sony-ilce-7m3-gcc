@@ -1,6 +1,6 @@
 // -*- C++ -*-
 
-// Copyright (C) 2007, 2008, 2009 Free Software Foundation, Inc.
+// Copyright (C) 2007-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the terms
@@ -27,11 +27,11 @@
  *  multiple sorted sequences.  Also serves for splitting such
  *  sequence sets.
  *
- *  The algorithm description can be found in 
+ *  The algorithm description can be found in
  *
  *  P. J. Varman, S. D. Scheufler, B. R. Iyer, and G. R. Ricard.
  *  Merging Multiple Lists on Hierarchical-Memory Multiprocessors.
- *  Journal of Parallel and Distributed Computing, 12(2):171–177, 1991.
+ *  Journal of Parallel and Distributed Computing, 12(2):171-177, 1991.
  *
  *  This file is a GNU parallel extension to the Standard C++ Library.
  */
@@ -46,10 +46,12 @@
 
 #include <bits/stl_algo.h>
 
-#include <parallel/sort.h>
-
 namespace __gnu_parallel
 {
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations" // *nary_function
+
   /** @brief Compare __a pair of types lexicographically, ascending. */
   template<typename _T1, typename _T2, typename _Compare>
     class _Lexicographic
@@ -102,7 +104,9 @@ namespace __gnu_parallel
       }
     };
 
-  /** 
+#pragma GCC diagnostic pop // -Wdeprecated-declarations
+
+  /**
    *  @brief Splits several sorted sequences at a certain global __rank,
    *  resulting in a splitting point for each sequence.
    *  The sequences are passed via a sequence of random-access
@@ -116,7 +120,7 @@ namespace __gnu_parallel
    *  __result will be stored in. Each element of the sequence is an
    *  iterator that points to the first element on the greater part of
    *  the respective __sequence.
-   *  @param __comp The ordering functor, defaults to std::less<_Tp>. 
+   *  @param __comp The ordering functor, defaults to std::less<_Tp>.
    */
   template<typename _RanSeqs, typename _RankType, typename _RankIterator,
             typename _Compare>
@@ -185,9 +189,12 @@ namespace __gnu_parallel
 
       __r = __rd_log2(__nmax) + 1;
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wlong-long" // LL literal
       // Pad all lists to this length, at least as long as any ns[__i],
       // equality iff __nmax = 2^__k - 1.
       __l = (1ULL << __r) - 1;
+#pragma GCC diagnostic pop
 
       for (_SeqNumber __i = 0; __i < __m; __i++)
         {
@@ -223,14 +230,14 @@ namespace __gnu_parallel
         __a[__sample[__j].second] += __n + 1;
       for (; __j < __m; __j++)
         __b[__sample[__j].second] -= __n + 1;
-      
+
       // Further refinement.
       while (__n > 0)
         {
           __n /= 2;
 
           _SeqNumber __lmax_seq = -1;  // to avoid warning
-          const _ValueType* __lmax = NULL; // impossible to avoid the warning?
+          const _ValueType* __lmax = 0; // impossible to avoid the warning?
           for (_SeqNumber __i = 0; __i < __m; __i++)
             {
               if (__a[__i] > 0)
@@ -277,7 +284,7 @@ namespace __gnu_parallel
                 std::vector<std::pair<_ValueType, _SeqNumber> >,
                 _LexicographicReverse<_ValueType, _SeqNumber, _Compare> >
                 __pq(__lrcomp);
-              
+
               for (_SeqNumber __i = 0; __i < __m; __i++)
                 if (__b[__i] < __ns[__i])
                   __pq.push(std::make_pair(__S(__i)[__b[__i]], __i));
@@ -332,8 +339,8 @@ namespace __gnu_parallel
       // Compare the keys on both edges of the border.
 
       // Maximum of left edge, minimum of right edge.
-      _ValueType* __maxleft = NULL;
-      _ValueType* __minright = NULL;
+      _ValueType* __maxleft = 0;
+      _ValueType* __minright = 0;
       for (_SeqNumber __i = 0; __i < __m; __i++)
         {
           if (__a[__i] > 0)
@@ -370,7 +377,7 @@ namespace __gnu_parallel
     }
 
 
-  /** 
+  /**
    *  @brief Selects the element at a certain global __rank from several
    *  sorted sequences.
    *
@@ -382,7 +389,7 @@ namespace __gnu_parallel
    *  @param __offset The rank of the selected element in the global
    *  subsequence of elements equal to the selected element. If the
    *  selected element is unique, this number is 0.
-   *  @param __comp The ordering functor, defaults to std::less. 
+   *  @param __comp The ordering functor, defaults to std::less.
    */
   template<typename _Tp, typename _RanSeqs, typename _RankType,
            typename _Compare>
@@ -482,7 +489,7 @@ namespace __gnu_parallel
         {
           __n /= 2;
 
-          const _Tp* __lmax = NULL;
+          const _Tp* __lmax = 0;
           for (_SeqNumber __i = 0; __i < __m; ++__i)
             {
               if (__a[__i] > 0)

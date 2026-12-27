@@ -1,7 +1,6 @@
 // The template and inlines for the -*- C++ -*- mask_array class.
 
-// Copyright (C) 1997, 1998, 1999, 2000, 2001, 2002, 2004, 2005, 2009
-//  Free Software Foundation, Inc.
+// Copyright (C) 1997-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the
@@ -23,9 +22,9 @@
 // see the files COPYING3 and COPYING.RUNTIME respectively.  If not, see
 // <http://www.gnu.org/licenses/>.
 
-/** @file mask_array.h
+/** @file bits/mask_array.h
  *  This is an internal header file, included by other library headers.
- *  You should not attempt to use it directly.
+ *  Do not attempt to use it directly. @headername{valarray}
  */
 
 // Written by Gabriel Dos Reis <Gabriel.Dos-Reis@DPTMaths.ENS-Cachan.Fr>
@@ -33,9 +32,13 @@
 #ifndef _MASK_ARRAY_H
 #define _MASK_ARRAY_H 1
 
+#ifdef _GLIBCXX_SYSHDR
 #pragma GCC system_header
+#endif
 
-_GLIBCXX_BEGIN_NAMESPACE(std)
+namespace std _GLIBCXX_VISIBILITY(default)
+{
+_GLIBCXX_BEGIN_NAMESPACE_VERSION
 
   /**
    * @addtogroup numeric_arrays
@@ -68,7 +71,7 @@ _GLIBCXX_BEGIN_NAMESPACE(std)
 
       ///  Copy constructor.  Both slices refer to the same underlying array.
       mask_array (const mask_array&);
-      
+
       ///  Assignment operator.  Assigns elements to corresponding elements
       ///  of @a a.
       mask_array& operator=(const mask_array&);
@@ -130,13 +133,18 @@ _GLIBCXX_BEGIN_NAMESPACE(std)
       const _Array<bool> _M_mask;
       const _Array<_Tp>  _M_array;
 
+#if __cplusplus < 201103L
       // not implemented
       mask_array();
+#else
+    public:
+      mask_array() = delete;
+#endif
     };
 
   template<typename _Tp>
-    inline mask_array<_Tp>::mask_array(const mask_array<_Tp>& a)
-    : _M_sz(a._M_sz), _M_mask(a._M_mask), _M_array(a._M_array) {}
+    inline mask_array<_Tp>::mask_array(const mask_array<_Tp>& __a)
+    : _M_sz(__a._M_sz), _M_mask(__a._M_mask), _M_array(__a._M_array) {}
 
   template<typename _Tp>
     inline
@@ -147,6 +155,7 @@ _GLIBCXX_BEGIN_NAMESPACE(std)
     inline mask_array<_Tp>&
     mask_array<_Tp>::operator=(const mask_array<_Tp>& __a)
     {
+      __glibcxx_assert(__a._M_sz == _M_sz);
       std::__valarray_copy(__a._M_array, __a._M_mask,
 			   _M_sz, _M_array, _M_mask);
       return *this;
@@ -160,20 +169,28 @@ _GLIBCXX_BEGIN_NAMESPACE(std)
   template<typename _Tp>
     inline void
     mask_array<_Tp>::operator=(const valarray<_Tp>& __v) const
-    { std::__valarray_copy(_Array<_Tp>(__v), __v.size(), _M_array, _M_mask); }
+    {
+      __glibcxx_assert(__v.size() == _M_sz);
+      std::__valarray_copy(_Array<_Tp>(__v), __v.size(), _M_array, _M_mask);
+    }
 
   template<typename _Tp>
     template<class _Ex>
       inline void
       mask_array<_Tp>::operator=(const _Expr<_Ex, _Tp>& __e) const
-      { std::__valarray_copy(__e, __e.size(), _M_array, _M_mask); }
+      {
+	__glibcxx_assert(__e.size() == _M_sz);
+	std::__valarray_copy(__e, __e.size(), _M_array, _M_mask);
+      }
 
+  /// @cond undocumented
 #undef _DEFINE_VALARRAY_OPERATOR
 #define _DEFINE_VALARRAY_OPERATOR(_Op, _Name)				\
   template<typename _Tp>						\
     inline void								\
     mask_array<_Tp>::operator _Op##=(const valarray<_Tp>& __v) const	\
     {									\
+      __glibcxx_assert(__v.size() == _M_sz);				\
       _Array_augmented_##_Name(_M_array, _M_mask,			\
 			       _Array<_Tp>(__v), __v.size());		\
     }									\
@@ -183,6 +200,7 @@ _GLIBCXX_BEGIN_NAMESPACE(std)
       inline void							\
       mask_array<_Tp>::operator _Op##=(const _Expr<_Dom, _Tp>& __e) const\
       {									\
+	__glibcxx_assert(__e.size() == _M_sz);				\
 	_Array_augmented_##_Name(_M_array, _M_mask, __e, __e.size());   \
       }
 
@@ -198,9 +216,11 @@ _DEFINE_VALARRAY_OPERATOR(<<, __shift_left)
 _DEFINE_VALARRAY_OPERATOR(>>, __shift_right)
 
 #undef _DEFINE_VALARRAY_OPERATOR
+  /// @endcond
 
-  // @} group numeric_arrays
+  /// @} group numeric_arrays
 
-_GLIBCXX_END_NAMESPACE
+_GLIBCXX_END_NAMESPACE_VERSION
+} // namespace
 
 #endif /* _MASK_ARRAY_H */

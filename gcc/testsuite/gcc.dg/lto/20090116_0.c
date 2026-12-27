@@ -1,6 +1,7 @@
 /* { dg-lto-do link } */
-/* { dg-lto-options {{-O1 -fwhopr -fPIC}} } */
-/* { dg-extra-ld-options {-r -nostdlib -O0} } */
+/* { dg-require-effective-target fpic } */
+/* { dg-lto-options {{-O1 -flto -flto-partition=1to1 -fPIC}} } */
+/* { dg-extra-ld-options {-r -nostdlib -O0 -flinker-output=nolto-rel} } */
 
 int foo(void) {
  int ret, i;

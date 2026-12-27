@@ -10,14 +10,13 @@ struct A {};
 
 struct B : A
 {
-  B(int); // { dg-message "B::B" "" }
-  B(B&);  // { dg-message "candidates" "" }
+  B(int);
+  B(B&);  // { dg-message "note" "" { target c++14_down } }
 };
 
-void foo(B);
+void foo(B);			// { dg-message "initializing" "" { target c++14_down } }
 
 void bar()
 {
-  foo(0); // { dg-error "no matching function" "no matching" }
-          // { dg-error "initializing" "initializing" { target *-*-* } 21 }
+  foo(0); // { dg-error "" "" { target c++14_down } }
 }

@@ -16,4 +16,3 @@ int a (int *t, const char *p)
     return 0;
   return 1;
 }
-

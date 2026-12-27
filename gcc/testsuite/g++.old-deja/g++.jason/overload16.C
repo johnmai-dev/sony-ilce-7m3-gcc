@@ -1,5 +1,5 @@
 // { dg-do assemble  }
-void f (int);			// { dg-message "candidates" } 
+void f (int);			// { dg-message "note" } 
 void f (long);			// { dg-message "note" } 
 int main()
 {

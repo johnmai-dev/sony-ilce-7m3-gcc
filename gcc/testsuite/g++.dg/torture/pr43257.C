@@ -1,4 +1,5 @@
 /* { dg-do assemble } */
+/* Explicit { dg-require-effective-target exceptions_enabled } to avoid verify compiler messages FAILs for '-fno-exceptions'.  */
 
 class A {};
 class B {};
@@ -7,7 +8,7 @@ static void *func (int n)
 {
   void *p;
   if (p == 0) throw ::A ();
-}
+}	// { dg-warning "control reaches end of non-void function" }
 
 static void *func (int n, B const &)
 {

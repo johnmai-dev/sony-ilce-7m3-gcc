@@ -1,7 +1,7 @@
 // { dg-options "-w" }
 
-class QString { // { dg-error "previous definition" }
-  QString (const QString & a); // { dg-message "candidate is" }
+class QString { // { dg-message "previous definition" }
+  QString (const QString & a); // { dg-message "QString::QString|candidate expects" }
 };
 
 class QString { }; // { dg-error "redefinition" }

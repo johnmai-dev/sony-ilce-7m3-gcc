@@ -1,6 +1,6 @@
 // PR c++/24734
 // { dg-do compile }
-// { dg-options "-fopenmp -fdump-tree-gimple" }
+// { dg-options "-fopenmp -fdump-tree-gimple -Wno-deprecated-openmp" }
 
 int i;
 
@@ -27,4 +27,3 @@ void f3 ()
 
 // { dg-final { scan-tree-dump-times "#pragma omp ordered" 1 "gimple" } }
 // { dg-final { scan-tree-dump-times "#pragma omp master" 1 "gimple" } }
-// { dg-final { cleanup-tree-dump "gimple" } }

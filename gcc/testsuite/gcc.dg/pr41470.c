@@ -1,5 +1,9 @@
 /* { dg-do compile } */
 /* { dg-options "-fexceptions" } */
+/* { dg-require-effective-target exceptions } */
+
+void cf (void *);
+
 void *
 af (void *a)
 {

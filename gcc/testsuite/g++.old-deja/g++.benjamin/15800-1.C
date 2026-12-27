@@ -5,13 +5,13 @@
 struct panama {
   panama();
   panama(panama &);
-  panama& operator=(panama&); // { dg-message "candidate is" }
+  panama& operator=(panama&); // { dg-message "operator=|no known conversion" }
 };
 
 extern panama dig();
 
 void foo() {
    panama obj;
-   obj = dig(); // { dg-error "no match" }
+   obj = dig(); // { dg-error "rvalue" }
 }
 

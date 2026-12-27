@@ -1,6 +1,6 @@
 // Verbose terminate_handler -*- C++ -*-
 
-// Copyright (C) 2001, 2002, 2004, 2005, 2009 Free Software Foundation
+// Copyright (C) 2001-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the
@@ -27,14 +27,16 @@
 #if _GLIBCXX_HOSTED
 #include <cstdlib>
 #include <exception>
-#include <exception_defines.h>
+#include <bits/exception_defines.h>
 #include <cxxabi.h>
 # include <cstdio>
 
 using namespace std;
 using namespace abi;
 
-_GLIBCXX_BEGIN_NAMESPACE(__gnu_cxx)
+namespace __gnu_cxx
+{
+_GLIBCXX_BEGIN_NAMESPACE_VERSION
 
   // A replacement for the standard terminate_handler which prints
   // more information about the terminating exception (if any) on
@@ -59,7 +61,7 @@ _GLIBCXX_BEGIN_NAMESPACE(__gnu_cxx)
 	{
 	  int status = -1;
 	  char *dem = 0;
-	  
+
 	  dem = __cxa_demangle(name, 0, 0, &status);
 
 	  fputs("terminate called after throwing an instance of '", stderr);
@@ -76,7 +78,7 @@ _GLIBCXX_BEGIN_NAMESPACE(__gnu_cxx)
 	// If the exception is derived from std::exception, we can
 	// give more information.
 	__try { __throw_exception_again; }
-#ifdef __EXCEPTIONS
+#if __cpp_exceptions
 	__catch(const exception& exc)
 	  {
 	    char const *w = exc.what();
@@ -89,10 +91,11 @@ _GLIBCXX_BEGIN_NAMESPACE(__gnu_cxx)
       }
     else
       fputs("terminate called without an active exception\n", stderr);
-    
+
     abort();
   }
 
-_GLIBCXX_END_NAMESPACE
+_GLIBCXX_END_NAMESPACE_VERSION
+} // namespace
 
 #endif

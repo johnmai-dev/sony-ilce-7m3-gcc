@@ -1,6 +1,6 @@
 // -*- C++ -*-
 
-// Copyright (C) 2007, 2008, 2009 Free Software Foundation, Inc.
+// Copyright (C) 2007-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the terms
@@ -44,11 +44,11 @@ namespace __gnu_parallel
    *  @brief Precalculate __advances for Knuth-Morris-Pratt algorithm.
    *  @param __elements Begin iterator of sequence to search for.
    *  @param __length Length of sequence to search for.
-   *  @param __advances Returned __offsets. 
+   *  @param __off Returned __offsets.
    */
   template<typename _RAIter, typename _DifferenceTp>
     void
-    __calc_borders(_RAIter __elements, _DifferenceTp __length, 
+    __calc_borders(_RAIter __elements, _DifferenceTp __length,
 		   _DifferenceTp* __off)
     {
       typedef _DifferenceTp _DifferenceType;
@@ -111,7 +111,7 @@ namespace __gnu_parallel
 	(1, std::min<_DifferenceType>(__input_length,
 				      __get_max_threads()));
 
-      _DifferenceType __advances[__pattern_length];
+      _DifferenceType __advances[__pattern_length + 1];
       __calc_borders(__begin2, __pattern_length, __advances);
 
 #     pragma omp parallel num_threads(__num_threads)
@@ -120,7 +120,7 @@ namespace __gnu_parallel
 	{
 	  __num_threads = omp_get_num_threads();
 	  __splitters = new _DifferenceType[__num_threads + 1];
-	  equally_split(__input_length, __num_threads, __splitters);
+	  __equally_split(__input_length, __num_threads, __splitters);
 	}
 
 	_ThreadIndex __iam = omp_get_thread_num();
@@ -163,7 +163,7 @@ namespace __gnu_parallel
       omp_destroy_lock(&__result_lock);
 
       delete[] __splitters;
-      
+
       // Return iterator on found element.
       return (__begin1 + __result);
     }

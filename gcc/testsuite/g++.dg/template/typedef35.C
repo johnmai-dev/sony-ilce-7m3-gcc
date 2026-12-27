@@ -39,4 +39,3 @@ template <typename S, typename T>
 template <typename U>
 const D<typename C<S, T>::template B<U>::template E<D<F> > >
 A<S, T>::B<U>::a = typename C<S, T>::template B<U>::template E<D<F> >(g);
-

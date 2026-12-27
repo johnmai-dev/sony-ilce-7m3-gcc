@@ -6,9 +6,9 @@ union Value
 	Value(){}
 };
 
-struct GlobalAddress
-{// { dg-message "note" }
-	GlobalAddress(Value *nvar){} // { dg-message "candidates" }
+struct GlobalAddress		// { dg-message "note" }
+{
+	GlobalAddress(Value *nvar){} // { dg-message "note" }
 };
 
 int

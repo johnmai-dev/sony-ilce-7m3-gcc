@@ -6,7 +6,7 @@ class data;
 class conatiner {
 public:
   virtual void* first    ();
-  virtual data* contents (void* i);     // { dg-message "candidate is" }
+  virtual data* contents (void* i);
 };
 
 class user {
@@ -17,5 +17,5 @@ private:
 };
 
 data* user::data1() const {
-  return (_c.contents (_c.first));	// { dg-error "match" } 
+  return (_c.contents (_c.first)); // { dg-error "invalid use of non-static member function" }
 }

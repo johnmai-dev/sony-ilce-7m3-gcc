@@ -1,4 +1,8 @@
-#ifndef NO_LABEL_VALUES
+/* { dg-require-effective-target label_values } */
+
+void abort (void);
+void exit (int);
+
 int
 x (int i)
 {
@@ -21,7 +25,3 @@ main (void)
 
   exit (0);
 }
-#else
-int
-main (void) { exit (0); }
-#endif

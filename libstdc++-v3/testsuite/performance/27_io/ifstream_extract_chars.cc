@@ -1,4 +1,4 @@
-// Copyright (C) 2005, 2009 Free Software Foundation, Inc.
+// Copyright (C) 2005-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the
@@ -15,7 +15,7 @@
 // with this library; see the file COPYING3.  If not see
 // <http://www.gnu.org/licenses/>.
 
-
+#include <unistd.h>
 #include <cstdio>
 #include <fstream>
 #include <string>
@@ -34,7 +34,7 @@ int main()
   const unsigned lines = 200000;
   const unsigned line_length = 200;
 
-  char* line = new char[line_length + 2];
+  char line[line_length + 2];
 
   // Construct data.
   {
@@ -76,7 +76,6 @@ int main()
     clear_counters(time, resource);
   }
 
-  delete[] line;
   unlink(filename);
   return 0;
 }

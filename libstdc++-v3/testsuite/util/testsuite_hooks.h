@@ -1,8 +1,7 @@
 // -*- C++ -*-
-// Utility subroutines for the C++ library testsuite. 
+// Utility subroutines for the C++ library testsuite.
 //
-// Copyright (C) 2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009
-// Free Software Foundation, Inc.
+// Copyright (C) 2000-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the
@@ -22,10 +21,7 @@
 
 // This file provides the following:
 //
-// 1)  VERIFY(), via _GLIBCXX_ASSERT, from Brent Verner <brent@rcfile.org>.
-//   This file is included in the various testsuite programs to provide
-//   #define(able) assert() behavior for debugging/testing. It may be
-//   a suitable location for other furry woodland creatures as well.
+// 1)  VERIFY()
 //
 // 2)  set_memory_limits()
 //   set_memory_limits() uses setrlimit() to restrict dynamic memory
@@ -48,24 +44,51 @@
 #define _GLIBCXX_TESTSUITE_HOOKS_H
 
 #include <bits/c++config.h>
-#include <bits/functexcept.h>
+#include <bits/stdexcept_throw.h>
 #include <ctime>
+#include <stdio.h>
 
 #ifdef _GLIBCXX_HAVE_SYS_STAT_H
 #include <sys/stat.h>
 #endif
 
-#ifdef _GLIBCXX_ASSERT
-# include <cassert>
-# define VERIFY(fn) assert(fn)
+#ifdef stderr
+# define _VERIFY_PRINT(S, F, L, P, C) __builtin_fprintf(stderr, S, F, L, P, C)
 #else
-# define VERIFY(fn) test &= (fn)
+# define _VERIFY_PRINT(S, F, L, P, C) __builtin_printf(S, F, L, P, C)
 #endif
+
+#define VERIFY(...)							\
+   ((void)((__VA_ARGS__)						\
+	     ? (void)(true ? true : bool(__VA_ARGS__))			\
+	     : (_VERIFY_PRINT("%s:%d: %s: Assertion '%s' failed.\n",	\
+			      __FILE__, __LINE__, __PRETTY_FUNCTION__,	\
+			      #__VA_ARGS__),				\
+		__builtin_abort())))
 
 #ifdef _GLIBCXX_HAVE_UNISTD_H
 # include <unistd.h>
 #else
 # define unlink(x)
+#endif
+
+#if defined __FreeBSD__ || defined __DragonFly__ || defined __NetBSD__
+# define ISO_8859(part,langTERR) #langTERR ".ISO8859-" #part
+#else
+# define ISO_8859(part,langTERR) ((part) == 15 ?\
+         #langTERR ".ISO8859-" #part "@euro" : #langTERR ".ISO8859-" #part)
+#endif
+
+#if __cplusplus < 201103L
+# define THROW(X) throw(X)
+#else
+# define THROW(X) noexcept(false)
+#endif
+
+#if _GLIBCXX_HAVE___CXA_THREAD_ATEXIT || _GLIBCXX_HAVE___CXA_THREAD_ATEXIT_IMPL
+// Correct order of thread_local destruction needs __cxa_thread_atexit_impl
+// or similar support from libc.
+# define CORRECT_THREAD_LOCAL_DTORS 1
 #endif
 
 namespace __gnu_test
@@ -93,7 +116,7 @@ namespace __gnu_test
 
   // Simple callback structure for variable numbers of tests (all with
   // same signature).  Assume all unit tests are of the signature
-  // void test01(); 
+  // void test01();
   class func_callback
   {
   public:
@@ -127,11 +150,11 @@ namespace __gnu_test
 
 
   // Run select unit tests after setting global locale.
-  void 
+  void
   run_tests_wrapped_locale(const char*, const func_callback&);
 
   // Run select unit tests after setting environment variables.
-  void 
+  void
   run_tests_wrapped_env(const char*, const char*, const func_callback&);
 
   // Counting.
@@ -146,9 +169,9 @@ namespace __gnu_test
     object_counter (const object_counter&) { ++count; }
     ~object_counter() { --count; }
   };
-  
+
 #define assert_count(n)   VERIFY(__gnu_test::object_counter::count == n)
-  
+
   // A (static) class for counting copy constructors and possibly throwing an
   // exception on a desired count.
   class copy_constructor
@@ -156,7 +179,7 @@ namespace __gnu_test
   public:
     static unsigned int
     count() { return count_; }
-    
+
     static void
     mark_call()
     {
@@ -164,14 +187,14 @@ namespace __gnu_test
       if (count_ == throw_on_)
 	std::__throw_runtime_error("copy_constructor::mark_call");
     }
-      
+
     static void
     reset()
     {
       count_ = 0;
       throw_on_ = 0;
     }
-      
+
     static void
     throw_on(unsigned int count) { throw_on_ = count; }
 
@@ -179,7 +202,7 @@ namespace __gnu_test
     static unsigned int count_;
     static unsigned int throw_on_;
   };
-  
+
   // A (static) class for counting assignment operator calls and
   // possibly throwing an exception on a desired count.
   class assignment_operator
@@ -187,7 +210,7 @@ namespace __gnu_test
   public:
     static unsigned int
     count() { return count_; }
-    
+
     static void
     mark_call()
     {
@@ -210,14 +233,14 @@ namespace __gnu_test
     static unsigned int count_;
     static unsigned int throw_on_;
   };
-  
+
   // A (static) class for tracking calls to an object's destructor.
   class destructor
   {
   public:
     static unsigned int
     count() { return _M_count; }
-    
+
     static void
     mark_call() { _M_count++; }
 
@@ -227,9 +250,9 @@ namespace __gnu_test
   private:
     static unsigned int _M_count;
   };
-  
-  // An class of objects that can be used for validating various
-  // behaviours and guarantees of containers and algorithms defined in
+
+  // A class of objects that can be used for validating various
+  // behaviors and guarantees of containers and algorithms defined in
   // the standard library.
   class copy_tracker
   {
@@ -256,7 +279,7 @@ namespace __gnu_test
     // copied, well, make it so.
     copy_tracker&
     operator=(const copy_tracker& rhs)
-    { 
+    {
       id_ = rhs.id();
       if (rhs.throw_on_copy_)
         assignment_operator::throw_on(assignment_operator::count() + 1);
@@ -293,29 +316,31 @@ namespace __gnu_test
   { return lhs.id() < rhs.id(); }
 
   // Class for checking required type conversions, implicit and
-  // explicit for given library data structures. 
+  // explicit for given library data structures.
   template<typename _Container>
     struct conversion
     {
       typedef typename _Container::const_iterator const_iterator;
-      
+
       // Implicit conversion iterator to const_iterator.
-      static const_iterator
+      static void
       iterator_to_const_iterator()
       {
 	_Container v;
-	const_iterator it = v.begin();
-	const_iterator end = v.end();
-	return it == end ? v.end() : it;
+	const_iterator i __attribute__((unused)) = const_iterator(v.begin());
+	const_iterator j __attribute__((unused)) = true ? i : v.begin();
+#if __cplusplus >= 201103L
+	const_iterator k __attribute__((unused)) { v.begin() };
+#endif
       }
     };
 
   // A binary semaphore for use across multiple processes.
-  class semaphore 
+  class semaphore
   {
   public:
     // Creates a binary semaphore.  The semaphore is initially in the
-    // unsignaled state. 
+    // unsignaled state.
     semaphore();
 
     // Destroy the semaphore.

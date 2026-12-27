@@ -1,7 +1,10 @@
 /* PR preprocessor/28709 */
-/* { dg-do preprocess } */
+/* 
+   { dg-options "-ftrack-macro-expansion=0" }
+   { dg-do preprocess }
+*/
 
 #define foo - ## >>
-foo		/* { dg-error "pasting \"-\" and \">>\"" } */
+foo		/* { dg-error "pasting '-' and '>>'" } */
 #define bar = ## ==
-bar		/* { dg-error "pasting \"=\" and \"==\"" } */
+bar		/* { dg-error "pasting '=' and '=='" } */

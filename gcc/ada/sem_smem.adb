@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 B o d y                                  --
 --                                                                          --
---          Copyright (C) 1998-2008, Free Software Foundation, Inc.         --
+--          Copyright (C) 1998-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -23,13 +23,14 @@
 --                                                                          --
 ------------------------------------------------------------------------------
 
-with Atree;   use Atree;
-with Einfo;   use Einfo;
-with Errout;  use Errout;
-with Namet;   use Namet;
-with Sem_Aux; use Sem_Aux;
-with Sinfo;   use Sinfo;
-with Snames;  use Snames;
+with Atree;          use Atree;
+with Einfo.Entities; use Einfo.Entities;
+with Einfo.Utils;    use Einfo.Utils;
+with Errout;         use Errout;
+with Namet;          use Namet;
+with Sem_Aux;        use Sem_Aux;
+with Sinfo.Nodes;    use Sinfo.Nodes;
+with Snames;         use Snames;
 
 package body Sem_Smem is
 
@@ -92,6 +93,8 @@ package body Sem_Smem is
 
       elsif Is_Record_Type (T)
         and then not Is_Constrained (T)
+        and then (Nkind (N) /= N_Object_Declaration
+                   or else No (Expression (N)))
       then
          Error_Msg_N
            ("unconstrained variant records " &
@@ -116,12 +119,15 @@ package body Sem_Smem is
 
       elsif Is_Record_Type (T) then
          if Has_Discriminants (T) then
+
+            --  Check for access discriminants.
+
             C := First_Discriminant (T);
             while Present (C) loop
-               if Comes_From_Source (C) then
+               if Is_Access_Type (Etype (C)) then
                   return True;
                else
-                  C := Next_Discriminant (C);
+                  Next_Discriminant (C);
                end if;
             end loop;
          end if;
@@ -140,7 +146,7 @@ package body Sem_Smem is
             then
                return True;
             else
-               C := Next_Component (C);
+               Next_Component (C);
             end if;
          end loop;
 

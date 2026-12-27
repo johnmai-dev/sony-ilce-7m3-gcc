@@ -1,8 +1,8 @@
 // Negative explicit conv test.
-// { dg-options "-std=c++0x" }
+// { dg-do compile { target c++11 } }
 
 struct A {
-  A(const A&, int = 0);		// { dg-message "candidate" }
+  A(const A&, int = 0);		// { dg-message "note" }
 };
 struct B
 {
@@ -13,5 +13,5 @@ int main()
 {
   B b;
   (A(b));			// OK
-  (A(b,1));			// { dg-error "no match" }
+  (A(b,1));			// { dg-error "cannot convert" }
 }

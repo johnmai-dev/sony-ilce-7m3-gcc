@@ -1,5 +1,4 @@
 /* { dg-require-effective-target vect_int_mult } */
-#include <stdio.h>
 #include <stdarg.h>
 #include "tree-vect.h"
 
@@ -29,6 +28,7 @@ __attribute__ ((noinline)) int main1 (int X)
    } while (i < N);
 
   /* check results:  */
+#pragma GCC novector
   for (i = 0; i < N; i++)
     {
       if (arr1[i+1] != X+6*i+2
@@ -47,4 +47,3 @@ int main (void)
 } 
 
 /* { dg-final { scan-tree-dump-times "vectorized 1 loops" 1 "vect" } } */
-/* { dg-final { cleanup-tree-dump "vect" } } */

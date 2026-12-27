@@ -1,4 +1,8 @@
-#ifndef NO_LABEL_VALUES
+/* { dg-require-effective-target label_values } */
+
+void abort (void);
+void exit (int);
+
 int try (int num) {
   __label__ lab1, lab2, lab3, lab4, lab5, lab6, default_lab;
 
@@ -45,7 +49,8 @@ int try (int num) {
   return -1;
 }
 
-main()
+int
+main(void)
 {
   int i;
   for (i = 1; i <= 6; i++)
@@ -55,6 +60,3 @@ main()
     }
   exit(0);
 }
-#else
-main(){ exit (0); }
-#endif

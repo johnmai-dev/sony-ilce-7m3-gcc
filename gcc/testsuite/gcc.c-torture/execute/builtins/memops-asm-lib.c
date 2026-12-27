@@ -4,6 +4,9 @@ typedef __SIZE_TYPE__ size_t;
 
 #define TEST_ABORT if (inside_main) abort()
 
+/* LTO code is at the present to able to track that asm alias my_bcopy on builtin
+   actually refers to this function.  See PR47181. */
+__attribute__ ((used))
 void *
 my_memcpy (void *d, const void *s, size_t n)
 {
@@ -14,6 +17,9 @@ my_memcpy (void *d, const void *s, size_t n)
   return (char *) d;
 }
 
+/* LTO code is at the present to able to track that asm alias my_bcopy on builtin
+   actually refers to this function.  See PR47181. */
+__attribute__ ((used))
 void
 my_bcopy (const void *s, void *d, size_t n)
 {
@@ -31,6 +37,29 @@ my_bcopy (const void *s, void *d, size_t n)
     }
 }
 
+__attribute__ ((used))
+void *
+my_memmove (void *d, const void *s, size_t n)
+{
+  char *dst = (char *) d;
+  const char *src = (const char *) s;
+  if (src >= dst)
+    while (n--)
+      *dst++ = *src++;
+  else
+    {
+      dst += n;
+      src += n;
+      while (n--)
+	*--dst = *--src;
+    }
+
+  return d;
+}
+
+/* LTO code is at the present to able to track that asm alias my_bcopy on builtin
+   actually refers to this function.  See PR47181. */
+__attribute__ ((used))
 void *
 my_memset (void *d, int c, size_t n)
 {
@@ -40,6 +69,9 @@ my_memset (void *d, int c, size_t n)
   return (char *) d;
 }
 
+/* LTO code is at the present to able to track that asm alias my_bcopy on builtin
+   actually refers to this function.  See PR47181. */
+__attribute__ ((used))
 void
 my_bzero (void *d, size_t n)
 {

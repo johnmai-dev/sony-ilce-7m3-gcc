@@ -8,9 +8,9 @@ namespace
   void baz (...);			// { dg-message "baz" }
 }
 
-template <int> void foo (...);		// { dg-message "candidate" }
-template <int> void bar (int, ...);	// { dg-message "candidate" }
-void baz (...);				// { dg-message "candidate" }
+template <int> void foo (...);		// { dg-message "note" }
+template <int> void bar (int, ...);	// { dg-message "note" }
+void baz (...);				// { dg-message "note" }
 
 void
 test ()

@@ -1,4 +1,4 @@
-// { dg-options "--std=c++0x" }
+// { dg-do compile { target c++11 } }
 struct S
 {
   S();
@@ -10,6 +10,6 @@ private:
 void f()
 {
   S a;
-  S b(a);
-  a = b;
+  S b(a);			// { dg-error "deleted" }
+  a = b;			// { dg-error "deleted" }
 }

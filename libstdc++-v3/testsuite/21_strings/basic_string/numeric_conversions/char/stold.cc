@@ -1,9 +1,10 @@
-// { dg-options "-std=gnu++0x" }
+// { dg-do run { target c++11 } }
 // { dg-require-string-conversions "" }
+// { dg-xfail-run-if "broken long double IO" { newlib_broken_long_double_io  } }
 
 // 2008-06-15  Paolo Carlini  <paolo.carlini@oracle.com>
 
-// Copyright (C) 2008, 2009 Free Software Foundation, Inc.
+// Copyright (C) 2008-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the
@@ -30,15 +31,20 @@
 void
 test01()
 {
-  bool test __attribute__((unused)) = false;
+  /* If these conditions are not met, basic_string.h doesn't define
+     std::stold(const string&, size_t* = 0), and then the test would
+     fail to compile.  */
+#if (_GLIBCXX_HAVE_STRTOLD && ! _GLIBCXX_HAVE_BROKEN_STRTOLD) \
+  || __DBL_MANT_DIG__ == __LDBL_MANT_DIG__
+  bool test = false;
   using namespace std;
 
   try
     {
       string one;
-      stold(one);      
+      stold(one);
     }
-  catch(std::invalid_argument)
+  catch(const std::invalid_argument&)
     {
       test = true;
     }
@@ -51,9 +57,9 @@ test01()
   try
     {
       string one("a");
-      stold(one);      
+      stold(one);
     }
-  catch(std::invalid_argument)
+  catch(const std::invalid_argument&)
     {
       test = true;
     }
@@ -67,7 +73,7 @@ test01()
   try
     {
       string one("2.0a");
-      ld1 = stold(one, &idx1);      
+      ld1 = stold(one, &idx1);
     }
   catch(...)
     {
@@ -84,7 +90,7 @@ test01()
       one.append(2 * numeric_limits<long double>::max_exponent10, '9');
       ld1 = stold(one);
     }
-  catch(std::out_of_range)
+  catch(const std::out_of_range&)
     {
       test = true;
     }
@@ -105,6 +111,7 @@ test01()
       test = false;
     }
   VERIFY( test );
+#endif
 }
 
 int main()

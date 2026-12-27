@@ -2,7 +2,6 @@
 
 #include <stdarg.h>
 #include "tree-vect.h"
-#include <stdio.h>
 
 #define N 64
 
@@ -47,5 +46,4 @@ int main (void)
 }
 
 /* { dg-final { scan-tree-dump-times "vectorized 1 loops" 1 "vect" { target { vect_sdot_hi  || vect_unpack } } } } */
-/* { dg-final { cleanup-tree-dump "vect" } } */
 

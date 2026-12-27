@@ -5,10 +5,10 @@ struct C {
     int x;
     void foo ();
   };
-      const int Ok = 0; // { dg-error "" } initialization forbidden
+  const int Ok = 0; // { dg-error "" "" { target { ! c++11 } } } initialization forbidden
 };
 
 void C::D::foo ()
 {
-  x = Ok;
+  x = Ok;			// { dg-error "non-static" }
 }

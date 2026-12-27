@@ -1,5 +1,5 @@
 /* PR c++/29475 The error diagnostic contained "U = U" instead of "U = char" */
-/* { dg-do "compile" } */
+/* { dg-do compile } */
 
 template< class T >
 class explicit_t
@@ -9,7 +9,7 @@ public:
         operator T&() { return value; }
 private:
         template< class U >
-        explicit_t( U t ); /* { dg-error "with U = char, T = int|is private" } */
+        explicit_t( U t ); /* { dg-message "with U = char, T = int|private" } */
         T value;
 };
 

@@ -1,7 +1,7 @@
 /* Test float on alpha. */
 
 /* { dg-do run } */
-/* { dg-options "-mieee -O2" } */
+/* { dg-options "-mieee" } */
 
 extern void abort(void);
 extern int printf(const char *, ...);
@@ -26,7 +26,7 @@ int isinff(float x)
   return ~(t >> 31) & (1 - ((ix & 0x80000000) >> 30));
 }
 
-main ()
+int main ()
 {
   float x = 1.0 / 0.0;
   int i = isinff (x);

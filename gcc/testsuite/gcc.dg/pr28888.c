@@ -1,8 +1,10 @@
 /* { dg-do compile } */
-/* { dg-options "-O2 -ftree-vectorize" } */
+/* { dg-options "-std=gnu17 -O2 -ftree-vectorize" } */
 
 static const unsigned char _c30[] =
   "statistic of allocated integer registers:";
+void Out__LongInt ();
+int
 Allocate__WriteStats (void)
 {
   register int i0, i1, i2, i3, i4, i5;

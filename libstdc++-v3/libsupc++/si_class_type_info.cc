@@ -1,5 +1,4 @@
-// Copyright (C) 1994, 1996, 1997, 1998, 1999, 2000, 2001, 2002, 2007, 2009
-// Free Software Foundation
+// Copyright (C) 1994-2026 Free Software Foundation, Inc.
 //
 // This file is part of GCC.
 //
@@ -78,7 +77,7 @@ __do_upcast (const __class_type_info *dst, const void *obj_ptr,
 {
   if (__class_type_info::__do_upcast (dst, obj_ptr, result))
     return true;
-  
+
   return __base_type->__do_upcast (dst, obj_ptr, result);
 }
 

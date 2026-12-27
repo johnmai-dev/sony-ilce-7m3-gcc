@@ -1,6 +1,6 @@
 // PR c++/41754
-// { dg-options -std=c++0x }
-// { dg-do run }
+// { dg-do run { target c++11 } }
+// { dg-skip-if "requires hosted libstdc++ for map" { ! hostedlib } }
 
 #include <map>
 #include <string>

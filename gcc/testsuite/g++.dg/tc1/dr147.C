@@ -20,8 +20,8 @@ void A::f()
 
 void f()
 {
-  A::A a; // { dg-error "constructor" }
-} // { dg-error "" "" { target *-*-* } 23 } error cascade
+  A::A a; // { dg-error "constructor" "constructor" }
+}
 }
 
 namespace N2 {

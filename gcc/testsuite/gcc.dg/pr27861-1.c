@@ -4,7 +4,7 @@
    later producing a VAR_DECL tree whose DECL_RTL's mode didn't match
    the VAR_DECL's type's mode.  */
 /* { dg-do compile } */
-/* { dg-options "-O2" } */
+/* { dg-options "-std=gnu17 -O2" } */
 
 typedef struct sim_state *SIM_DESC;
 typedef enum
@@ -52,6 +52,8 @@ struct sim_state
   sim_cpu cpu[1];
 };
 typedef address_word instruction_address;
+void trace_result_word1 ();
+int
 do_dror (SIM_DESC sd, instruction_address cia, int MY_INDEX, unsigned64 x,
 	 unsigned64 y)
 {

@@ -1,39 +1,29 @@
-<?xml version='1.0'?>
-<!DOCTYPE chapter PUBLIC "-//OASIS//DTD DocBook XML V4.5//EN"
- "http://www.oasis-open.org/docbook/xml/4.5/docbookx.dtd"
-[ ]>
-
-<chapter id="std.strings" xreflabel="Strings">
+<chapter xmlns="http://docbook.org/ns/docbook" version="5.0"
+	 xml:id="std.strings" xreflabel="Strings">
 <?dbhtml filename="strings.html"?>
 
-<chapterinfo>
-  <keywordset>
-    <keyword>
-      ISO C++
-    </keyword>
-    <keyword>
-      library
-    </keyword>
-  </keywordset>
-</chapterinfo>
-
-<title>
+<info><title>
   Strings
   <indexterm><primary>Strings</primary></indexterm>
 </title>
+  <keywordset>
+    <keyword>ISO C++</keyword>
+    <keyword>library</keyword>
+  </keywordset>
+</info>
 
 <!-- Sect1 01 : Character Traits -->
 
 <!-- Sect1 02 : String Classes -->
-<sect1 id="std.strings.string" xreflabel="string">
-  <title>String Classes</title>
+<section xml:id="std.strings.string" xreflabel="string"><info><title>String Classes</title></info>
 
-  <sect2 id="strings.string.simple" xreflabel="Simple Transformations">
-    <title>Simple Transformations</title>
+
+  <section xml:id="strings.string.simple" xreflabel="Simple Transformations"><info><title>Simple Transformations</title></info>
+
     <para>
       Here are Standard, simple, and portable ways to perform common
       transformations on a <code>string</code> instance, such as
-      &quot;convert to all upper case.&quot; The word transformations
+      "convert to all upper case." The word transformations
       is especially apt, because the standard template function
       <code>transform&lt;&gt;</code> is used.
    </para>
@@ -41,7 +31,7 @@
      This code will go through some iterations.  Here's a simple
      version:
    </para>
-   <programlisting>
+<programlisting>
    #include &lt;string&gt;
    #include &lt;algorithm&gt;
    #include &lt;cctype&gt;      // old &lt;ctype.h&gt;
@@ -72,14 +62,16 @@
      capital_s.resize(s.size());
      std::transform (s.begin(), s.end(), capital_s.begin(), ToUpper());
    }
-   </programlisting>
+</programlisting>
    <para>
      <emphasis>Note</emphasis> that these calls all
       involve the global C locale through the use of the C functions
-      <code>toupper/tolower</code>.  This is absolutely guaranteed to work --
-      but <emphasis>only</emphasis> if the string contains <emphasis>only</emphasis> characters
-      from the basic source character set, and there are <emphasis>only</emphasis>
-      96 of those.  Which means that not even all English text can be
+      <code>toupper</code>/<code>tolower</code>.
+      This is absolutely guaranteed to work
+      -- but <emphasis>only</emphasis> if the string contains
+      <emphasis>only</emphasis> characters from the basic source character set,
+      and there are <emphasis>only</emphasis> 96 of those.
+      Which means that not even all English text can be
       represented (certain British spellings, proper names, and so forth).
       So, if all your input forevermore consists of only those 96
       characters (hahahahahaha), then you're done.
@@ -90,24 +82,34 @@
       are overloaded names (declared in <code>&lt;cctype&gt;</code> and
       <code>&lt;locale&gt;</code>) so the template-arguments for
       <code>transform&lt;&gt;</code> cannot be deduced, as explained in
-      <ulink url="http://gcc.gnu.org/ml/libstdc++/2002-11/msg00180.html">this
-      message</ulink>.
+      <link xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="http://gcc.gnu.org/ml/libstdc++/2002-11/msg00180.html">this
+      message</link>.
       <!-- section 14.8.2.4 clause 16 in ISO 14882:1998  -->
       At minimum, you can write short wrappers like
    </para>
-   <programlisting>
+<programlisting>
    char toLower (char c)
    {
-      return std::tolower(c);
+      // std::tolower(c) is undefined if c &lt; 0 so cast to unsigned char.
+      return std::tolower((unsigned char)c);
    } </programlisting>
    <para>(Thanks to James Kanze for assistance and suggestions on all of this.)
    </para>
+   <para>
+     Since C++11 the wrapper can be replaced with a lambda expression,
+     which can perform the conversion to <code>unsigned char</code> and
+     also ensure the single-argument form of <code>std::lower</code> is used:
+   </para>
+<programlisting>
+     std::transform (s.begin(), s.end(), capital_s.begin(),
+                     [](unsigned char c) { return std::tolower(c); });
+</programlisting>
    <para>Another common operation is trimming off excess whitespace.  Much
       like transformations, this task is trivial with the use of string's
       <code>find</code> family.  These examples are broken into multiple
       statements for readability:
    </para>
-   <programlisting>
+<programlisting>
    std::string  str (" \t blah blah blah    \n ");
 
    // trim leading whitespace
@@ -122,21 +124,21 @@
       optimize named temporaries out of existence.
    </para>
 
-  </sect2>
-  <sect2 id="strings.string.case" xreflabel="Case Sensitivity">
-    <title>Case Sensitivity</title>
+  </section>
+  <section xml:id="strings.string.case" xreflabel="Case Sensitivity"><info><title>Case Sensitivity</title></info>
+
     <para>
     </para>
 
    <para>The well-known-and-if-it-isn't-well-known-it-ought-to-be
-      <ulink url="http://www.gotw.ca/gotw/">Guru of the Week</ulink>
+      <link xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="http://www.gotw.ca/gotw/">Guru of the Week</link>
       discussions held on Usenet covered this topic in January of 1998.
       Briefly, the challenge was, <quote>write a 'ci_string' class which
       is identical to the standard 'string' class, but is
       case-insensitive in the same way as the (common but nonstandard)
       C function stricmp()</quote>.
    </para>
-   <programlisting>
+<programlisting>
    ci_string s( "AbCdE" );
 
    // case insensitive
@@ -149,34 +151,33 @@
 
    <para>The solution is surprisingly easy.  The original answer was
    posted on Usenet, and a revised version appears in Herb Sutter's
-   book <emphasis>Exceptional C++</emphasis> and on his website as <ulink url="http://www.gotw.ca/gotw/029.htm">GotW 29</ulink>.
+   book <emphasis>Exceptional C++</emphasis> and on his website as <link xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="http://www.gotw.ca/gotw/029.htm">GotW 29</link>.
    </para>
    <para>See?  Told you it was easy!</para>
    <para>
      <emphasis>Added June 2000:</emphasis> The May 2000 issue of C++
-     Report contains a fascinating <ulink
-     url="http://lafstern.org/matt/col2_new.pdf"> article</ulink> by
+     Report contains a fascinating <link xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="https://lafstern.org/matt/col2_new.pdf"> article</link> by
      Matt Austern (yes, <emphasis>the</emphasis> Matt Austern) on why
      case-insensitive comparisons are not as easy as they seem, and
      why creating a class is the <emphasis>wrong</emphasis> way to go
      about it in production code.  (The GotW answer mentions one of
      the principle difficulties; his article mentions more.)
    </para>
-   <para>Basically, this is &quot;easy&quot; only if you ignore some things,
+   <para>Basically, this is "easy" only if you ignore some things,
       things which may be too important to your program to ignore.  (I chose
       to ignore them when originally writing this entry, and am surprised
       that nobody ever called me on it...)  The GotW question and answer
       remain useful instructional tools, however.
    </para>
    <para><emphasis>Added September 2000:</emphasis>  James Kanze provided a link to a
-      <ulink url="http://www.unicode.org/reports/tr21/tr21-5.html">Unicode
-      Technical Report discussing case handling</ulink>, which provides some
+      <link xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="http://www.unicode.org/reports/tr21/tr21-5.html">Unicode
+      Technical Report discussing case handling</link>, which provides some
       very good information.
    </para>
 
-  </sect2>
-  <sect2 id="strings.string.character_types" xreflabel="Arbitrary Characters">
-    <title>Arbitrary Character Types</title>
+  </section>
+  <section xml:id="strings.string.character_types" xreflabel="Arbitrary Characters"><info><title>Arbitrary Character Types</title></info>
+
     <para>
     </para>
 
@@ -191,7 +192,7 @@
       type parameters, which take default arguments based on the character
       type (called <code>CharT</code> here):
    </para>
-   <programlisting>
+<programlisting>
       template &lt;typename CharT,
 		typename Traits = char_traits&lt;CharT&gt;,
 		typename Alloc = allocator&lt;CharT&gt; &gt;
@@ -204,7 +205,7 @@
       template is <emphasis>declared</emphasis> but not <emphasis>defined</emphasis>.
       That means there is only
    </para>
-   <programlisting>
+<programlisting>
       template &lt;typename CharT&gt;
 	struct char_traits
 	{
@@ -231,24 +232,24 @@
       built-in types.
    </para>
    <para>If you want to use your own special character class, then you have
-      <ulink url="http://gcc.gnu.org/ml/libstdc++/2002-08/msg00163.html">a lot
-      of work to do</ulink>, especially if you with to use i18n features
+      <link xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="http://gcc.gnu.org/ml/libstdc++/2002-08/msg00163.html">a lot
+      of work to do</link>, especially if you with to use i18n features
       (facets require traits information but don't have a traits argument).
    </para>
-   <para>Another example of how to specialize char_traits was given <ulink url="http://gcc.gnu.org/ml/libstdc++/2002-08/msg00260.html">on the
-      mailing list</ulink> and at a later date was put into the file <code>
+   <para>Another example of how to specialize char_traits was given <link xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="http://gcc.gnu.org/ml/libstdc++/2002-08/msg00260.html">on the
+      mailing list</link> and at a later date was put into the file <code>
       include/ext/pod_char_traits.h</code>.  We agree
       that the way it's used with basic_string (scroll down to main())
-      doesn't look nice, but that's because <ulink url="http://gcc.gnu.org/ml/libstdc++/2002-08/msg00236.html">the
-      nice-looking first attempt</ulink> turned out to <ulink url="http://gcc.gnu.org/ml/libstdc++/2002-08/msg00242.html">not
-      be conforming C++</ulink>, due to the rule that CharT must be a POD.
+      doesn't look nice, but that's because <link xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="http://gcc.gnu.org/ml/libstdc++/2002-08/msg00236.html">the
+      nice-looking first attempt</link> turned out to <link xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="http://gcc.gnu.org/ml/libstdc++/2002-08/msg00242.html">not
+      be conforming C++</link>, due to the rule that CharT must be a POD.
       (See how tricky this is?)
    </para>
 
-  </sect2>
+  </section>
 
-  <sect2 id="strings.string.token" xreflabel="Tokenizing">
-    <title>Tokenizing</title>
+  <section xml:id="strings.string.token" xreflabel="Tokenizing"><info><title>Tokenizing</title></info>
+
     <para>
     </para>
    <para>The Standard C (and C++) function <code>strtok()</code> leaves a lot to
@@ -256,7 +257,7 @@
       destroys the character string on which it operates, and it requires
       you to handle all the memory problems.  But it does let the client
       code decide what to use to break the string into pieces; it allows
-      you to choose the &quot;whitespace,&quot; so to speak.
+      you to choose the "whitespace," so to speak.
    </para>
    <para>A C++ implementation lets us keep the good things and fix those
       annoyances.  The implementation here is more intuitive (you only
@@ -313,7 +314,7 @@ stringtok(Container &amp;container, string const &amp;in,
    </para>
 
 
-   <programlisting>
+<programlisting>
    std::list&lt;string&gt;  ls;
    stringtok (ls, " this  \t is\t\n  a test  ");
    for (std::list&lt;string&gt;const_iterator i = ls.begin();
@@ -323,7 +324,7 @@ stringtok(Container &amp;container, string const &amp;in,
    } </programlisting>
    <para>You would see this as output:
    </para>
-   <programlisting>
+<programlisting>
    :this:
    :is:
    :a:
@@ -345,9 +346,9 @@ stringtok(Container &amp;container, string const &amp;in,
    </para>
 
 
-  </sect2>
-  <sect2 id="strings.string.shrink" xreflabel="Shrink to Fit">
-    <title>Shrink to Fit</title>
+  </section>
+  <section xml:id="strings.string.shrink" xreflabel="Shrink to Fit"><info><title>Shrink to Fit</title></info>
+
     <para>
     </para>
    <para>From GCC 3.4 calling <code>s.reserve(res)</code> on a
@@ -357,21 +358,25 @@ stringtok(Container &amp;container, string const &amp;in,
    <para>This behaviour is suggested, but not required by the standard. Prior
       to GCC 3.4 the following alternative can be used instead
    </para>
-   <programlisting>
+<programlisting>
       std::string(str.data(), str.size()).swap(str);
-   </programlisting>
+</programlisting>
    <para>This is similar to the idiom for reducing
       a <code>vector</code>'s memory usage
       (see <link linkend="faq.size_equals_capacity">this FAQ
       entry</link>) but the regular copy constructor cannot be used
-      because libstdc++'s <code>string</code> is Copy-On-Write.
+      because libstdc++'s <code>string</code> is Copy-On-Write in GCC 3.
+   </para>
+   <para>From GCC 4.5 in <link linkend="status.iso.2011">C++11</link> mode you
+      can call <code>s.shrink_to_fit()</code> to achieve the same effect as
+      <code>s.reserve(s.size())</code>.
    </para>
 
 
-  </sect2>
+  </section>
 
-  <sect2 id="strings.string.Cstring" xreflabel="CString (MFC)">
-    <title>CString (MFC)</title>
+  <section xml:id="strings.string.Cstring" xreflabel="CString (MFC)"><info><title>CString (MFC)</title></info>
+
     <para>
     </para>
 
@@ -383,8 +388,8 @@ stringtok(Container &amp;container, string const &amp;in,
       are relying on special functions offered by the CString class.
    </para>
    <para>Things are not as bad as they seem.  In
-      <ulink url="http://gcc.gnu.org/ml/gcc/1999-04n/msg00236.html">this
-      message</ulink>, Joe Buck points out a few very important things:
+      <link xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="http://gcc.gnu.org/ml/gcc/1999-04n/msg00236.html">this
+      message</link>, Joe Buck points out a few very important things:
    </para>
       <itemizedlist>
 	 <listitem><para>The Standard <code>string</code> supports all the operations
@@ -406,7 +411,7 @@ stringtok(Container &amp;container, string const &amp;in,
       streams seamlessly because they inherit from the iostream
       hierarchy.  An quick example:
    </para>
-   <programlisting>
+<programlisting>
    #include &lt;iostream&gt;
    #include &lt;string&gt;
    #include &lt;sstream&gt;
@@ -429,7 +434,7 @@ stringtok(Container &amp;container, string const &amp;in,
    <para>A serious problem with CString is a design bug in its memory
       allocation.  Specifically, quoting from that same message:
    </para>
-   <programlisting>
+<programlisting>
    CString suffers from a common programming error that results in
    poor performance.  Consider the following code:
 
@@ -450,7 +455,7 @@ stringtok(Container &amp;container, string const &amp;in,
 
    If you replace CString with string in the above function, the
    performance is O(n).
-   </programlisting>
+</programlisting>
    <para>Joe Buck also pointed out some other things to keep in mind when
       comparing CString and the Standard string class:
    </para>
@@ -469,7 +474,7 @@ stringtok(Container &amp;container, string const &amp;in,
 	     <emphasis>if the implementors do it correctly</emphasis>.  The libstdc++
 	     implementors did it correctly.  Other vendors might not.
 	 </para></listitem>
-	 <listitem><para>While chapters of the SGI STL are used in libstdc++, their
+	 <listitem><para>While parts of the SGI STL are used in libstdc++, their
 	     string class is not.  The SGI <code>string</code> is essentially
 	     <code>vector&lt;char&gt;</code> and does not do any reference
 	     counting like libstdc++'s does.  (It is O(n), though.)
@@ -481,8 +486,8 @@ stringtok(Container &amp;container, string const &amp;in,
 	 </para></listitem>
       </itemizedlist>
 
-  </sect2>
-</sect1>
+  </section>
+</section>
 
 <!-- Sect1 03 : Interacting with C -->
 

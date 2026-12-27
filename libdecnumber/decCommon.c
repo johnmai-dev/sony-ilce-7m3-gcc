@@ -1,5 +1,5 @@
 /* Common code for fixed-size types in the decNumber C Library.
-   Copyright (C) 2007, 2009 Free Software Foundation, Inc.
+   Copyright (C) 2007-2026 Free Software Foundation, Inc.
    Contributed by IBM Corporation.  Author Mike Cowlishaw.
 
    This file is part of GCC.
@@ -388,7 +388,7 @@ static decFloat * decFinalize(decFloat *df, bcdnum *num,
 	    UBFROMUI(ub-3, 0);		     /* to 00000000 */
 	    }
 	  /* [note ub could now be to left of msd, and it is not safe */
-	  /* to write to the the left of the msd] */
+	  /* to write to the left of the msd] */
 	  /* now at most 3 digits left to non-9 (usually just the one) */
 	  for (; ub>=umsd; *ub=0, ub--) {
 	    if (*ub==9) continue;	     /* carry */
@@ -713,7 +713,7 @@ decFloat * decFloatFromPacked(decFloat *df, Int exp, const uByte *packed) {
 /*  returns df, which will be canonical or NULL if any of the	      */
 /*    requirements are not met (if this case df is unchanged); that   */
 /*    is, the input data must be as returned by decFloatToPacked,     */
-/*    except that all six sign codes are acccepted.		      */
+/*    except that all six sign codes are accepted.		      */
 /*								      */
 /* No status will be set.					      */
 /* ------------------------------------------------------------------ */

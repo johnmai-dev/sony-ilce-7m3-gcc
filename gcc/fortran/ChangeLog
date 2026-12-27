@@ -1,842 +1,1701 @@
-2010-07-31  Release Manager
+2026-11-20  Steven G. Kargl  <kargl@gcc.gnu.org>
 
-	* GCC 4.5.1 released.
+	Backported from master:
+	2026-11-19  Steven G. Kargl  <kargl@gcc.gnu.org>
 
-2010-07-21  Steven G. Kargl  <kargl@gcc.gnu.org>
+	PR fortran/128682
+	* trans-expr.cc (gfc_get_expr_charlen): Get character length also
+	from functions.
 
-	PR fortran/44929
-	* Revert my commit r162326 for this PR.
+2026-11-17  Harald Anlauf  <anlauf@gmx.de>
 
-2010-07-19  Steven G. Kargl  <kargl@gcc.gnu.org>
+	Backported from master:
+	2026-11-16  Harald Anlauf  <anlauf@gmx.de>
 
-	PR fortran/44929
-	* fortran/match.c (match_type_spec): Check for derived type before
-	intrinsic types.
+	PR fortran/128664
+	* trans-expr.cc (gfc_conv_structure): When a pointer to a temporary
+	structure constructor is requested, get address of the temporary.
 
-2010-07-18  Daniel Franke  <franke.daniel@gmail.com>
+2026-11-12  Harald Anlauf  <anlauf@gmx.de>
+
+	Backported from master:
+	2026-10-30  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/128042
+	* target-memory.cc (encode_derived): Handle the case where an array
+	component of a derived type is initialized by a scalar.
+
+2026-11-12  Harald Anlauf  <anlauf@gmx.de>
+
+	Backported from master:
+	2026-10-25  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/127892
+	* simplify.cc (gfc_simplify_transfer): Fix a GMP memleak.
+	Reorganize the generation of the result expression so that its
+	known rank is directly used.
+	* target-memory.cc (gfc_target_interpret_expr): Use mpfr_clear /
+	mpz_clear before reinitializing scalar numerical value components.
+
+2026-11-12  Harald Anlauf  <anlauf@gmx.de>
+
+	Backported from master:
+	2026-10-20  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/127892
+	* expr.cc (gfc_copy_expr): Ensure that the result representation
+	length is the same as that of the source.
+	* gfortran.h (gfc_char_to_widechar): Adjust prototype.
+	* scanner.cc (gfc_char_to_widechar): Add optional argument for
+	the result representation length, instead of deriving it from the
+	string argument.
+
+2026-11-09  Paul Thomas  <pault@gcc.gnu.org>
+
+	Backported from master:
+	2026-11-09  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/124975
+	* trans-expr.cc (gfc_trans_pointer_assignment): Correct logic
+	in conditions for remap start and end resolution.
+
+2026-10-26  Harald Anlauf  <anlauf@gmx.de>
+
+	Backported from master:
+	2026-10-24  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/128067
+	* module.cc (load_needed): Prevent scanning of empty name for
+	prefix "__".
+
+2026-10-26  Harald Anlauf  <anlauf@gmx.de>
+
+	Backported from master:
+	2026-10-19  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/127881
+	* trans-expr.cc (conv_scalar_char_value): Fix passing of the case of
+	non-constant strings: always pass first first character by value.
+
+2026-10-25  Thomas Koenig  <tkoenig@gcc.gnu.org>
+
+	Backported from master:
+	2026-10-24  Thomas Koenig  <tkoenig@gcc.gnu.org>
+
+	PR fortran/128124
+	* gfortran.texi: Note that LEADZ, POPCNT, POPPAR and TRAILZ take
+	unsigned arguments.
+	* intrinsic.cc (add_functions): LEADZ and TRAILZ also take unsigned
+	arguments.
+	* intrinsic.texi: Document unsigned arguments for LEADZ, POPCNT, POPPAR
+	and TRAILZ.
+
+2026-10-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-10-13  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/110421
+	* trans-expr.cc (alloc_scalar_allocatable_subcomponent): Use
+	gfc_typenode_for_spec for BT_DERIVED values too.
+
+2026-10-14  Harald Anlauf  <anlauf@gmx.de>
+
+	Backported from master:
+	2026-10-03  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/127683
+	* primary.cc (gfc_match_varspec): Fix two minor frontend memleaks.
+	* symbol.cc (gfc_find_derived_types): Return 0 when sym->assoc is
+	NULL.
+
+2026-09-30  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-09-29  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/127187
+	* resolve.cc (resolve_assoc_var): A selector with a LEN or KIND
+	inquiry reference is not a variable.
+
+2026-09-26  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-09-26  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/127187
+	PR fortran/127187
+	* primary.cc (gfc_match_varspec): Clear the deferred flag, and
+	for KIND the charlen, of the INTEGER result of a LEN or KIND
+	inquiry.
+	* resolve.cc (resolve_variable): Do not reset the typespec of a
+	deferred-length character associate-name expression that has an
+	inquiry reference.
+
+2026-09-26  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-06-02  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/125324
+	* gfortranspec.cc (lang_specific_driver): Also append -lpthread
+	when need_caf_shmem is set.
+
+2026-09-26  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-05-11  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	* lang.opt (fcoarray=): Add shared enum value; update help text.
+	* gfortranspec.cc (CAF_SHMEM_LIBRARY): New macro.
+	(lang_specific_driver): Detect -fcoarray=shared in first pass and
+	set need_caf_shmem flag.  In second pass, transform -fcoarray=shared
+	to -fcoarray=lib for cc1.  Append -lcaf_shmem when need_caf_shmem
+	is set and linking is active.
+
+2026-09-03  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-08-31  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/127128
+	* resolve.cc (replace_forall_var): New function.
+	(replace_in_expr_recursive): Traverse with gfc_traverse_expr
+	instead of walking the expression by hand.
+	(replace_in_code_recursive): Substitute in the whole branch chain
+	of IF and WHERE constructs, in the allocate-objects of ALLOCATE
+	and DEALLOCATE, and in SELECT TYPE and SELECT RANK case lists.
+
+2026-08-25  Paul Thomas  <pault@gcc.gnu.org>
+
+	Backported from master:
+	2026-08-09  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/98573
+	* trans-array.cc (gfc_array_init_size): If the expr3_desc is an
+	array descriptor, use it for 'type'.
+	* trans-stmt.cc (gfc_trans_allocate): Use trans_assignment to
+	assign the source for class sources.
+
+2026-08-24  Paul Thomas  <pault@gcc.gnu.org>
+
+	Backported from master:
+	2026-06-03  Steven G. Kargl  <kargl@gcc.gnu.org>
+
+	PR fortran/105594
+	* module.cc (gfc_use_module): Suppress bogus warning for a missing
+	ONLY clause on a submodule.
+
+2026-08-24  Paul Thomas  <pault@gcc.gnu.org>
+
+	Backported from master:
+	2026-06-02  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/88632
+	PR fortran/104630
+	* module.cc (write_symtree): Do not filter out private symbols
+	when writing a submodule interface file (.smod).  Submodules are
+	descendants of their ancestor module and access private symbols
+	in the module's contains section via host association per
+	Fortran 2018 section 14.2.2.
+
+2026-08-18  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-08-17  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/126872
+	* trans-decl.cc (gfc_finish_var_decl): Drop the unreachable
+	hidden-visibility case in the BIND(C) block.  Do not give hidden
+	visibility to a PRIVATE module variable with a binding label.
+	(build_function_decl): Do not give hidden visibility to a PRIVATE
+	module procedure with a binding label.
+
+2026-08-16  Christopher Albert  <albert@tugraz.at>
+
+	Backported from master:
+	2026-08-16  Christopher Albert  <albert@tugraz.at>
+
+	PR fortran/110626
+	* gfortran.h : Add finalize_only bitfield to gfc_expr.
+	* resolve.cc (generate_component_assignments): If the lhs has
+	no pointer or allocatable components, set use_finalize_only to
+	false. Otherwise it equals finalizable_lhs. Use the value to
+	set the expr1 finalize_only field and add the assignment to the
+	chain. If use_finalize_only is false, free the statements and
+	transfer the value to the final result.
+	* trans-expr.cc (gfc_trans_assignment_1): If expr1 is finalize_
+	only emit an empty statement.
+
+2026-08-14  Paul Thomas  <pault@gcc.gnu.org>
+
+	Backported from master:
+	2026-08-14  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/104048
+	* trans-array.cc (structure_alloc_comps): Extend the wrapper
+	mechanism for same type allocatable arrays to scalars, creating
+	descriptors for them and passing to the deep copy library fcn..
+
+2026-08-08  Paul Thomas  <pault@gcc.gnu.org>
+
+	Backported from master:
+	2026-05-23  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/125263
+	* trans-expr.cc (gfc_trans_assignment_1): Pass scalar class to
+	derived type assignment expressions to gfc_trans_scalar_assign.
+
+2026-08-07  Paul Thomas  <pault@gcc.gnu.org>
+
+	Backported from master:
+	2026-07-31  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/126205
+	* gfortran.h: Add prototype for deallocate_allocated_coarrays.
+	hash_map team_allocated_coarrays, vector team_context_stack and
+	prototype for get_current_team_context.
+	* match.cc (gfc_match_allocate): Capture allocate expressions
+	of allocatable coarrays and stash in team_allocated_coarrays.
+	* parse.cc (parse_change_team): Push team context. When end is
+	seen, create the code to deallocate allocated coarrays in this
+	context, using deallocate_allocated_coarrays.
+	* st.cc (get_guarded_dealloc): Generate code to produce
+	IF (ALLOCATED (expr)) DEALLOCATE (expr).
+	(deallocate_allocated_coarrays): Modify the final array ref of
+	the allocate expressions and call get_guarded_dealloc.
+
+2026-08-07  Release Manager
+
+	* GCC 16.2.0 released.
+
+2026-07-30  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-07-28  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/125866
+	* expr.cc (is_CFI_desc): Add check for proc_name.
+
+2026-07-27  Thomas Koenig  <tkoenig@gcc.gnu.org>
+
+	Backported from master:
+	2026-07-26  Thomas Koenig  <tkoenig@gcc.gnu.org>
+
+	PR fortran/126386
+	* frontend-passes.cc (matmul_lhs_realloc):  Fix size calculation of
+	A2B1 case.
+
+2026-07-27  Jakub Jelinek  <jakub@redhat.com>
+
+	Backported from master:
+	2026-07-27  Jakub Jelinek  <jakub@redhat.com>
+
+	PR fortran/126303
+	* frontend-passes.cc (inner_loop_may_be_skipped): If inner loop iterator
+	is not integral, return true.
+
+2026-07-20  Mikael Morin  <mikael@gcc.gnu.org>
+
+	Backported from master:
+	2026-07-03  Mikael Morin  <mikael@gcc.gnu.org>
+
+	PR fortran/97592
+	PR fortran/125998
+	* trans-array.cc (gfc_conv_array_parameter): Always create a new
+	descriptor.  Copy lbound and ubound from the original descriptor
+	using matching dimension indexes.  Recalculate stride and
+	offset.
+
+2026-07-14  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-07-14  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/126234
+	* module.cc (read_module): Walk the symtree instead of
+	using gfc_find_symbol.
+
+2026-07-12  Paul Thomas  <pault@gcc.gnu.org>
+
+	Backported from master:
+	2026-05-07  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/125172
+	* resolve.cc (gfc_fixup_inferred_type_refs): Update kind for
+	INQUIRY_RE and INQUIRY_IM references on inferred complex
+	associate-name.
+	(resolve_variable): For an inferred-type associate-name with
+	no subobject ref, refresh e->ts from sym->ts.
+	(resolve_assoc_var): For an inferred-type complex/character
+	associate-name, refresh sym->ts from the resolved target when
+	only the kind differs.
+
+2026-07-11  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-07-11  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/126210
+	* module.cc (read_module): Only skip re-importing a symbol
+	already visible via host association from the same module
+	when that symbol is a derived type.
+
+2026-07-11  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-07-10  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/126170
+	* class.cc (gfc_find_derived_vtab): Fix up a stale
+	non-use-associated duplicate vtab symbol.
+	(gfc_is_finalizable): Same fix-up, for the finalizer wrapper
+	symbol.
+	* module.cc (read_module): Skip re-importing a symbol already
+	visible via host association from the same module.
+
+2026-07-09  Harald Anlauf  <anlauf@gmx.de>
+
+	Backported from master:
+	2026-07-08  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/126127
+	* interface.cc (find_symtree0): Check for NULL pointer.
+	(gfc_find_sym_in_symtree): Also search user-defined operator list
+	when the symbol refers to a function.
+
+2026-07-09  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-07-07  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/103367
+	* expr.cc (simplify_const_ref): Hoist the call to
+	remove_subobject_ref up a level.
+	* primary.cc (gfc_match_rvalue): Don't copy the value expr
+	if the type is an EXPR_VARIABLE.
+	* trans-array.cc (gfc_conv_array_initializer): Only copy the expr
+	value if it does not have a ref.
+
+2026-07-03  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-07-03  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/126018
+	* match.cc (gfc_match_stopcode): Adjust the f2008 error check.If the
+	STOP code expr type is unknown, do not error. It will be checked in
+	gfc_resolve_code.
+	* resolve.cc (gfc_resolve_code): Add checks for EXEC_STOP and
+	EXEC_ERROR_STOP.
+
+2026-06-29  Paul Thomas  <pault@gcc.gnu.org>
+
+	Backported from master:
+	2026-05-10  Andre Vehreschild  <vehre@gcc.gnu.org>
+		    Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/125051
+	* trans-decl.cc (gfc_get_symbol_decl): gfc_defer_symbol_init
+	must not be called for PDT types, classes or types with PDT
+	(gfc_generate_function_code): If gfc_current_ns is not the same
+	as the function namespace, stash it,change it to the function
+	namespace and restore after translation of the code.
+	* trans-intrinsic.cc (gfc_conv_intrinsic_caf_get): If the array
+	is in a module, use the symbol namespace.
+	* trans-openmp.cc (gfc_trans_omp_array_reduction_or_udr): If the
+	current namespace is not that of the procedure, change to the
+	procedure namspace and revert on leaving this function.
+
+2026-06-26  Harald Anlauf  <anlauf@gmx.de>
+
+	Backported from master:
+	2026-06-26  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/125902
+	* dump-parse-tree.cc (needs_CFI_cdesc): New helper function to
+	determine when struct CFI_cdesc_t is used.
+	(has_cfi_cdesc): Use it here...
+	(get_c_type_name): ... and here.
+
+2026-06-24  Harald Anlauf  <anlauf@gmx.de>
+
+	Backported from master:
+	2026-06-23  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/125902
+	* dump-parse-tree.cc (get_c_type_name): Use CFI_cdesc_t also for
+	deferred shape and deferred length dummies, as well as for
+	assumed-length scalar character dummies.
+
+2026-06-24  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-06-04  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/60576
+	* trans-array.cc (gfc_conv_array_parameter): For an assumed-rank
+	actual argument passed to a CLASS assumed-rank formal, use a
+	runtime-sized memcpy for the dim[] entries instead of a full
+	GFC_MAX_DIMENSIONS static copy.  For a fixed-rank actual to a
+	CLASS assumed-rank formal, pass lhs_type=false to
+	gfc_class_array_data_assign so the dim[] copy is sized by the
+	RHS descriptor type (dim_t[rank]).  Fixed-rank class formals
+	retain lhs_type=true.
+	* trans-expr.cc (gfc_conv_derived_to_class): For an assumed-rank
+	actual, use a runtime-sized memcpy for the derived_array descriptor
+	dim[] copy instead of a full GFC_MAX_DIMENSIONS static copy.
+
+2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/125430
+	* trans-decl.cc (build_function_decl): Set TREE_PUBLIC for all
+	module-contained procedures so submodules compiled as separate
+	translation units can reach them via host association.  Also set
+	DECL_VISIBILITY to VISIBILITY_HIDDEN for PRIVATE procedures,
+	matching the existing treatment of module variables.
+
+2026-06-15  Paul Thomas  <pault@gcc.gnu.org>
+
+	Backported from master:
+	2026-06-15  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/125527
+	* class.cc (gfc_find_derived_vtab): Stash module namespace and
+	use it as the last place to search for the vtab before building
+	a new one.
+
+2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/125535
+	* trans-array.cc (gfc_constructor_is_owned_alloc_comp): New function.
+	(gfc_trans_array_constructor_value): Add OWNED_SWEEP parameter and,
+	when set, suppress the per-element finalization.  Pass it through the
+	recursive call.
+	(trans_array_constructor): Compute OWNED_SWEEP and, when set,
+	deallocate the allocatable components of the whole temporary in one
+	sweep.
+
+2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/125650
+	* match.cc (match_association_list): Handle ASSOCIATE selectors
+	that are overloaded intrinsic operator expressions by extending
+	them with gfc_extend_expr at parse time, so the associate name is
+	typed before the construct body is parsed.
+
+2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/125481
+	* interface.cc (gfc_compare_actual_formal): Add missing check that
+	rejects a procedure-pointer actual argument corresponding to a
+	data-object dummy argument (F23:15.5.2.5, para 2).  Restrict to
+	EXPR_VARIABLE to avoid false positives on calls through procedure
+	pointer components.
+
+2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/125527
+	* class.cc (gfc_find_derived_vtab): Stop the top-level namespace
+	walk at module/submodule boundaries to avoid escaping a submodule
+	into its ancestor module namespace.
+	* openmp.cc (gfc_omp_requires_add_clause): Likewise; treat the
+	submodule as its own program unit for OMP REQUIRES.
+	(gfc_match_omp_requires): Likewise; allow OMP REQUIRES in a submodule
+	spec part even when gfc_current_ns->parent is now non-NULL.
+	(gfc_match_omp_atomic): Likewise.
+	* parse.cc (parse_module): After processing USE statements and
+	host-association traversal, link the submodule namespace to its
+	ancestor module namespace so internal subprograms are visible via
+	host association (Fortran 2018, 14.6.1.3).
+	(clean_up_modules): Reset gfc_current_ns->parent before gfc_done_2
+	to prevent double-free of the ancestor module namespace.
+
+2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/125528
+	* class.cc (find_typebound_proc_uop): Set root = NULL instead of
+	returning NULL when derived type lacks f2k_derived, so parent-type
+	type-bound procedures and operators are still found via inheritance.
+	* match.cc (resolve_assoc_operand): New helper.
+	(infer_typebound_uop_type): New helper.
+	(extend_assoc_op): New helper.
+	(match_association_list): Handle ASSOCIATE selectors that are
+	type-bound user-defined operator expressions, including nested cases.
+	* resolve.cc (resolve_typebound_procedures): Move resolve_symbol
+	call for the parent type before the early return so inherited
+	type-bound bindings are resolved even when the child type has none
+	of its own.
+
+2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/125529
+	* resolve.cc (check_default_none_expr): Use d->code instead of
+	sym->ns->code to locate the DO CONCURRENT forall_iterator list,
+	avoiding a wrong-union-member read when the symbol's namespace is
+	an ASSOCIATE body.  Skip leading underscore when comparing iterator
+	names for shadow iterators.
+
+2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/125530
+	* match.cc (gfc_match_call): Route ASSOCIATE names followed by '%'
+	to match_typebound_call without first resolving the selector, to
+	avoid prematurely marking a contained-function selector as EXTERNAL.
+	* symbol.cc (find_derived_types): Also search type-bound procedure
+	names via gfc_find_typebound_proc when inferring the type of an
+	inferred-type ASSOCIATE name; exclude vtable types.
+
+2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/125531
+	* primary.cc (gfc_match_varspec): Before erroring on a zero-argument
+	COMPCALL, check for a same-named data component and fall back to the
+	data-component path.  For inferred-type ASSOCIATE names, retry
+	gfc_find_component with noaccess=true when the normal search fails.
+
+2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	* resolve.cc (replace_in_code_recursive): Add EXEC_BLOCK case to
+	replace shadow iterator references in ASSOCIATE selector expressions
+	and the ASSOCIATE body namespace.
+
+2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/125534
+	* trans-stmt.cc (gfc_trans_allocate): Use GFC_TYPE_ARRAY_RANK from
+	the GFC descriptor type when se.expr is a descriptor, rather than
+	expr->rank, for the rank passed to gfc_allocate_pdt_comp.  Apply
+	the same fix to the CLASS path.
+	(gfc_trans_deallocate): Likewise for gfc_deallocate_pdt_comp.
+
+2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-06-15  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/125535
+	* trans-expr.cc (gfc_conv_procedure_call): Move post block append
+	to after the deep copy of allocatable components for transformational
+	intrinsics, so that argument temporaries are not freed before the
+	result components are copied.
+
+2026-06-09  Paul Thomas  <pault@gcc.gnu.org>
+
+	Backported from master:
+	2026-06-09  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/125669
+	* decl.cc (gfc_get_pdt_instance): If the bound expressions for
+	and array component, of the length expression for a character
+	component, gave simplified to a constant, do not set attributes
+	pdt_array and pdt_string respectively.
+
+2026-06-08  Harald Anlauf  <anlauf@gmx.de>
+
+	Backported from master:
+	2026-06-06  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/125606
+	* trans-intrinsic.cc (gfc_conv_intrinsic_loc): When the argument
+	of LOC() is not scalar or known to be simply contiguous, simply
+	take the address of the argument array's first element.
+
+2026-06-01  Harald Anlauf  <anlauf@gmx.de>
+
+	Backported from master:
+	2026-05-29  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/125393
+	* interface.cc (get_expr_storage_size): Additionally return
+	character length.
+	(gfc_compare_actual_formal): When the formal is a scalar character
+	variable, use character lengths, not array storage size for check.
+
+2026-05-30  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Backported from master:
+	2026-05-30  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/105582
+	* trans-decl.cc (get_proc_pointer_decl): Add FL_LABEL check to
+	route BLOCK-construct procedure pointers to gfc_add_decl_to_function
+	rather than gfc_add_decl_to_parent_function.
+
+2026-05-23  Paul Thomas  <pault@gcc.gnu.org>
+
+	Backported from master:
+	2026-05-23  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/125391
+	* trans.cc (gfc_assignment_finalizer_call): For finalization of
+	allocatable and pointer lhs before assignment, gfc_conv_expr
+	should be used with se.descriptor_only. This avoids implicit of
+	set_factored_descriptor_value by gfc_conv_expr_descriptor.
+
+2026-05-22  Tobias Burnus  <tburnus@baylibre.com>
+
+	Backported from master:
+	2026-05-22  Tobias Burnus  <tburnus@baylibre.com>
+
+	* dump-parse-tree.cc: Fix comment typo.
+	* gfortran.texi: Fix typo.
+	* intrinsic.texi: Likewise.
+	* invoke.texi: Likewise.
+
+2026-05-22  Tobias Burnus  <tburnus@baylibre.com>
+
+	Backported from master:
+	2026-05-22  Tobias Burnus  <tburnus@baylibre.com>
+
+	PR fortran/125416
+	* invoke.texi (fcoarray): Document 'shared'.
+
+2026-05-21  Thomas Koenig  <tkoenig@gcc.gnu.org>
+
+	Backported from master:
+	2026-05-20  Thomas Koenig  <tkoenig@gcc.gnu.org>
+
+	PR fortran/106546
+	* frontend-passes.cc (create_var): Set attr->automatic on
+	new symbol.
+	(create_do_loop): Likewise on iteration variable.
+
+2026-05-20  Thomas Koenig  <tkoenig@gcc.gnu.org>
+
+	Backported from master:
+	2026-05-19  Thomas Koenig  <tkoenig@gcc.gnu.org>
+
+	PR fortran/115260
+	* trans-expr.cc (gfc_conv_subref_array_arg): Pass false to
+	dealloc argument of gfc_trans_scalar_assign if we are
+	converting a g77-style argument.
+
+2026-05-19  Andre Vehreschild  <vehre@gcc.gnu.org>
+
+	Backported from master:
+	2026-04-29  Andre Vehreschild  <vehre@gcc.gnu.org>
+
+	PR fortran/125021
+	* coarray.cc (check_add_new_comp_handle_array): Prefix internal
+	symbols by two underscores.
+	(create_get_callback): Same.
+	(create_allocated_callback): Same.
+	(create_send_callback): Same.
+
+2026-05-13  Mikael Morin  <mikael@gcc.gnu.org>
+
+	Backported from master:
+	2026-05-07  Mikael Morin  <mikael@gcc.gnu.org>
+
+	PR fortran/125192
+	PR fortran/125198
+	* trans-array.cc (gfc_conv_expr_descriptor): Add bounds checking
+	code to the outermost loop's preliminary block.
+
+2026-05-13  Mikael Morin  <mikael@gcc.gnu.org>
+
+	Backported from master:
+	2026-05-07  Mikael Morin  <mikael@gcc.gnu.org>
+
+	* trans-array.cc (trans_array_bound_check): Replace references
+	to SE->PRE with references to the new argument BLOCK.  Remove
+	argument SE.
+	(array_bound_check_elemental): Likewise.  Update caller.
+	(conv_array_index_offset): Update caller.
+	(gfc_conv_expr_descriptor): Update caller.
+
+2026-05-13  Harald Anlauf  <anlauf@gmx.de>
+
+	Backported from master:
+	2026-05-08  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/111952
+	PR fortran/125059
+	* trans-decl.cc (gfc_finish_var_decl): Remove bogus code forcing
+	a DT variable with DTIO as static.
+	* trans-io.cc (gfc_build_io_library_fndecls): Fix fnspec attribute.
+
+2026-04-30  Release Manager
+
+	* GCC 16.1.0 released.
+
+2026-04-21  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/117077
+	* trans-expr.cc (gfc_trans_scalar_assign): If the lhs and rhs
+	TYPE_MAIN_VARIANTs are not the same, convert the rhs to the lhs
+	type via a VIEW_CONVERT_EXPR.
+
+2026-04-19  Thomas Koenig  <tkoenig@gcc.gnu.org>
+
+	* invoke.texi (fc-prototypes): Correct spelling for opindex.
+	(fc-prototypes-external): Likewise.
+	* lang.opt.urls: Regenerate.
+
+2026-04-16  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/120140
+	* resolve.cc (resolve_elemental_dependencies): New function,
+	preceded by prototype for add_temp_assign_before_call.
+	(resolve_call): If an elemental subroutine call has at least
+	two actual erguments, call resolve_elemental_dependencies to
+	generate temporary expressions for the arguments if required.
+	(get_temp_from_expr): Add optional boolean argument, which if
+	set, makes the resulting temporary unconditionally allocatable.
+	(add_temp_assign_before_call): New function.
+
+2026-04-14  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/124807
+	* decl.cc (add_init_expr_to_sym): Suggested by Coverity:
+	Check sym->as != NULL before dereferencing it.
+
+2026-04-13  Christopher Albert  <albert@tugraz.at>
+
+	PR fortran/101760
+	PR fortran/102314
+	* trans-openmp.cc (gfc_omp_finish_clause): Compute OMP_CLAUSE_SIZE
+	from the array domain bounds and element size for VLA types instead
+	of using TYPE_SIZE_UNIT directly, to avoid corrupting the type.
+
+2026-04-11  Christopher Albert  <albert@tugraz.at>
+
+	PR fortran/93814
+	* trans-decl.cc (build_entry_thunks): Create local result buffer
+	and length temporaries for bind(c) CHARACTER entry thunks when the
+	master returns by reference but the thunk returns by value.
+
+2026-04-11  Harald Anlauf  <anlauf@gmx.de>
+	    Mikael Morin  <mikael@gcc.gnu.org>
+
+	PR fortran/120140
+	* dependency.cc (gfc_check_argument_var_dependency): For elemental
+	subroutines skip the dependency check for array references.
+	Correct description of function return value.
+	* interface.cc (gfc_compare_actual_formal): Allow array sections
+	with vector subscripts as actual arguments to elemental procedures
+	in accordance with the Fortran standard.
+
+2026-04-10  Christopher Albert  <albert@tugraz.at>
+
+	PR fortran/94978
+	* frontend-passes.cc (evaluate_loop_bound): New helper.
+	(inner_loop_may_be_skipped): New helper.
+	(do_subscript): Skip outer-loop bound warnings when nested inner loops
+	may be zero-trip for the substituted bound.
+
+2026-04-09  Christopher Albert  <albert@tugraz.at>
+
+	PR fortran/103367
+	* trans-array.cc (gfc_conv_array_initializer): Emit an error for
+	invalid residual initializer expressions before returning a safe
+	empty constructor.
+
+2026-04-08  Christopher Albert  <albert@tugraz.at>
+
+	PR fortran/96986
+	* resolve.cc (resolve_global_procedure): Move entry symbol
+	lookup outside the resolved != -1 block.
+
+2026-04-08  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/93715
+	* trans-decl.cc (gfc_trans_deferred_vars): Skip auto array
+	allocation for scalar coarrays.
+
+2026-04-07  Christopher Albert  <albert@tugraz.at>
+
+	PR fortran/102430
+	* openmp.cc (resolve_omp_clauses): Reject array/allocatable LINEAR on
+	worksharing-loop constructs.
+
+2026-04-07  Christopher Albert  <albert@tugraz.at>
+
+	PR fortran/103367
+	* trans-array.cc (gfc_conv_array_initializer): Return empty
+	constructor for unexpected expression types after parameter
+	substitution.
+
+2026-04-07  Sandra Loosemore  <sloosemore@baylibre.com>
+
+	PR other/124784
+	* lang.opt.urls: Regenerated.
+
+2026-04-07  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/85352
+	* resolve.cc (specification_expr_symbol): New variable.
+	(entry_dummy_seen_p): Return whether a dummy appears in an already
+	seen ENTRY.
+	(gfc_resolve_formal_arglist): Remember the dummy whose specification
+	expressions are being resolved.
+	(resolve_variable): Accept unresolved sibling ENTRY dummy arguments
+	while resolving the current dummy's specification expressions.
+	(resolve_fl_variable): Preserve specification_expr_symbol.
+	(resolve_symbol_array_spec): Likewise.
+
+2026-04-07  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/107425
+	* trans-decl.cc (gfc_finish_var_decl): Check for
+	omp_affinity_iterators namespace before FL_LABEL BLOCK check.
+	Only route actual iterator variables through add_decl_as_local;
+	add other variables to the enclosing function.
+
+2026-04-07  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/124780
+	* resolve.cc (resolve_ordinary_assign): Do not add the class
+	data component to an operator expression.
+	* trans-expr.cc (gfc_trans_scalar_assign): If class to class
+	assignment uses ordinary scalar assignment and neither lhs or
+	rhs are class types, do a deep copy for allocatable components.
+
+2026-04-07  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/124598
+	* trans-expr.cc (gfc_conv_structure): Do not add parameterized
+	components to a structure constructor.
+
+2026-04-06  Christopher Albert  <albert@tugraz.at>
+
+	PR fortran/79524
+	PR fortran/79524
+	* decl.cc (discard_pending_charlens): New helper.
+	(add_init_expr_to_sym): Drop statement-local charlens when
+	rejecting variable-length parameter arrays.
+	(variable_decl, do_parm, enumerator_decl): Save the current
+	namespace charlen list before parsing declarations with
+	initializers.
+	(match_procedure_decl): Adjust call to add_init_expr_to_sym.
+
+2026-04-05  Christopher Albert  <albert@tugraz.at>
+
+	PR fortran/109788
+	* iresolve.cc (copy_intrinsic_sym): New helper.
+	(gfc_resolve_spread): Copy the intrinsic descriptor before
+	specializing the character formal argument type.
+
+2026-04-04  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/66973
+	* interface.cc (gfc_compare_actual_formal): Check that C_LOC and
+	C_FUNLOC from ISO_C_BINDING as actual argument are passed to a
+	dummy argument of matching type C_PTR/C_FUNPTR.
+
+2026-04-03  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/124652
+	* trans-expr.cc (gfc_conv_procedure_call): Do not clobber a
+	procedure pointer intent(out) argument.
+	* trans-intrinsic.cc (conv_isocbinding_function): When passing to
+	C_FUNLOC a procedure pointer that is a dummy, dereference it.
+
+2026-04-03  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/100155
+	* trans-expr.cc (gfc_add_interface_mapping): 'new_sym' dummy
+	attribute set to zero.
+	(gfc_conv_procedure_call): Deallocate allocatable components of
+	a class argument, enclosed in parentheses,wrap up the parmse
+	and proceed to the next argument.
+
+2026-04-02  Christopher Albert  <albert@tugraz.at>
 	    Paul Thomas  <pault@gcc.gnu.org>
 
-	PR fortran/30668
-	PR fortran/31346
-	PR fortran/34260
-        * resolve.c (resolve_global_procedure): Improved checking if an
-        explicit interface is required.
-
-	PR fortran/40011
-	* resolve.c (resolve_global_procedure): Resolve the gsymbol's
-	namespace before trying to reorder the gsymbols.
-
-2010-07-11  Paul Thomas  <pault@gcc.gnu.org>
-
-	PR fortran/44773
-	* trans-expr.c (arrayfunc_assign_needs_temporary): No temporary
-	if the lhs has never been host associated, as well as not being
-	use associated, a pointer or a target.
-	* resolve.c (resolve_variable): Mark variables that are host
-	associated.
-	* gfortran.h: Add the host_assoc bit to the symbol_attribute
-	structure.
-
-2010-07-08  Jakub Jelinek  <jakub@redhat.com>
-
-	PR fortran/44847
-	* match.c (match_exit_cycle): Error on EXIT also from collapsed
-	!$omp do loops.  Error on CYCLE to non-innermost collapsed
-	!$omp do loops.
-
-2010-06-29  Paul Thomas  <pault@gcc.gnu.org>
-
-	PR fortran/44582
-	* trans-expr.c (arrayfunc_assign_needs_temporary): New function
-	to determine if a function assignment can be made without a
-	temporary.
-	(gfc_trans_arrayfunc_assign): Move all the conditions that
-	suppress the direct function call to the above new functon and
-	call it.
-
-2010-06-27  Paul Thomas  <pault@gcc.gnu.org>
-
-	PR fortran/43841
-	PR fortran/43843
-	* trans-expr.c (gfc_conv_expr): Supply an address expression for
-	GFC_SS_REFERENCE.
-	(gfc_conv_expr_reference): Call gfc_conv_expr and return for
-	GFC_SS_REFERENCE.
-	* trans-array.c (gfc_add_loop_ss_code): Store the value rather
-	than the address of a GFC_SS_REFERENCE.
-	* trans.h : Change comment on GFC_SS_REFERENCE. 
+	PR fortran/124751
+	* trans-array.cc (gfc_conv_array_parameter): Build a packed
+	descriptor for assumed-rank actual arguments instead of reusing
+	stale metadata from the original descriptor.
 
-2010-06-22  Tobias Burnus  <burnus@net-b.de>
+2026-04-01  Gonzalosilvalde  <gonzalo.silvalde@gmail.com>
+
+	PR fortran/79330
+	* decl.cc (gfc_match_subroutine): Set has_import_set when
+	matching a module procedure inside an interface block.
+	(gfc_match_function_decl): Likewise.
 
-	PR fortran/44556
-	* resolve.c (resolve_allocate_deallocate): Properly check
-	part-refs in stat=/errmsg= for invalid use.
+2026-04-01  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/124739
+	* io.cc (match_inquire_element): Change tag_id from a
+	variable tag to an expression tag.
+
+2026-04-01  Christopher Albert  <albert@tugraz.at>
+
+	PR fortran/100194
+	* trans-expr.cc (gfc_conv_procedure_call): Skip
+	gfc_conv_subref_array_arg for assumed-rank actual arguments
+	(e->rank == -1) when the dummy is contiguous.
+
+2026-03-31  Mikael Morin  <mikael@gcc.gnu.org>
+	    Christopher Albert  <albert@tugraz.at>
+
+	PR fortran/121185
+	PR fortran/124661
+	* trans-array.cc (maybe_save_ref): New wrapper function around
+	save ref.
+	(set_factored_descriptor_value): Use the new wrapper function.
+	Add argument PRELIMINARY_CODE.
+	(gfc_conv_ss_descriptor): Update caller.
+
+2026-03-30  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/124666
+	* io.cc: Change uint value back to int.
+
+2026-03-30  Christopher Albert  <albert@tugraz.at>
+
+	* scanner.cc (skip_free_oacc_sentinel): Clear openmp_flag only for
+	fresh OpenACC directive lines.
+	(skip_free_omp_sentinel): Clear openacc_flag only for fresh OpenMP
+	directive lines.
+
+2026-03-28  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/124666
+	* io.cc (format_lex): Use enclosing parens to subtract
+	before adding.
+
+2026-03-28  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/95879
+	* parse.cc (fixup_st_func_formals): New function to update
+	statement function formal argument lists referencing a symbol
+	about to be freed.
+	(gfc_fixup_sibling_symbols): Call fixup_st_func_formals before
+	gfc_release_symbol.
+
+2026-03-28  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/84245
+	* match.cc (gfc_match_select_type): Free the temporary namespace
+	only on MATCH_NO. Return immediately on MATCH_ERROR.
+
+2026-03-27  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/102619
+	* trans-expr.cc (gfc_get_interface_mapping_array): Add argument
+	'assumed_rank_formal', which if true returns the descriptor in
+	'ifm'.
+	(gfc_add_interface_mapping): Detect an assumed rank formal arg
+	of a non-intrinsic function to set 'assumed_rank_formal' and
+	pass the descriptor to gfc_get_interface_mapping_array.
+
+2026-03-27  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/124656
+	* check.cc (min_max_args): Fix array index used for registering
+	labeled arguments of the MIN/MAX intrinsics for subsequent
+	duplicate label checks.
+
+2026-03-27  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/124631
+	* simplify.cc (gfc_simplify_eoshift): Initialize sstride[0] to
+	prevent pointer arithmetic with undefined offset.  Fix several
+	frontend memleaks.
+
+2026-03-27  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/114021
+	* symbol.cc (gfc_get_unique_symtree): If the namespace argument
+	is NULL, allocate a new symtree and provide it with the unique
+	name.
+	* trans-expr.cc (trans_scalar_assign): In the deep copy of a
+	derived type with allocatable components, fix the rhs value if
+	it is not a constant or a variable.
+	* trans-stmt.cc (gfc_trans_allocate): Do not deallocate
+	allocatable components of a source that is not a variable and
+	is a pointer. If the DECL_NAME or its IDENTIFIER_POINTER are
+	null,use gfc_get_unique_symtree with NULL namespace to obtain a
+	symtree for the assignment.
+
+2026-03-26  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/115315
+	* decl.cc (insert_parameter_exprs): Make strcmp condition more
+	concise.
+	(gfc_get_pdt_instance): Use gf_replace_expr where possible and
+	use return value of gfc_simplify_expr. Correct error in which
+	params->expr was being simplified instead of c2->initializer.
+	* expr.cc (gfc_simplify_expr): If the substring 'start' value
+	is less than zero, it is clearly out of range and so return
+	false.
+
+2026-03-25  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/124567
+	* interface.cc (gfc_check_dummy_characteristics): Split shape check
+	into a separate check for rank and a check for shape, taking into
+	account a corner case where the ambiguity between deferred shape
+	and assumed shape has not been fully resolved at the time of
+	checking.
+
+2026-03-25  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/119273
+	* trans-array.cc (expr_contains_impure_fcn): New function.
+	(gfc_expr_contains_impure_fcn): New function calling above fcn.
+	(array_bound_check_elemental): Add indexse pre-block to se pre.
+	Warn if the index expression contains a function not declared
+	to be pure.
+
+2026-03-22  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/124259
+	* target-memory.cc (gfc_merge_initializers): Change struct
+	gfc_typespec argument into a const reference.
+	* target-memory.h (gfc_merge_initializers): Adjust prototype.
+	* trans.cc (gfc_finalize_tree_expr): Change struct symbol_attribute
+	argument into a const reference.
+	* trans.h (gfc_finalize_tree_expr): Adjust prototype.
+
+2026-03-20  Christopher Albert  <albert@tugraz.at>
+
+	PR fortran/120723
+	* trans-openmp.cc (gfc_trans_omp_clauses): Handle bare scalar
+	OpenACC attach/detach clauses without pointer-mapping nodes.
+
+2026-03-19  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/124161
+	* resolve.cc (resolve_symbol): Do not apply the default
+	initializer if the symbol is used in a submodule.
+
+2026-03-17  Christopher Albert  <albert@tugraz.at>
+
+	PR fortran/120286
+	* trans-openmp.cc (gfc_is_class_pointer_type): New helper.
+	(gfc_omp_clause_copy_ctor): Unwrap saved descriptors before
+	deciding whether privatization should preserve only pointer
+	association.  Handle scalar class pointers on that path too.
+	(gfc_omp_clause_dtor): Likewise.
+
+2026-03-16  Paul Thomas  <pault@gcc.gnu.org>
+	    Steve Kargl  <kargls@comcast.net>
+
+	PR fortran/93832
+	* array.cc (resolve_array_bound): Emit error and return false
+	if bound expression is derived type or class.
+	* primary.cc (gfc_convert_to_structure_constructor): Do not
+	dereference NULL in character component test. Define 'shorter'
+	and use it help cure one of several whitespace issues.
+
+2026-03-16  Paul Thomas  <pault@gcc.gnu.org>
 
-2010-06-15  Tobias Burnus  <burnus@net-b.de>
+	PR fortran/105168
+	* trans-expr.cc (gfc_conv_class_to_class): If the argument expr
+	is not a class type use the parent tree if that is a class.
+	(gfc_conv_procedure_call): If the argument expression is not a
+	variable, shift the bounds to give unity lbounds.
+	(gfc_trans_arrayfunc_assign): Return NULL_TREE instead of NULL.
+
+2026-03-15  Christopher Albert  <albert@tugraz.at>
+
+	PR fortran/124482
+	* decl.cc (gfc_match_data_decl): Defer CLASS container cleanup
+	until after all failed components are unlinked.  Check remaining
+	component list before freeing a shared container.
+
+2026-03-13  Christopher Albert  <albert@tugraz.at>
+
+	PR fortran/102459
+	* trans-openmp.cc (gfc_trans_omp_clauses): Choose the scalar
+	reference path from the full expression rank rather than the first
+	array reference.
+	(gfc_trans_omp_depobj): Likewise.
+
+2026-03-12  Christopher Albert  <albert@tugraz.at>
 
-	* gfc-internals.texi (copyrights-gfortran): Fix copyright year format.
-	* gfortran.texi (copyrights-gfortran): Ditto.
+	PR fortran/102596
+	* trans-openmp.cc (gfc_omp_clause_default_ctor): Only require an
+	outer reference when the constructor path actually uses it.
 
-2010-06-15  Jakub Jelinek  <jakub@redhat.com>
+2026-03-12  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+	    Gilles Gouaillardet  <gilles.gouaillardet@gmail.com>
 
-	PR fortran/44536
-	* trans-openmp.c (gfc_omp_predetermined_sharing): Don't return
-	OMP_CLAUSE_DEFAULT_SHARED for artificial vars with
-	GFC_DECL_SAVED_DESCRIPTOR set.
-	(gfc_omp_report_decl): New function.
-	* trans.h (gfc_omp_report_decl): New prototype.
-	* f95-lang.c (LANG_HOOKS_OMP_REPORT_DECL): Redefine.
+	PR fortran/121743
+	* trans-decl.cc (build_function_decl): Adjust the
+	gcc_assert condition to avoid the ICE.
 
-2010-06-12  Daniel Franke  <franke.daniel@gmail.com>
+2026-03-12  Paul Thomas  <pault@gcc.gnu.org>
 
-	PR fortran/44347
-	* check.c (gfc_check_selected_real_kind): Verify that the
-	actual arguments are scalar.
+	PR fortran/115316
+	* match.cc (spec_list_type): A version of gfc_spec_list_type,
+	which returns true if any of the LEN parameters are deferred.
+	(gfc_match_allocate): Use it to set saw_deferred if any of the
+	parameters of the allocate object are deferred.
 
-2010-06-12  Janus Weil  <janus@gcc.gnu.org>
+2026-03-12  Paul Thomas  <pault@gcc.gnu.org>
 
-	PR fortran/44430
-	* dump-parse-tree.c (show_symbol): Avoid infinite loop.
+	PR fortran/122696
+	* resolve.cc (resolve_assoc_var): A generic function selector
+	must be resolved to a specific function before doing anything
+	more with the associate name.
 
-2010-06-09  Steven G. Kargl  <kargl@gcc.gnu.org>
+2026-03-12  Jakub Jelinek  <jakub@redhat.com>
 
-	* fortran/intrinsic.c (add_functions): Change gfc_check_btest,
-	gfc_check_ibclr, and gfc_check_ibset to gfc_check_bitfcn.
-	* fortran/intrinsic.h: Remove prototypes for gfc_check_btest,
-	gfc_check_ibclr, and gfc_check_ibset.  Add prototype for
-	gfc_check_bitfcn.
-	* fortran/check.c (nonnegative_check, less_than_bitsize1, 
-	less_than_bitsize2): New functions.
-	(gfc_check_btest): Renamed to gfc_check_bitfcn.  Use
-	nonnegative_check and less_than_bitsize1.
-	(gfc_check_ibclr, gfc_check_ibset): Removed.
-	(gfc_check_ibits,gfc_check_mvbits): Use nonnegative_check and
-	less_than_bitsize1.
+	PR fortran/124450
+	* trans-io.cc (transfer_expr): If code is NULL, call
+	transfer_array_component with NULL where argument rather than
+	&code->loc.
 
-2010-06-02  Tobias Burnus  <burnus@net-b.de>
+2026-03-12  Paul Thomas  <pault@gcc.gnu.org>
 
-	PR fortran/44360
-	* parse.c (gfc_fixup_sibling_symbols): Do not "fix" use-associated
-	symbols.
+	PR fortran/97818
+	* trans-decl.cc (gfc_trans_deferred_vars): Make sure that the
+	result symbol is referenced before allocating parameterized
+	components.
 
-2010-05-19  Tobias Burnus  <burnus@net-b.de>
+2026-03-12  Christopher Albert  <albert@tugraz.at>
 
-	PR fortran/43591
-	* expr.c (gfc_is_constant_expr, gfc_traverse_expr): Handle
-	proc-pointers and type-bound procedures.
-	(gfc_specification_expr): Check proc-pointers for pureness.
+	PR fortran/82721
+	* decl.cc (discard_pending_charlen): New helper.
+	(build_sym): Discard unattached CHARACTER length nodes when
+	gfc_add_type rejects the declaration.
 
-2010-05-14  Steven G. Kargl  <kargl@gcc.gnu.org>
+2026-03-12  Christopher Albert  <albert@tugraz.at>
 
-	PR fortran/44135
-	* fortran/interface.c (get_sym_storage_size): Use signed instead of
-	unsigned mpz_get_?i routines.
+	PR fortran/106946
+	* decl.cc (gfc_match_data_decl): Remove CLASS components added by a
+	failed declaration in a derived type, and guard symtree deletion.
+	* gfortran.h (gfc_free_component, gfc_delete_symtree): Declare.
+	* symbol.cc (gfc_free_component): New function.
+	(free_components): Use it.
+	(gfc_delete_symtree): Make non-static.
 
-2010-05-13  Jakub Jelinek  <jakub@redhat.com>
+2026-03-12  Christopher Albert  <albert@tugraz.at>
 
-	PR fortran/44036
-	* openmp.c (resolve_omp_clauses): Allow procedure pointers in clause
-	variable lists.
-	* trans-openmp.c (gfc_omp_privatize_by_reference): Don't privatize
-	by reference dummy procedures or non-dummy procedure pointers.
-	(gfc_omp_predetermined_sharing): Return
-	OMP_CLAUSE_DEFAULT_FIRSTPRIVATE for dummy procedures.
+	PR fortran/110877
+	* trans-expr.cc (gfc_trans_assignment_1): Recover the class
+	vptr for scalarized elements of nonpointer dummy arrays.
 
-2010-05-12  Daniel Franke  <franke.daniel@gmail.com>
+2026-03-11  Christopher Albert  <albert@tugraz.at>
 
-	PR fortran/40728
-	* intrinc.c (gfc_is_intrinsic): Do not prematurely mark symbol
-	as external.
+	PR fortran/95338
+	* trans-types.cc (gfc_get_entry_result_type): New helper to use the
+	ABI return type for mixed ENTRY union fields.
+	(gfc_get_mixed_entry_union): Use it for each entry result field.
 
-2010-05-06  Tobias Burnus  <burnus@net-b.de>
+2026-03-09  Jonathan Wakely  <jwakely@redhat.com>
 
-	PR fortran/43985
-	* trans-types.c (gfc_sym_type): Mark Cray pointees as
-	GFC_POINTER_TYPE_P.
+	PR translation/124422
+	* primary.cc (gfc_match_varspec): Fix spelling in diagnostic.
 
-2010-05-05  Steven G. Kargl  <kargl@gcc.gnu.org>
+2026-03-09  Andre Vehreschild  <vehre@gcc.gnu.org>
 
-	PR fortran/43592
-	* fortran/parse.c (parse_interface): Do not dereference a NULL pointer.
+	PR fortran/121043
+	* coarray.cc (check_add_new_component): Evaluate all functions
+	on the source image.
+	* trans-decl.cc (gfc_build_builtin_function_decls): The only
+	argument of team_number() is of type void* in the library ABI.
 
-2010-04-25  Janne Blomqvist  <jb@gcc.gnu.org>
+2026-03-09  Paul Thomas  <pault@gcc.gnu.org>
 
-	PR fortran/40539
-	* gcc/fortran/gfortran.texi: Add section about representation of
-	LOGICAL variables.
+	PR fortran/122902
+	* expr.cc (has_parameterized_comps): Moved from trans-array.cc.
+	* gfortran.h : Add prototype for has_parameterized_comps.
+	* trans-array.cc : Move has_parameterized_comps to expr.cc.
+	* trans-expr.cc (gfc_trans_scalar_assign): Don't deep copy PDTs
+	unless they have parameterized components.
 
-2010-04-24  Steven G. Kargl  <kargl@gcc.gnu.org>
+2026-02-27  Harald Anlauf  <anlauf@gmx.de>
 
-	PR fortran/30073
-	PR fortran/43793
-	* trans-array.c (gfc_trans_array_bound_check): Use TREE_CODE instead
-	of mucking with a tree directly.
+	PR fortran/78187
+	* trans-decl.cc (gfc_trans_deferred_vars): An initialization block
+	shall be generated for deferred-length character results even
+	when -fno-automatic is given.
 
-2010-04-24  Paul Thomas  <pault@gcc.gnu.org>
+2026-02-26  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
 
-	PR fortran/43227
-	* resolve.c (resolve_fl_derived): If a component character
-	length has not been resolved, do so now.
-	(resolve_symbol): The same as above for a symbol character
-	length.
-	* trans-decl.c (gfc_create_module_variable): A 'length' decl is
-	not needed for a character valued, procedure pointer.
+	PR fortran/88076
+	* invoke.texi: Use corrected english.
 
-	PR fortran/43266
-	* resolve.c (ensure_not_abstract_walker): If 'overriding' is
-	not found, return FAILURE rather than ICEing.
+2026-02-26  Andre Vehreschild  <vehre@gcc.gnu.org>
 
-2010-04-21  Jakub Jelinek  <jakub@redhat.com>
+	* trans-intrinsic.cc (conv_caf_send_to_remote): Fix treating constant
+	char arrays when used in coarray sends.
 
-	PR fortran/43836
-	* f95-lang.c (gfc_define_builtin): Set TREE_NOTHROW on
-	the decl.
+2026-02-26  Andre Vehreschild  <vehre@gcc.gnu.org>
 
-2010-04-20  Harald Anlauf  <anlauf@gmx.de>
+	PR fortran/121360
+	* resolve.cc: Introduce temporary holding rhs when lhs is a
+	coarray expresssion.
 
-	* intrinsic.c (sort_actual): Remove 'is' in error message.
+2026-02-26  Andre Vehreschild  <vehre@gcc.gnu.org>
 
-2010-04-20  Jakub Jelinek  <jakub@redhat.com>
+	* invoke.texi: Document new environment variable GFORTRAN_IMAGE_
+	RESTARTS_LIMIT.
 
-	PR fortran/43339
-	* openmp.c (gfc_resolve_do_iterator): Only make iteration vars for
-	sequential loops private in the innermost containing task region.
+2026-02-26  Andre Vehreschild  <vehre@gcc.gnu.org>
 
-2010-04-17  Steven G. Kargl  <kargl@gcc.gnu.org>
+	PR fortran/88076
+	* invoke.texi: Add description for use.
 
-	PR fortran/31538
-	* fortran/trans-array.c (gfc_conv_ss_startstride): Remove the use of
-	gfc_msg_bounds by using 'Array bound mismatch' directly.
-	(gfc_trans_dummy_array_bias):  Remove the use of gfc_msg_bounds.  Reword
-	error message to include the mismatch in the extent of array bound.
-	* fortran/trans.c: Remove gfc_msg_bounds.  It is only used in one place.
-	* fortran/trans.h: Remove extern definition of gfc_msg_bounds.
+2026-02-26  Andre Vehreschild  <vehre@gcc.gnu.org>
 
-2010-04-16  Steven G. Kargl  <kargl@gcc.gnu.org>
-
-	PR fortran/30073
-	* trans-array.c (gfc_trans_array_bound_check): Eliminate a redundant
-	block of code.  Set name to the variable associated with the descriptor.
-
-2010-04-14  Release Manager
-
-	* GCC 4.5.0 released.
-
-2010-03-31  Paul Thomas  <pault@gcc.gnu.org>
-
-	* ioparm.def : Update copyright.
-	* lang.opt : ditto
-	* trans-array.c : ditto
-	* trans-array.h : ditto
-	* expr.c: ditto
-	* trans-types.c: ditto
-	* dependency.c : ditto
-	* gfortran.h : ditto
-	* options.c : ditto
-	* trans-io.c : ditto
-	* trans-intrinsic.c : ditto
-	* libgfortran.h : ditto
-	* invoke.texi : ditto
-	* intrinsic.texi : ditto
-	* trans.c : ditto
-	* trans.h : ditto
-	* intrinsic.c : ditto
-	* interface.c : ditto
-	* iresolve.c : ditto
-	* trans-stmt.c : ditto
-	* trans-stmt.h : ditto
-	* parse,c : ditto
-	* match.h : ditto
-	* error.c : ditto
+	* trans-expr.cc (get_scalar_to_descriptor_type): Fix coarray
+	generation.
+	(copy_coarray_desc_part): New function to copy coarray dimensions.
+	(gfc_class_array_data_assign): Use the new function.
+	(gfc_conv_derived_to_class): Same.
 
-2010-03-20  Paul Thomas  <pault@gcc.gnu.org>
+2026-02-26  Andre Vehreschild  <vehre@gcc.gnu.org>
 
-	PR fortran/43450
-	* trans-decl.c (gfc_create_module_variable): With -fwhole-file
-	do not assert the context of derived types.
-
-2010-03-20  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+	* check.cc (gfc_check_image_status): Fix argument index of team=
+	argument for correct error message.
+	* trans-intrinsic.cc (conv_intrinsic_image_status): Team=
+	argument is optional and is a pointer to the team handle.
+	* trans-stmt.cc (gfc_trans_sync): Make images argument also a
+	dereferencable pointer.  But treat errmsg as a pointer to a
+	char array like in all other functions.
 
-	PR fortran/43409
-	* ioparm.def: Change inquire size variable to type pointer to
-	GFC_IO_INT type.
+2026-02-26  Andre Vehreschild  <vehre@gcc.gnu.org>
 
-2010-03-18  Paul Thomas  <pault@gcc.gnu.org>
-
-        PR fortran/43039
-        * trans-expr.c (conv_parent_component_references): Ensure that
-	'dt' has a backend_decl.
-
-        PR fortran/43043
-        * trans-expr.c (gfc_conv_structure): Ensure that the derived
-	type has a backend_decl.
+	* check.cc (gfc_check_failed_or_stopped_images): Support teams
+	argument and check for incorrect type.
 
-        PR fortran/43044
-        * resolve.c (resolve_global_procedure): Check that the 'cl'
-	structure is not NULL.
+2026-02-25  Christopher Albert  <albert@tugraz.at>
 
-2010-03-18  Shujing Zhao  <pearly.zhao@oracle.com>
+	PR fortran/124235
+	* trans-array.cc (generate_element_copy_wrapper): Use
+	cgraph_node::finalize_function with no_collect=true instead
+	of cgraph_node::add_new_function to avoid garbage collection
+	while caller frames hold unrooted tree nodes.
 
-	* lang.opt (-ffixed-line-length-, ffree-line-length-): Remove
-	redundant tab.
+2026-02-25  Christopher Albert  <albert@tugraz.at>
 
-2010-03-17  Tobias Burnus  <burnus@net-b.de>
+	PR fortran/124208
+	* resolve.cc (gfc_max_forall_iterators_in_chain): Count
+	iterators in EXEC_BLOCK namespaces.
 
-	PR fortran/43331
-	* trans-array.c (gfc_conv_array_index_offset,gfc_conv_array_ref,
-	gfc_conv_ss_startstride): Remove no-longer-needed cp_was_assumed
-	check.
-	* decl.c (gfc_match_derived_decl): Don't mark assumed-size Cray
-	pointees as having explizit size.
-	* expr.c (gfc_check_assign): Remove now unreachable Cray pointee
-	check.
-	* trans-types.c (gfc_is_nodesc_array): Add cp_was_assumed to assert.
-	(gfc_sym_type): Don't mark Cray pointees as restricted pointers.
-	* resolve.c (resolve_symbol): Handle cp_was_assumed.
-	* trans-decl.c (gfc_trans_deferred_vars): Ditto.
-	(gfc_finish_var_decl): Don't mark Cray pointees as restricted
-	pointers.
+2026-02-23  Gonzalo Silvalde Blanco  <gonzalo.silvalde@gmail.com>
 
-2010-03-14  Tobias Burnus  <burnus@net-b.de>
+	PR fortran/80012
+	* symbol.cc (gfc_add_procedure): Split error into gfc_error and
+	inform using auto_diagnostic_group.
 
-	PR fortran/43362
-	* resolve.c (resolve_structure_cons): Add missing PURE constraint.
-	(resolve_ordinary_assign): Add check to avoid segfault.
+2026-02-23  Paul-Antoine Arras  <parras@baylibre.com>
 
-2010-03-12  Paul Thomas  <pault@gcc.gnu.org>
+	PR fortran/120505
+	* trans-openmp.cc (gfc_map_array_descriptor): New function.
+	(gfc_trans_omp_clauses): Emit map clauses for intermediate array
+	descriptors.
 
-	PR fortran/43291
-	PR fortran/43326
-	* resolve.c (resolve_compcall): Add new boolean dummy argument
-	'class_members'. Only resolve expression at end if false.
-	Remove redundant, static variable 'class_object'.
-	(check_class_members): Add extra argument to call of
-	resolve_compcall.
-	(resolve_typebound_function): Renamed resolve_class_compcall.
-	Do all the detection of class references here. Correct calls to
-	resolve_compcall for extra argument.
-	(resolve_typebound_subroutine): resolve_class_typebound_call
-	renamed. Otherwise same as resolve_typebound_function.
-	(gfc_resolve_expr): Call resolve_typebound_function.
-	(resolve_code): Call resolve_typebound_subroutine.
+2026-02-23  Christopher Albert  <albert@tugraz.at>
 
-2010-03-10  Tobias Burnus  <burnus@net-b.de
+	PR fortran/123949
+	* trans-array.cc (structure_alloc_comps): Add missing
+	gfc_init_se call in case ALLOCATE_PDT_COMP for scalar
+	component default initializer.
 
-	PR fortran/43303
-	* symbol.c (get_iso_c_sym): Set sym->result.
+2026-02-21  Harald Anlauf  <anlauf@gmx.de>
 
-2010-03-08  Janus Weil  <janus@gcc.gnu.org>
+	Revert:
+	2026-02-20  Gonzalo Silvalde Blanco  <gonzalo.silvalde@gmail.com>
 
-	PR fortran/43256
-	* resolve.c (resolve_compcall): Don't set 'value.function.name' here
-	for TBPs, otherwise they will not be resolved properly.
-	(resolve_function): Use 'value.function.esym' instead of
-	'value.function.name' to check if we're dealing with a TBP.
-	(check_class_members): Set correct type of passed object for all TBPs,
-	not only generic ones, except if the type is abstract.
-
-2010-03-04  Janus Weil  <janus@gcc.gnu.org>
-
-	PR fortran/43244
-	* decl.c (gfc_match_final_decl): Make sure variable names starting with
-	'final...' are not misinterpreted as FINAL statements.
-
-2010-03-03  Paul Thomas  <pault@gcc.gnu.org>
-
-	PR fortran/43243
-	* trans-array.c (gfc_conv_array_parameter): Contiguous refs to
-	allocatable ultimate components do not need temporaries, whilst
-	ultimate pointer components do.
-
-2010-03-03  Janus Weil  <janus@gcc.gnu.org>
-
-	PR fortran/43169
-	* resolve.c (resolve_code): Correctly set gfc_current_ns for
-	EXEC_SELECT_TYPE.
-	(gfc_impure_variable): Make it work with sub-namespaces (BLOCK etc).
-	(gfc_pure): Ditto.
-
-2010-03-02  Paul Thomas  <pault@gcc.gnu.org>
-
-	PR fortran/43180
-	* trans-array.c (gfc_conv_array_parameter): A full array of
-	derived type need not be restricted to a symbol without an
-	array spec to use the call to gfc_conv_expr_descriptor.
-
-	PR fortran/43173
-	* trans-array.c (gfc_conv_array_parameter): Contiguous refs to
-	allocatable arrays do not need temporaries.
-
-2010-03-01  Tobias Burnus  <burnus@net-b.de>
-
-	PR fortran/43199
-	* resolve.c (find_array_spec): Handle REF_COMPONENT with
-	CLASS components.
-
-2010-02-28  Tobias Burnus  <burnus@net-b.de>
-
-	PR fortran/43205
-	* trans-expr.c (is_zero_initializer_p): Move up in the file.
-	(gfc_conv_initializer): Handle zero initializer as special case.
-
-2010-02-27  Tobias Burnus  <burnus@net-b.de>
-
-	PR fortran/43185
-	* resolve.c (resolve_fl_variable_derived): Imply SAVE
-	for module variables for Fortran 2008.
-
-2010-02-25  Jakub Jelinek  <jakub@redhat.com>
-
-	PR debug/43166
-	* trans-common.c (build_common_decl): Also update DECL_MODE,
-	and DECL_SIZE when encountering a larger common block and call
-	layout_decl.
-
-2010-02-24  Tobias Burnus  <burnus@net-b.de>              
-
-	PR fortran/43042
-	* trans-expr.c (gfc_conv_initializer): Call directly
-	gfc_conv_constant for C_NULL_(FUN)PTR.              
-
-2010-02-22  Paul Thomas  <pault@gcc.gnu.org>
-
-	PR fortran/43072
-	* dependency.c (gfc_full_array_ref_p): Check for contiguous by
-	checking the rest of the dimensions for elements.
-
-2010-02-21  Tobias Burnus  <burnus@net-b.de>
-
-	PR fortran/35259
-	* gfortran.h (gfc_option_t): New flag -fprotect-parens.
-	* lang.opt: Ditto.
-	* option.c (gfc_init_options,gfc_handle_option): Ditto.
-	* trans-expr.c (gfc_conv_expr_op): Use the flag.
-	* invoke.texi: Document new -fno-protect-parens flag.
-
-2010-02-20  Paul Thomas  <pault@gcc.gnu.org>
-
-	PR fortran/36932
-	PR fortran/36933
-	PR fortran/43072
-	PR fortran/43111
-	* dependency.c (gfc_check_argument_var_dependency): Use enum
-	value instead of arithmetic vaue for 'elemental'.
-	(check_data_pointer_types): New function.
-	(gfc_check_dependency): Call check_data_pointer_types.
-	* trans-array.h : Change fourth argument of
-	gfc_conv_array_parameter to boolean.
-	* trans-array.c (gfc_conv_array_parameter): A contiguous array
-	can be a dummy but it must not be assumed shape or deferred.
-	Change fourth argument to boolean. Array constructor exprs will
-	always be contiguous and do not need packing and unpacking.
-	* trans-expr.c (gfc_conv_procedure_call): Clean up some white
-	space and change fourth argument of gfc_conv_array_parameter
-	to boolean.
-	(gfc_trans_arrayfunc_assign): Change fourth argument of
-	gfc_conv_array_parameter to boolean.
-	* trans-io.c (gfc_convert_array_to_string): The same.
-	* trans-intrinsic.c (gfc_conv_intrinsic_loc): The same.
+	PR fortran/80012
+	* symbol.cc (gfc_add_procedure): Split error into gfc_error and
+	inform using auto_diagnostic_group.
 
-2010-02-20  Tobias Burnus  <burnus@net-b.de>
-
-	PR fortran/42958
-	* libgfortran.h: Add GFC_RTCHECK_MEM.
-	* invoke.texi (-fcheck=): Document -fcheck=mem.
-	* tranc.c (gfc_call_malloc): Remove negative-size run-time error
-	and enable malloc-success check only with -fcheck=mem.
-	* option.c (gfc_handle_runtime_check_option): Add -fcheck=mem.
-
-2010-02-16  Tobias Burnus  <burnus@net-b.de>
-
-	PR fortran/43040
-	* gfortran.h (gfc_isym_id): Rename GFS_ISYM_GAMMA to GFS_ISYM_TGAMMA.
-	* intrinsic.c (add_functions): Ditto.
-	* iresolve.c (gfc_resolve_gamma): Call tgamma instead of gamma.
-	* mathbuiltins.def: Use TGAMMA instead of GAMMA with "tgamma".
-
-2010-02-14  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
-
-	PR fortran/32382
-	* trans-stmt.h: Add prototype for gfc_trans_code_cond. Add tree cond to
-	gfc_trans_do prototype.
-	* trans-stmt.c (gfc_trans_simple_do): Add optional argument to pass in
-	a loop exit condition.  If exit condition is given, build the loop exit
-	code, checking IO results of implied do loops in READ and WRITE.
-	(gfc_trans_do): Likewise.
-	* trans.c (trans_code): New static work function, previously
-	gfc_trans_code. Passes exit condition to gfc_trans_do.
-	(gfc_trans_code): Calls trans_code with NULL_TREE condition.
-	(gfc_trans_code_cond): Calls trans_code with loop exit condition.
-	* trans-io.c (build_dt): Build an exit condition to allow checking IO
-	result status bits in the dtparm structure. Use this condition in call
-	to gfc_trans_code_cond.
+2026-02-20  Gonzalo Silvalde Blanco  <gonzalo.silvalde@gmail.com>
+
+	PR fortran/80012
+	* symbol.cc (gfc_add_procedure): Split error into gfc_error and
+	inform using auto_diagnostic_group.
+
+2026-02-20  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
 
-2010-02-13  Paul Thomas  <pault@gcc.gnu.org>
+	PR fortran/123949
+	* decl.cc (gfc_get_pdt_instance): Use full integer string encoding
+	for PDT instance naming rather than 32-bit extraction, which caused
+	ICEs for valid large KIND values.
+
+2026-02-19  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/122491
+	* decl.cc (gfc_match_end): Do not free current BLOCK namespace
+	during malformed END cleanup.
+
+2026-02-18  Tobias Burnus  <tburnus@baylibre.com>
+
+	* symbol.cc (gfc_check_conflict): Reject mixing OpenMP threadprivate
+	with groupprivate.
+	* trans-common.cc (build_common_decl): Remove warning when mixing
+	threadprivate with groupprivate.
+	* trans-decl.cc (add_attributes_to_decl): Likewise.
+
+2026-02-15  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/108663
+	* decl.cc (gfc_get_pdt_instance): Use PDT_PREFIX and
+	PDT_PREFIX_LEN.
+	* gfortran.h : Define PDT_PREFIX and PDT_PREFIX_LEN. Note that
+	PDT_PREFIX must have at least two upper case letters.
+	* module.cc (read_module): Use PDT_PREFIX and PDT_PREFIX_LEN.
+	* resolve.cc (resolve_typebound_procedure): Both pdt_template
+	and pdt_type resolve_bindings_derived dummies should be tested
+	for LEN type parameters being assumed.
+	* symbol.cc (gfc_pdt_is_instance_of): Update preceding comment
+	and use PDT_PREFIX_LEN.
 
-	PR fortran/41113
-	PR fortran/41117
-	* trans-array.c (gfc_conv_array_parameter): Use
-	gfc_full_array_ref_p to detect full and contiguous variable
-	arrays. Full array components and contiguous arrays do not need
-	internal_pack and internal_unpack.
-
-2010-02-11  Jakub Jelinek  <jakub@redhat.com>
-
-	PR fortran/43030
-	* resolve.c (gfc_resolve_dim_arg): Call gfc_clear_ts.
+2026-02-14  Christopher Albert  <albert@tugraz.at>
+	    Harald Anlauf  <anlauf@gcc.gnu.org>
+
+	PR fortran/123943
+	* resolve.cc (gfc_max_forall_iterators_in_chain): New helper
+	function for factorization of iterator-depth counting.
+	(gfc_count_forall_iterators): Use it.
+
+2026-02-14  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/99250
+	* check.cc (gfc_check_coshape): New function.
+	* gfortran.h: Add GFC_ISYM_COSHAPE to gfc_isym_id.
+	* intrinsic.cc (add_functions): Add the coshape prototype and
+	its 'make_generic'.
+	* intrinsic.h: Add prototypes for gfc_check_coshape and
+	gfc_resolve_coshape.
+	* intrinsic.texi : Add entries for coshape.
+	* iresolve.cc (gfc_resolve_coshape): New function.
+	* trans-array.cc (gfc_conv_ss_startstride): Add 'case
+	GFC_ISYM_COSHAPE' in two places.
+	* trans-intrinsic.cc (conv_intrinsic_cobound): Modify assert in
+	scalarized section for lbound. Set bound to zero for scalar
+	case of coshape. Keep the lbound and use it together with the
+	scalarized ubound to obtain the coshape.
+	(gfc_conv_intrinsic_function, gfc_add_intrinsic_ss_code and
+	gfc_walk_intrinsic_function): Add 'case GFC_ISYM_COSHAPE' as
+	appropriate.
+
+2026-02-08  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/85547
+	* decl.cc (gfc_match_volatile): Fix frontend memleak.
+	(gfc_match_asynchronous): Likewise.
+	* dump-parse-tree.cc (show_expr): Show type-spec for character
+	array constructor when given.
+	* simplify.cc (gfc_simplify_len): Simplify LEN() when type-spec
+	is provided for character array constructor.
+	* trans-intrinsic.cc (gfc_conv_intrinsic_len): Likewise.
 
-	PR fortran/43029
-	* decl.c (enumerator_decl): Don't call gfc_free_enum_history
-	here.
-	(gfc_match_enumerator_def): But here whenever enumerator_decl returns
-	MATCH_ERROR.
-
-2010-02-10  Joost VandeVondele <jv244@cam.ac.uk>
-	    Tobias Burnus <burnus@net-b.de>
-
-	PR fortran/40823
-	* decl.c (gfc_match_subroutine): Explicitly set sym->declared_at.
-
-2010-02-10  Tobias Burnus  <burnus@net-b.de>
-
-	PR fortran/43015
-	* trans-decl.c (gfc_generate_function_code): Only check
-	actual-vs.-dummy character bounds if not bind(C).
-
-2010-02-10  Jakub Jelinek  <jakub@redhat.com>
-
-	PR fortran/42309
-	* trans-expr.c (gfc_conv_subref_array_arg): Avoid accessing
-	info->dimen after info has been freed.
-
-2010-02-09  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
-
-	PR fortran/42999
-	* array.c (gfc_constant_ac): Do not prevent expansion of constructors
-	with iterators.
-
-2010-02-09  Jakub Jelinek  <jakub@redhat.com>
-
-	* module.c (fix_mio_expr): Declare sym.
-
-2010-02-09  Paul Thomas  <pault@gcc.gnu.org>
-
-	PR fortran/41869
-	* module.c (fix_mio_expr): Fix for private generic procedures.
-
-2010-02-09  Daniel Kraft  <d@domob.eu>
-
-	PR fortran/39171
-	* resolve.c (resolve_charlen): Change warning about negative CHARACTER
-	length to be correct and issue only with -Wsurprising.
-	* invoke.texi (Wsurprising): Mention this new warning that is
-	turned on by -Wsurprising.
-
-2010-02-09  Daniel Kraft  <d@domob.eu>
-
-	PR fortran/41507
-	* intrinsic.texi (MAXVAL): Remove wrong claim that array argument
-	can be CHARACTER type.
-	(MINVAL), (MAXLOC), (MINLOC): Ditto.
-
-2010-02-05  Paul Thomas  <pault@gcc.gnu.org>
-
-	PR fortran/42309
-	* trans-expr.c (gfc_conv_subref_array_arg): Add new argument
-	'formal_ptr'. If this is true, give returned descriptor unity
-	lbounds, in all dimensions, and the appropriate offset.
-	(gfc_conv_procedure_call); If formal is a pointer, set the last
-	argument of gfc_conv_subref_array_arg to true.
-	* trans.h : Add last argument for gfc_conv_subref_array_arg.
-	* trans-io.c (set_internal_unit, gfc_trans_transfer): Set the
-	new arg of gfc_conv_subref_array_arg to false.
-	* trans-stmt.c (forall_make_variable_temp): The same.
-
-2010-02-03  Tobias Burnus  <burnus@net-b.de>
-
-	PR fortran/42936
-	* interface.c (compare_parameter): Disable rank-checking
-	for NULL().
-
-2010-02-02  Tobias Burnus  <burnus@net-b.de>
-
-	PR fortran/42650
-	* parse.c (decode_specification_statement): Use sym->result not sym.
-
-2010-02-01  Tobias Burnus  <burnus@net-b.de>
-
-	PR fortran/42922
-	* decl.c (variable_decl): Allow default initializer in
-	TYPE declarations in PURE functions.
-
-2010-01-31  Janus Weil  <janus@gcc.gnu.org>
-
-	PR fortran/42888
-	* resolve.c (resolve_allocate_expr): Move default initialization code
-	here from gfc_trans_allocate.
-	* trans.c (gfc_trans_code): Call gfc_trans_class_assign also for
-	EXEC_INIT_ASSIGN.
-	* trans-expr.c (gfc_trans_class_assign): Handle default initialization
-	of CLASS variables via memcpy.
-	* trans-stmt.c (gfc_trans_allocate): Move default initialization code
-	to resolve_allocate_expr.
-
-2010-01-31  Paul Thomas  <pault@gcc.gnu.org>
-
-	PR fortran/38324
-	* expr.c (gfc_get_full_arrayspec_from_expr): New function.
-	* gfortran.h : Add prototype for above.
-	* trans-expr.c (gfc_trans_alloc_subarray_assign): New function.
-	(gfc_trans_subcomponent_assign): Call new function to replace
-	the code to deal with allocatable components.
-	* trans-intrinsic.c (gfc_conv_intrinsic_bound): Call
-	gfc_get_full_arrayspec_from_expr to replace existing code.
-
-2010-01-25  Tobias Burnus  <burnus@net-b.de>
-
-	PR fortran/42858
-	* array.c (gfc_array_dimen_size): Fix intrinsic procedure
-	check.
-
-2010-01-24  Paul Thomas  <pault@gcc.gnu.org>
-
-	PR fortran/41044
-	PR fortran/41167
-	* expr.c (remove_subobject_ref): If the constructor is NULL use
-	the expression as the source.
-	(simplify_const_ref): Change the type of expression if
-	there are component references.  Allow for substring to be at
-	the end of an arbitrarily long chain of references.  If an
-	element is found that is not in an EXPR_ARRAY, assume that this
-	is scalar initialization of array. Call remove_subobject_ref in
-	this case with NULL second argument.
-
-2010-01-24  Tobias Burnus  <burnus@net-b.de>
-
-	PR fortran/39304
-	* array.c (gfc_array_dimen_size): Use correct specific
-	function in the check.
-
-2010-01-21  Paul Thomas  <pault@gcc.gnu.org>
-
-	PR fortran/42736
-	* trans-stmt.c (gfc_conv_elemental_dependencies): If temporary
-	is required, turn any trailing array elements after a range
-	into ranges so that offsets can be calculated.
-
-2010-01-20  Joern Rennecke  <amylaar@spamcop.net>
-
-	* module.c (mio_f2k_derived): Use enumerator as initializer of
-	enum variable.
-
-	PR bootstrap/42812
-	* gfortran.h  (struct gfc_namespace) <resolved>: Change to signed
-	bitfield of width 2.
-
-2010-01-19  Janus Weil  <janus@gcc.gnu.org>
-
-	PR fortran/42804
-	* resolve.c (extract_compcall_passed_object): Set locus for
-	passed-object argument.
-	(extract_ppc_passed_object): Set locus and correctly remove PPC
-	reference.
-
-2010-01-19  Paul Thomas  <pault@gcc.gnu.org>
-
-	PR fortran/42783
-	* trans-decl.c (add_argument_checking): Do not use the backend
-	decl directly to test for the presence of an optional dummy
-	argument.  Use gfc_conv_expr_present, remembering to set the
-	symbol referenced.
-
-	PR fortran/42772
-	* trans-decl.c (gfc_generate_function_code): Small white space
-	changes. If 'recurcheckvar' is NULL do not try to reset it.
-
-2010-01-19  Janus Weil  <janus@gcc.gnu.org>
-
-	PR fortran/42545
-	* resolve.c (resolve_fl_derived): Set the accessibility of the parent
-	component for extended types.
-	* symbol.c (gfc_find_component): Remove a wrongly-worded error message
-	and take care of parent component accessibility.
-
-2010-01-17  Janus Weil  <janus@gcc.gnu.org>
-
-	PR fortran/42677
-	* gfortran.h (symbol_attribute): Remove 'ambiguous_interfaces'.
-	* interface.c (check_interface1): Move a warning message here from
-	resolve_fl_procedure.
-	(check_sym_interfaces): Removed 'attr.ambiguous_interfaces'.
-	* module.c (read_module): Remove call to gfc_check_interfaces, since
-	this comes too early here.
-	* resolve.c (resolve_fl_procedure): Move warning message to
-	check_interface1.
-
-2010-01-14 Jerry DeLisle <jvdelisle@gcc.gnu.org>
-
-	PR fortran/42684
-	* interface.c (check_interface1): Pass symbol name rather than NULL to
-	gfc_compare_interfaces.	(gfc_compare_interfaces): Add assert to
-	trap MULL.
-	* resolve.c (check_generic_tbp_ambiguity): Pass symbol name rather
-	than NULL to gfc_compare_interfaces.
-
-2010-01-14  Paul Thomas  <pault@gcc.gnu.org>
-
-        PR fortran/41478
-        * trans-array.c (duplicate_allocatable):  Static version of
-	gfc_duplicate_allocatable with provision to handle scalar
-	components. New boolean argument to switch off call to malloc
-	if true.
-	(gfc_duplicate_allocatable): New function to call above with
-	new argument false.
-	(gfc_copy_allocatable_data): New function to call above with
-	new argument true.
-	(structure_alloc_comps): Do not apply indirect reference to
-	scalar pointers. Add new section to copy allocatable components
-	of arrays. Extend copying of allocatable components to include
-	scalars.
-	(gfc_copy_only_alloc_comp): New function to copy allocatable
-	component derived types, without allocating the base structure.
-	* trans-array.h : Add primitive for gfc_copy_allocatable_data.
-	Add primitive for gfc_copy_only_alloc_comp.
-	* trans-expr.c (gfc_conv_procedure_call): After calls to
-	transformational functions with results that are derived types
-	with allocatable components, copy the components in the result.
-	(gfc_trans_arrayfunc_assign): Deallocate allocatable components
-	of lhs derived types before allocation.
-	
-2010-01-14  Paul Thomas  <pault@gcc.gnu.org>
-
-	PR fortran/42481
-	* module.c (load_generic_interfaces): If a procedure that is
-	use associated but not generic is given an interface that
-	includes itself, then make it generic.
-
-2010-01-11  Joseph Myers  <joseph@codesourcery.com>  
-	    Shujing Zhao  <pearly.zhao@oracle.com>
-
-	PR translation/42469
-	* lang.opt (fblas-matmul-limit=, finit-character=, finit-integer=,
-	finit-logical=, finit-real=, fmax-array-constructor=): Use tab
-	character between option name and help text.
-
-2010-01-09 Jerry DeLisle <jvdelisle@gcc.gnu.org>
-
-	PR fortran/20923
-	PR fortran/32489
-	* trans-array.c (gfc_conv_array_initializer): Change call to
-	gfc_error_now to call to gfc_fatal_error.
-	* array.c (count_elements): Whitespace. (extract_element): Whitespace.
-	(is_constant_element): Changed name from constant_element.
-	(gfc_constant_ac): Only use expand_construuctor for expression
-	types of EXPR_ARRAY.  If expression type is EXPR_CONSTANT, no need to
-	call gfc_is_constant_expr.
-	* expr.c (gfc_reduce_init_expr): Adjust conditionals and delete error
-	message.
-	* resolve.c (gfc_is_expandable_expr): New function that determiners if
-	array expressions should have their constructors expanded.
-	(gfc_resolve_expr): Use new function to determine whether or not to call
-	gfc_expand_constructor.
-
-2010-01-09  Tobias Burnus  <burnus@net-b.de>
-
-	PR fortran/41298
-	* trans-expr.c (gfc_trans_structure_assign): Handle
-	c_null_(fun)ptr.
-	* symbol.c (gen_special_c_interop_ptr): Add NULL_EXPR
-	to the constructor for c_null_(fun)ptr.
-	* resolve.c (resolve_structure_cons): Add special case
-	for c_null_(fun)ptr.
-
-2010-01-09  Jakub Jelinek  <jakub@redhat.com>
-
-	* gfortranspec.c (lang_specific_driver): Update copyright notice
+2026-02-08  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/123961
+	* check.cc (array_check): Extend check to class array functions.
+	* class.cc (gfc_add_class_array_ref): Fix NULL pointer dereference.
+
+2026-02-08  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/123545
+	PR fortran/123673
+	* decl.cc (gfc_get_pdt_instance): If a pdt_type component is
+	allocatable or has allocatable components, mark it alloc_comp.
+	(gfc_match_decl_type_spec): Sometimes in compiling contained
+	functions, the symtree for the constructor points to the type
+	instead of the constructor symbol. This corrects itself later
+	in compilation so return MATCH_YES.
+	* trans-decl.cc (gfc_generate_function_code): Unconditionally
+	nullify allocatable components as well as applying the default
+	initializer.
+	* trans-expr.cc (gfc_trans_alloc_subarray_assign): Restrict the
+	freeing of the destination data to non-allocatable expressions
+	and, instead, add the se finalblock to the encompassing final_
+	block.
+
+2026-02-06  Torbjörn SVENSSON  <torbjorn.svensson@foss.st.com>
+
+	PR middle-end/123892
+	* gfortran.h: Replace CONST_CAST with const_cast<>.
+	* module.cc: Likewise.
+	* openmp.cc: Likewise.
+	* options.cc: Likewise.
+	* parse.cc: Likewise.
+	* scanner.cc: Likewise.
+	* st.cc: Likewise.
+	* trans-intrinsic.cc: Likewise.
+
+2026-02-04  Harald Anlauf  <anlauf@gmx.de>
+
+	PR fortran/123941
+	* intrinsic.texi: SPLIT is a subroutine, not a function.
+	Improve documentation of its arguments.
+
+2026-02-03  Kirill Chilikin  <chilikin.k@gmail.com>
+
+	PR fortran/117303
+	* trans-intrinsic.cc (conv_isocbinding_function):
+	Assign the reference returned by C_FUNLOC to a variable.
+
+2026-02-03  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/123952
+	* symbol.cc (gfc_copy_dummy_sym): Ensure that external, array
+	valued destination symbols have the correct interface so that
+	conflicts do not arise when adding attributes.
+
+2026-01-31  Paul Thomas  <pault@gcc.gnu.org>
+
+	* array.cc (resolve_array_list): Use macro IS_PDT.
+	* gfortran.h : Supply macros IS_PDT and IS_CLASS_PDT.
+	* match.cc (gfc_match_type_is): Use IS_PDT and IS_CLASS_PDT as
+	appropriate.
+	* resolve.cc (gfc_resolve_ref, build_init_assign,
+	resolve_component): Likewise.
+	* trans-array.cc (gfc_trans_array_constructor_value,
+	trans_array_constructor, structure_alloc_comps,
+	has_parameterized_comps): Likewise.
+	* trans-decl.cc (gfc_get_symbol_decl, gfc_init_default_dt,
+	gfc_trans_deferred_vars, gfc_generate_function_code): Likewise.
+	* trans-expr.cc (conv_dummy_value, gfc_conv_structure,
+	gfc_trans_assignment_1): Likewise.
+	* trans-stmt.cc (trans_associate_var, gfc_trans_allocate,
+	gfc_trans_deallocate): Likewise.
+
+2026-01-30  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/123868
+	* trans-array.cc (structure_alloc_comps): For COPY_ALLOC_COMP,
+	remove the add_when_allocated != NULL_TREE clause that PR121628
+	added.  This clause was redundant for scalars and caused double
+	allocation for arrays with nested allocatable components.
+
+2026-01-27  Tobias Burnus  <tburnus@baylibre.com>
+
+	* openmp.cc (resolve_omp_clauses): Reject groupprivate/device-local
+	variables in MAP clauses.
+
+2026-01-27  Wilco Dijkstra  <wilco.dijkstra@arm.com>
+
+	PR fortran/118955
+	* decl.cc (gfc_match_gcc_builtin): Add 'fastmath' option which
+	checks for fast-math before accepting a vector function.
+	* gfortran.texi (!GCC$ builtin): Update documentation.
+
+2026-01-25  Sandra Loosemore  <sloosemore@baylibre.com>
+
+	* lang.opt.urls: Regenerated.
+
+2026-01-24  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/123772
+	* trans.cc: Add global variable is_assign_call.
+	(gfc_finalize_tree_expr): Derived type function results
+	with components that have defined assignements are
+	handled in resolve.cc(generate_component_assignments), unless
+	the assignment was replaced by a subroutine call to the
+	subroutine associated with the assignment operator.
+	(trans_code): In the case of EXEC_ASSIGN_CALL, set the
+	is_asign_call before calling gfc_trans_call, then clear it
+	after.
+
+2026-01-19  Steven G. Kargl  <kargl@gcc.gnu.org>
+
+	PR fortran/123375
+	* decl.cc (gfc_match_import): Check that imported entity within
+	a interface is not from local scope.
+
+2026-01-17  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/122957
+	* invoke.texi: Add note that these features are incompatible
+	with user defined derived type I/O. (DTIO)
+
+2026-01-17  Steven G. Kargl  <kargl@gcc.gnu.org>
+
+	PR fortran/109512
+	* resolve.cc (resolve_function): Check if an external
+	attribute is required on a call to an external procedure.
+	(resolve_call): Likewise.
+
+2026-01-13  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/112460
+	* array.cc (resolve_array_list): Stash the first PDT element
+	and check its type specification parameters against those of
+	subsequent elements.
+	* expr.cc (get_parm_list_from_expr): New function to extract the
+	type spec lists from expressions to be compared.
+	(gfc_check_type_spec_parms): New function to compare type spec
+	lists between two expressions. Emit an error if any constant
+	values are different.
+	(gfc_check_assign): Check that the PDT type specification parms
+	are the same on lhs and rhs.
+	* gfortran.h : Add prototype for gfc_check_type_spec_parms.
+	* trans-expr.cc (copyable_array_p): PDT arrays are not copyable
+
+2026-01-12  Steven G. Kargl  <kargl@gcc.gnu.org>
+
+	PR fortran/91960
+	* resolve.cc (resolve_fl_parameter): Check the righthand symbol
+	is a constant expression.
+
+2026-01-09  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/123483
+	* trans-array.cc (gfc_deallocate_alloc_comp): Ad the new
+	finalization argument and pass it to structure_alloc_comps.
+	* trans-array.h (gfc_deallocate_alloc_comp): Add a finalization
+	flag that can be passed by gfc_conv_procedure_call.
+	* trans-expr.cc (gfc_conv_procedure_call): Use the new
+	finalization flag.
+
+2026-01-08  Steve Kargl  <kargl@gcc.gnu.org>
+
+	PR fortran/123321
+	* trans-io.cc (transfer_namelist_element):  Adjust the
+	conditions determining when to use the local name or
+	the var name to build the object name.
+
+2026-01-08  Steve Kargl  <kargl@gcc.gnu.org>
+
+	PR fortran/123012
+	* trans-io.cc (transfer_namelist_element): Adjust the
+	conditions determining when to use the local name or
+	the var name to build the object name.
+
+2026-01-07  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/123071
+	PR fortran/90218
+	* resolve.cc (resolve_typebound_function): If a generic
+	typebound procedure is marked as overridable and all the
+	specific procedures are non-overridable, it is safe to resolve
+	the compcall.
+	* trans-array.cc (gfc_trans_array_constructor_value): PDT
+	structure constructor elements must be finalized.
+	(trans_array_constructor): Set 'finalize_required' for PDT
+	constructors.
+	* trans-decl.cc (gfc_get_symbol_decl): PDT initialization is
+	required in contained namespaces as long as the parent is not
+	a module.
+	(gfc_init_default_pdt): Delete the stmtblock_t argument. Assign
+	a variable 'value' expression using gfc_trans_assignment.
+	Simplifiy the logic around the call to gfc_init_default_dt. In
+	both cases return a tree expression or null tree.
+	(gfc_trans_deferred_vars): Only call gfc_allocate_pdt_comp if
+	gfc_init_default_pdt returns null tree.
+	* trans-expr.cc (gfc_trans_alloc_subarray_assign): Add a static
+	stmtblock_t pointer 'final_block'. Free 'dest' data pointer and
+	add to final_block.
+	(gfc_conv_structure): Set 'final_block' to the se's finalblock.
+	(gfc_trans_assignment_1): Do not deallocate PDT array ctrs.
+	trans-stmt.cc (gfc_trans_allocate): Also deallocate PDT expr3
+	allocatable components.
+	(gfc_trans_deallocate): Add PDT deallocation to se.pre instead
+	of block.
+	* trans-stmt.cc (gfc_trans_allocate): Free the allocatable
+	components of a PDT expr3.
+	(gfc_trans_deallocate): Add 'tmp' to se.pre rather than block.
+
+2026-01-06  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR fortran/123029
+	* io.cc (check_open_constraints): Delete erroneous check.
+
+2026-01-06  Thomas Koenig  <tkoenig@gcc.gnu.org>
+
+	* libgfortran.h: Add enum for new LIBERROR_RECURSIVE_IO.
+
+2026-01-06  supers1ngular  <supers1ngular@baylibre.com>
+
+	* openmp.cc (gfc_match_omp_clauses): New diagnostic logic.
+
+2026-01-05  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/123071
+	* resolve.cc (resolve_typebound_function): Make sure that the
+	class declared type is resolved.
+	(resolve_allocate_deallocate): Any kind of expr3 array ref will
+	need resolution not just constant size refs.
+	* trans-decl.cc (gfc_trans_deferred_vars): Exclude vtabs from
+	initialization.
+	(emit_not_set_warning): New function using code extracted from
+	gfc_generate_function_code.
+	(gfc_generate_function_code): PDT module procedures results
+	that have not been referenced must have the fake_result_decl
+	added to the symbol and emit_not_set_warning called. Likewise
+	replace explicit code with call to emit_not_set_warning.
+
+2026-01-03  Paul Thomas  <pault@gcc.gnu.org>
+
+	PR fortran/123352
+	* gfortran.h: Add prototype for gfc_resolve_symbol.
+	* interface.cc (matching_typebound_op): If the current
+	namespace has not been resolved and the derived type is use
+	associated, resolve the derived type with gfc_resolve_symbol.
+	* match.cc (match_association_list): If the associate name is
+	unknown type and the selector is an operator expression, copy
+	the selector and call gfc_extend_expr. Replace the selector if
+	there is a match, otherwise free the copy.
+	* resolve.cc (gfc_resolve_symbol): New function.
+
+2026-01-03  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	Revert:
+	2026-01-01  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR libfortran/119136
+	* libgfortran.h: Add enum for new LIBERROR_RECURSIVE_IO.
+
+2026-01-02  Steven G. Kargl  <kargl@gcc.gnu.org>
+
+	PR fortran/101399
+	* io.cc (match_io): If the -Wtabs option is used, then Issue a
+	warning for a <tab> character following a 'print' statement;
+	otherwise ignore the <tab>.
+
+2026-01-01  Jerry DeLisle  <jvdelisle@gcc.gnu.org>
+
+	PR libfortran/119136
+	* libgfortran.h: Add enum for new LIBERROR_RECURSIVE_IO.
+
+2026-01-01  Jakub Jelinek  <jakub@redhat.com>
+
+	* gfortranspec.cc (lang_specific_driver): Update copyright notice
 	dates.
-
-2010-01-08  Tobias Burnus  <burnus@net-b.de>
-
-	PR/fortran 25829
-	* symbol.c (check_conflict, gfc_copy_attr): Add
-	ASYNCHRONOUS support.
-	(gfc_add_asynchronous): New function.
-	* decl.c (match_attr_spec): Add ASYNCHRONOUS support.
-	(gfc_match_asynchronous): New function.
-	* dump-parse-tree.c (show_attr): Add ASYNCHRONOUS support.
-	* gfortran.h (symbol_attribute): New ASYNCHRONOUS bit.
-	(gfc_add_asynchronous): New Prototype.
-	* module.c (ab_attribute, mio_symbol_attribute): Add
-	ASYNCHRONOUS support.
-	* resolve.c (was_declared): Ditto.
-	* match.h (gfc_match_asynchronous): New prototype.
-	* parse.c (decode_specification_statement,decode_statement):
-	Add ASYNCHRONOUS support.
-
-2010-01-07  Tobias Burnus  <burnus@net-b.de>
-
-	PR fortran/42597
-	* trans-decl.c (get_proc_pointer_decl): Fix call to
-	gfc_conv_initializer for array-valued proc-pointer funcs.
-
-2010-01-07  Tobias Burnus  <burnus@net-b.de>
-
-	PR fortran/41872
-	* trans-decl.c (gfc_trans_deferred_vars): Don't initialize
-	allocatable scalars with SAVE attribute.
-
-2010-01-05  Tobias Burnus  <burnus@net-b.de>
-
-	PR fortran/42517
-	* options.c (gfc_post_options): Set -frecursion
-	when -fopenmp is used.
-
-2010-01-05  Tobias Burnus  <burnus@net-b.de>
-
-	PR fortran/41872
-	* trans-expr.c (gfc_conv_procedure_call): Nullify
-	return value for allocatable-scalar character functions.
-
-2010-01-04  Tobias Burnus  <burnus@net-b.de>
-
-	PR fortran/36161
-	* error.c (error_printf, gfc_warning, gfc_notify_std,
-	gfc_warning_now, gfc_error, gfc_error_now,
-	gfc_fatal_error): Change argument name from nocmsgid to
-	gmsgid to enable (x)gettext's % checking.
-
-2010-01-04  Tobias Burnus  <burnus@net-b.de>
-	
-	* trans-decl.c (gfc_trans_deferred_vars): Fix spelling.
-
-2010-01-04  Tobias Burnus  <burnus@net-b.de>
-
-	PR fortran/41872
-	* trans-expr.c (gfc_conv_procedure_call): Add indirect ref
-	for functions returning allocatable scalars.
-	* trans-stmt.c (gfc_trans_allocate): Emmit error when
-	reallocating an allocatable scalar.
-	* trans.c (gfc_allocate_with_status): Fix pseudocode syntax
-	in comment.
-	* trans-decl.c (gfc_trans_deferred_vars): Nullify local
-	allocatable scalars.
-	(gfc_generate_function_code): Nullify result variable for
-	allocatable scalars.
-	
-	PR fortran/40849
-	* module.c (gfc_use_module): Fix warning string to allow
-	for translation.
-
-	PR fortran/42517
-	* invoke.texi (-fcheck=recursion): Mention that the checking
-	is also disabled for -frecursive.
-	* trans-decl.c (gfc_generate_function_code): Disable
-	-fcheck=recursion when -frecursive is used.
-
-	* intrinsic.texi (iso_c_binding): Improve wording.
+	* gfc-internals.texi: Bump @copying's copyright year.
+	* gfortran.texi: Ditto.
+	* intrinsic.texi: Ditto.
+	* invoke.texi: Ditto.
 
 
-Copyright (C) 2010 Free Software Foundation, Inc.
+Copyright (C) 2026 Free Software Foundation, Inc.
 
 Copying and distribution of this file, with or without modification,
 are permitted in any medium without royalty provided the copyright

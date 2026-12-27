@@ -1,3 +1,4 @@
+/* { dg-additional-options "-std=gnu89" } */
 g (x, y)
 {
   if (x != 3)

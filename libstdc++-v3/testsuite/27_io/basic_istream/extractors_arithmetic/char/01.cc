@@ -1,6 +1,6 @@
 // 1999-04-12 bkoz
 
-// Copyright (C) 1999, 2000, 2002, 2003, 2009 Free Software Foundation, Inc.
+// Copyright (C) 1999-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the
@@ -35,16 +35,14 @@ std::stringbuf isbuf_02(str_02, std::ios_base::in);
 std::stringbuf isbuf_03(str_03, std::ios_base::in);
 std::stringbuf isbuf_04(str_04, std::ios_base::in);
 
-std::istream is_01(NULL);
+std::istream is_01(0);
 std::istream is_02(&isbuf_02);
 std::istream is_03(&isbuf_03);
 std::istream is_04(&isbuf_04);
 std::stringstream ss_01(str_01);
  
 // minimal sanity check
-bool test01() {
-
-  bool test __attribute__((unused)) = true;
+void test01() {
 
   // Integral Types:
   bool 			b1  = false;
@@ -61,11 +59,8 @@ bool test01() {
   long double 		ld1 = 0;
 
   // process alphanumeric versions of bool values
-  std::ios_base::fmtflags fmt = is_02.flags();
-  bool testfmt = fmt & std::ios_base::boolalpha;
   is_02.setf(std::ios_base::boolalpha);
-  fmt = is_02.flags();
-  testfmt = fmt & std::ios_base::boolalpha;
+  (void) is_02.flags();
   is_02 >> b1;
   VERIFY( b1 == 1 );
   is_02 >> b1;
@@ -73,8 +68,7 @@ bool test01() {
 
   // process numeric versions of of bool values
   is_02.unsetf(std::ios_base::boolalpha);
-  fmt = is_02.flags();
-  testfmt = fmt & std::ios_base::boolalpha;
+  (void) is_02.flags();
   is_02 >> b1;
   VERIFY( b1 == 0 );
   is_02 >> b1;
@@ -98,14 +92,14 @@ bool test01() {
   is_03 >> ld1;
   VERIFY( ld1 == 66300.25 );
   is_03 >> d1;
-  VERIFY( d1 == .315 );
+  VERIFY( d1 == (double) .315 ); // N.B. cast removes excess precision
   is_03 >> f1;
   VERIFY( f1 == 1.5 );
 
   is_04 >> std::hex >> i1;
-  std::printf ("%d %d %d\n", i1, i1 == 0x123, test);
+  std::printf ("%d %d\n", i1, i1 == 0x123);
   VERIFY( i1 == 0x123 );
-  std::printf ("%d %d %d\n", i1, i1 == 0x123, test);
+  std::printf ("%d %d\n", i1, i1 == 0x123);
 
   // test void pointers
   int i = 55;
@@ -116,7 +110,6 @@ bool test01() {
   ss_01 >> pi;
   std::printf ("%p %p\n", pi, po);
   VERIFY( po == pi );
-  return test;
 }
 
 int main()

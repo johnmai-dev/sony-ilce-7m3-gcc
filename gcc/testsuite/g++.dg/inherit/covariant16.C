@@ -1,5 +1,5 @@
 /* PR c++/28253 This used to ICE. */
-/* { dg-do "compile" } */
+/* { dg-do compile } */
 
 struct A
 {
@@ -8,7 +8,7 @@ struct A
 
 struct B : virtual A
 {
-  virtual B* foo(); /* { dg-error "overriding" } */
+  virtual B* foo(); /* { dg-message "overridden" } */
 };
 
 struct C : B

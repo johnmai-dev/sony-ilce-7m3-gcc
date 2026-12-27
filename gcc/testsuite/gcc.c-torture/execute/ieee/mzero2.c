@@ -1,5 +1,8 @@
 /* Test IEEE +0/-0 rules */
 
+void abort (void);
+void exit (int);
+
 static double pzero = +0.0;
 static double nzero = -0.0;
 static double pinf  = +1.0 / 0.0;
@@ -18,11 +21,13 @@ expect (double value, double expected)
   else if (value != value)
     abort ();			/* actual value is a NaN */
 
-  else if (memcmp ((void *)&value, (void *)&expected, sizeof (double)) != 0)
+  else if (__builtin_memcmp ((void *)&value, (void *)&expected,
+			     sizeof (double)) != 0)
     abort ();			/* values don't match */
 }
 
-main ()
+int
+main (void)
 {
   expect (pzero + pzero, pzero);
   expect (pzero + nzero, pzero);
@@ -44,6 +49,8 @@ main ()
   expect (+1.00 * nzero, nzero);
   expect (-1.00 * nzero, pzero);
 
+#ifndef _TMS320C6700
+  /* C6X floating point division is implemented using reciprocals.  */
   expect (pzero / pzero, nan);
   expect (pzero / nzero, nan);
   expect (nzero / pzero, nan);
@@ -53,6 +60,7 @@ main ()
   expect (-1.00 / pzero, ninf);
   expect (+1.00 / nzero, ninf);
   expect (-1.00 / nzero, pinf);
+#endif
 
   exit (0);
 }

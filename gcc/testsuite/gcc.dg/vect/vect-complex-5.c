@@ -1,6 +1,5 @@
 /* { dg-require-effective-target vect_int } */
 
-#include <stdio.h>
 #include <stdarg.h>
 #include "tree-vect.h"
 
@@ -41,5 +40,4 @@ main (void)
   return 0;
 }
 
-/* { dg-final { scan-tree-dump-times "vectorizing stmts using SLP" 0 "vect" } } */
-/* { dg-final { cleanup-tree-dump "vect" } } */
+/* { dg-final { scan-tree-dump-times "vectorizing stmts using SLP" 1 "vect" { xfail { ! vect_hw_misalign } } } } */

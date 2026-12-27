@@ -3,8 +3,11 @@
    succeeded at all.  We use volatile to make sure the long long is
    actually truncated to int, in case a single register is wide enough
    for a long long.  */
-
+/* { dg-skip-if "asm requires register allocation" { nvptx-*-* } } */
 #include <limits.h>
+
+void abort (void);
+void exit (int);
 
 void
 ll_to_int (long long x, volatile int *p)

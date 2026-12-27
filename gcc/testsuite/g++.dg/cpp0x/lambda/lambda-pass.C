@@ -1,5 +1,5 @@
-// { dg-do "run" }
-// { dg-options "-std=c++0x" }
+// { dg-do run { target c++11 } }
+// { dg-skip-if "requires hosted libstdc++ for cassert" { ! hostedlib } }
 
 #include <cassert>
 #include <algorithm>

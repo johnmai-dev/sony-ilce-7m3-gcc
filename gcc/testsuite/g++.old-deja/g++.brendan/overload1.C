@@ -9,7 +9,7 @@ public:
 class Bar : public Foo
 {
 public:
-      int f (int); // { dg-message "candidate is" }
+      int f (int); // { dg-message "Bar::f|candidate expects" }
 };
 
 int main ()

@@ -1,7 +1,6 @@
-// { dg-options "-std=gnu++0x" }
-// { dg-do compile }
+// { dg-do compile { target c++11 } }
 
-// Copyright (C) 2009 Free Software Foundation, Inc.
+// Copyright (C) 2009-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the
@@ -20,7 +19,10 @@
 
 #include <testsuite_containers.h>
 #include <string>
+#include <debug/string>
 
 // Check container for required typedefs.
 __gnu_test::types<std::string> t1;
+__gnu_test::types<__gnu_debug::string> dt1;
 __gnu_test::types<std::wstring> t2;
+__gnu_test::types<__gnu_debug::wstring> dt2;

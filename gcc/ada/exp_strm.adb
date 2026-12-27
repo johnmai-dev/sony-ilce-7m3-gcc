@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 B o d y                                  --
 --                                                                          --
---          Copyright (C) 1992-2008, Free Software Foundation, Inc.         --
+--          Copyright (C) 1992-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -23,21 +23,23 @@
 --                                                                          --
 ------------------------------------------------------------------------------
 
-with Atree;    use Atree;
-with Einfo;    use Einfo;
-with Namet;    use Namet;
-with Nlists;   use Nlists;
-with Nmake;    use Nmake;
-with Opt;      use Opt;
-with Rtsfind;  use Rtsfind;
-with Sem_Aux;  use Sem_Aux;
-with Sem_Util; use Sem_Util;
-with Sinfo;    use Sinfo;
-with Snames;   use Snames;
-with Stand;    use Stand;
-with Tbuild;   use Tbuild;
-with Ttypes;   use Ttypes;
-with Uintp;    use Uintp;
+with Atree;          use Atree;
+with Einfo.Entities; use Einfo.Entities;
+with Einfo.Utils;    use Einfo.Utils;
+with Elists;         use Elists;
+with Exp_Util;       use Exp_Util;
+with Mutably_Tagged; use Mutably_Tagged;
+with Namet;          use Namet;
+with Nlists;         use Nlists;
+with Nmake;          use Nmake;
+with Sem_Aux;        use Sem_Aux;
+with Sem_Util;       use Sem_Util;
+with Sinfo.Nodes;    use Sinfo.Nodes;
+with Sinfo.Utils;    use Sinfo.Utils;
+with Snames;         use Snames;
+with Stand;          use Stand;
+with Tbuild;         use Tbuild;
+with Ttypes;         use Ttypes;
 
 package body Exp_Strm is
 
@@ -46,20 +48,17 @@ package body Exp_Strm is
    -----------------------
 
    procedure Build_Array_Read_Write_Procedure
-     (Nod  : Node_Id;
-      Typ  : Entity_Id;
+     (Typ  : Entity_Id;
       Decl : out Node_Id;
       Pnam : Entity_Id;
       Nam  : Name_Id);
    --  Common routine shared to build either an array Read procedure or an
    --  array Write procedure, Nam is Name_Read or Name_Write to select which.
    --  Pnam is the defining identifier for the constructed procedure. The
-   --  other parameters are as for Build_Array_Read_Procedure except that
-   --  the first parameter Nod supplies the Sloc to be used to generate code.
+   --  other parameters are as for Build_Array_Read_Procedure.
 
    procedure Build_Record_Read_Write_Procedure
-     (Loc  : Source_Ptr;
-      Typ  : Entity_Id;
+     (Typ  : Entity_Id;
       Decl : out Node_Id;
       Pnam : Entity_Id;
       Nam  : Name_Id);
@@ -69,8 +68,7 @@ package body Exp_Strm is
    --  as for Build_Record_Read_Procedure.
 
    procedure Build_Stream_Function
-     (Loc   : Source_Ptr;
-      Typ   : Entity_Id;
+     (Typ   : Entity_Id;
       Decl  : out Node_Id;
       Fnam  : Entity_Id;
       Decls : List_Id;
@@ -80,13 +78,13 @@ package body Exp_Strm is
    --  Decls and Stms are the declarations and statements for the body and
    --  The parameter Fnam is the name of the constructed function.
 
-   function Has_Stream_Standard_Rep (U_Type : Entity_Id) return Boolean;
-   --  This function is used to test the type U_Type, to determine if it has
-   --  a standard representation from a streaming point of view. Standard means
-   --  that it has a standard representation (e.g. no enumeration rep clause),
-   --  and the size of the root type is the same as the streaming size (which
-   --  is defined as value specified by a Stream_Size clause if present, or
-   --  the Esize of U_Type if not).
+   function Is_Stream_Standard_Rep
+     (U_Type : Entity_Id; S_Size : Uint) return Boolean;
+   --  This function is used to test the type U_Type, to determine whether it
+   --  would have a standard representation from a streaming point of view if
+   --  its Stream_Size attribute was set to S_Size. Standard means that it has
+   --  a standard representation (e.g. no enumeration rep clause), and the size
+   --  of the root type is the same as the stream size.
 
    function Make_Stream_Subprogram_Name
      (Loc : Source_Ptr;
@@ -100,13 +98,10 @@ package body Exp_Strm is
    --  Loc parameter is used as the Sloc of the created entity.
 
    function Stream_Base_Type (E : Entity_Id) return Entity_Id;
-   --  Stream attributes work on the basis of the base type except for the
-   --  array case. For the array case, we do not go to the base type, but
-   --  to the first subtype if it is constrained. This avoids problems with
-   --  incorrect conversions in the packed array case. Stream_Base_Type is
-   --  exactly this function (returns the base type, unless we have an array
-   --  type whose first subtype is constrained, in which case it returns the
-   --  first subtype).
+   --  For an array type whose whose first subtype is constrained, return
+   --  the first subtype. For the internal representation type corresponding
+   --  to a mutably tagged type, return the mutably tagged type. Otherwise,
+   --  return the base type. Similar to Exp_Put_Image.Put_Image_Base_Type.
 
    --------------------------------
    -- Build_Array_Input_Function --
@@ -130,29 +125,30 @@ package body Exp_Strm is
    --      return V;
    --    end typSI[_nnn]
 
-   --  Note: the suffix [_nnn] is present for non-tagged types, where we
-   --  generate a local subprogram at the point of the occurrence of the
-   --  attribute reference, so the name must be unique.
+   --  Note: the suffix [_nnn] is present for untagged types, where we generate
+   --  a local subprogram at the point of the occurrence of the attribute
+   --  reference, so the name must be unique.
 
    procedure Build_Array_Input_Function
-     (Loc  : Source_Ptr;
-      Typ  : Entity_Id;
+     (Typ  : Entity_Id;
       Decl : out Node_Id;
       Fnam : out Entity_Id)
    is
+      Loc    : constant Source_Ptr := Sloc (Typ);
       Dim    : constant Pos := Number_Dimensions (Typ);
       Lnam   : Name_Id;
       Hnam   : Name_Id;
       Decls  : List_Id;
       Ranges : List_Id;
       Stms   : List_Id;
+      Rstmt  : Node_Id;
       Indx   : Node_Id;
+      Odecl  : Node_Id;
 
    begin
       Decls := New_List;
       Ranges := New_List;
       Indx  := First_Index (Typ);
-
       for J in 1 .. Dim loop
          Lnam := New_External_Name ('L', J);
          Hnam := New_External_Name ('H', J);
@@ -164,10 +160,10 @@ package body Exp_Strm is
              Object_Definition   => New_Occurrence_Of (Etype (Indx), Loc),
              Expression =>
                Make_Attribute_Reference (Loc,
-                 Prefix =>
+                 Prefix         =>
                    New_Occurrence_Of (Stream_Base_Type (Etype (Indx)), Loc),
                  Attribute_Name => Name_Input,
-                 Expressions => New_List (Make_Identifier (Loc, Name_S)))));
+                 Expressions    => New_List (Make_Identifier (Loc, Name_S)))));
 
          Append_To (Decls,
            Make_Object_Declaration (Loc,
@@ -177,10 +173,10 @@ package body Exp_Strm is
                    New_Occurrence_Of (Stream_Base_Type (Etype (Indx)), Loc),
              Expression =>
                Make_Attribute_Reference (Loc,
-                 Prefix =>
+                 Prefix         =>
                    New_Occurrence_Of (Stream_Base_Type (Etype (Indx)), Loc),
                  Attribute_Name => Name_Input,
-                 Expressions => New_List (Make_Identifier (Loc, Name_S)))));
+                 Expressions    => New_List (Make_Identifier (Loc, Name_S)))));
 
          Append_To (Ranges,
            Make_Range (Loc,
@@ -190,44 +186,46 @@ package body Exp_Strm is
          Next_Index (Indx);
       end loop;
 
-      --  If the first subtype is constrained, use it directly. Otherwise
-      --  build a subtype indication with the proper bounds.
+      --  If the type is constrained, use it directly. Otherwise build a
+      --  subtype indication with the proper bounds.
 
-      if Is_Constrained (Stream_Base_Type (Typ)) then
-         Append_To (Decls,
+      if Is_Constrained (Typ) then
+         Odecl :=
            Make_Object_Declaration (Loc,
              Defining_Identifier => Make_Defining_Identifier (Loc, Name_V),
-             Object_Definition =>
-               New_Occurrence_Of (Stream_Base_Type (Typ), Loc)));
+             Object_Definition   => New_Occurrence_Of (Typ, Loc));
+
       else
-         Append_To (Decls,
+         Odecl :=
            Make_Object_Declaration (Loc,
              Defining_Identifier => Make_Defining_Identifier (Loc, Name_V),
-             Object_Definition =>
+             Object_Definition   =>
                Make_Subtype_Indication (Loc,
                  Subtype_Mark =>
                    New_Occurrence_Of (Stream_Base_Type (Typ), Loc),
-                 Constraint =>
-                   Make_Index_Or_Discriminant_Constraint (Loc,
-                     Constraints => Ranges))));
+                 Constraint   =>
+                   Make_Index_Or_Discriminant_Constraint (Loc, Ranges)));
       end if;
 
-      Stms := New_List (
-         Make_Attribute_Reference (Loc,
-           Prefix => New_Occurrence_Of (Typ, Loc),
-           Attribute_Name => Name_Read,
-           Expressions => New_List (
-             Make_Identifier (Loc, Name_S),
-             Make_Identifier (Loc, Name_V))),
+      Rstmt :=
+        Make_Attribute_Reference (Loc,
+          Prefix         => New_Occurrence_Of (Typ, Loc),
+          Attribute_Name => Name_Read,
+          Expressions    => New_List (
+            Make_Identifier (Loc, Name_S),
+            Make_Identifier (Loc, Name_V)));
 
-         Make_Simple_Return_Statement (Loc,
-           Expression => Make_Identifier (Loc, Name_V)));
+      Stms := New_List (
+         Make_Extended_Return_Statement (Loc,
+           Return_Object_Declarations => New_List (Odecl),
+           Handled_Statement_Sequence =>
+             Make_Handled_Sequence_Of_Statements (Loc, New_List (Rstmt))));
 
       Fnam :=
         Make_Defining_Identifier (Loc,
           Chars => Make_TSS_Name_Local (Typ, TSS_Stream_Input));
 
-      Build_Stream_Function (Loc, Typ, Decl, Fnam, Decls, Stms);
+      Build_Stream_Function (Typ, Decl, Fnam, Decls, Stms);
    end Build_Array_Input_Function;
 
    ----------------------------------
@@ -235,11 +233,11 @@ package body Exp_Strm is
    ----------------------------------
 
    procedure Build_Array_Output_Procedure
-     (Loc  : Source_Ptr;
-      Typ  : Entity_Id;
+     (Typ  : Entity_Id;
       Decl : out Node_Id;
       Pnam : out Entity_Id)
    is
+      Loc  : constant Source_Ptr := Sloc (Typ);
       Stms : List_Id;
       Indx : Node_Id;
 
@@ -252,28 +250,28 @@ package body Exp_Strm is
       for J in 1 .. Number_Dimensions (Typ) loop
          Append_To (Stms,
            Make_Attribute_Reference (Loc,
-             Prefix =>
+             Prefix         =>
                New_Occurrence_Of (Stream_Base_Type (Etype (Indx)), Loc),
              Attribute_Name => Name_Write,
-             Expressions => New_List (
+             Expressions    => New_List (
                Make_Identifier (Loc, Name_S),
                Make_Attribute_Reference (Loc,
-                 Prefix => Make_Identifier (Loc, Name_V),
+                 Prefix         => Make_Identifier (Loc, Name_V),
                  Attribute_Name => Name_First,
-                 Expressions => New_List (
+                 Expressions    => New_List (
                    Make_Integer_Literal (Loc, J))))));
 
          Append_To (Stms,
            Make_Attribute_Reference (Loc,
-             Prefix =>
+             Prefix         =>
                New_Occurrence_Of (Stream_Base_Type (Etype (Indx)), Loc),
              Attribute_Name => Name_Write,
-             Expressions => New_List (
+             Expressions    => New_List (
                Make_Identifier (Loc, Name_S),
                Make_Attribute_Reference (Loc,
-                 Prefix => Make_Identifier (Loc, Name_V),
+                 Prefix         => Make_Identifier (Loc, Name_V),
                  Attribute_Name => Name_Last,
-                 Expressions => New_List (
+                 Expressions    => New_List (
                    Make_Integer_Literal (Loc, J))))));
 
          Next_Index (Indx);
@@ -283,7 +281,7 @@ package body Exp_Strm is
 
       Append_To (Stms,
         Make_Attribute_Reference (Loc,
-          Prefix => New_Occurrence_Of (Typ, Loc),
+          Prefix         => New_Occurrence_Of (Typ, Loc),
           Attribute_Name => Name_Write,
           Expressions => New_List (
             Make_Identifier (Loc, Name_S),
@@ -293,7 +291,7 @@ package body Exp_Strm is
         Make_Defining_Identifier (Loc,
           Chars => Make_TSS_Name_Local (Typ, TSS_Stream_Output));
 
-      Build_Stream_Procedure (Loc, Typ, Decl, Pnam, Stms, False);
+      Build_Stream_Procedure (Typ, Decl, Pnam, Stms, Outp => False);
    end Build_Array_Output_Procedure;
 
    --------------------------------
@@ -301,18 +299,17 @@ package body Exp_Strm is
    --------------------------------
 
    procedure Build_Array_Read_Procedure
-     (Nod  : Node_Id;
-      Typ  : Entity_Id;
+     (Typ  : Entity_Id;
       Decl : out Node_Id;
       Pnam : out Entity_Id)
    is
-      Loc : constant Source_Ptr := Sloc (Nod);
+      Loc : constant Source_Ptr := Sloc (Typ);
 
    begin
       Pnam :=
         Make_Defining_Identifier (Loc,
           Chars => Make_TSS_Name_Local (Typ, TSS_Stream_Read));
-      Build_Array_Read_Write_Procedure (Nod, Typ, Decl, Pnam, Name_Read);
+      Build_Array_Read_Write_Procedure (Typ, Decl, Pnam, Name_Read);
    end Build_Array_Read_Procedure;
 
    --------------------------------------
@@ -337,13 +334,12 @@ package body Exp_Strm is
    --  The out keyword for V is supplied in the Read case
 
    procedure Build_Array_Read_Write_Procedure
-     (Nod  : Node_Id;
-      Typ  : Entity_Id;
+     (Typ  : Entity_Id;
       Decl : out Node_Id;
       Pnam : Entity_Id;
       Nam  : Name_Id)
    is
-      Loc  : constant Source_Ptr := Sloc (Nod);
+      Loc  : constant Source_Ptr := Sloc (Typ);
       Ndim : constant Pos        := Number_Dimensions (Typ);
       Ctyp : constant Entity_Id  := Component_Type (Typ);
 
@@ -367,7 +363,7 @@ package body Exp_Strm is
           Expressions => New_List (
             Make_Identifier (Loc, Name_S),
             Make_Indexed_Component (Loc,
-              Prefix => Make_Identifier (Loc, Name_V),
+              Prefix      => Make_Identifier (Loc, Name_V),
               Expressions => Exl)));
 
       --  The corresponding stream attribute for the component type of the
@@ -394,7 +390,7 @@ package body Exp_Strm is
 
       for J in 1 .. Ndim loop
          Stm :=
-           Make_Implicit_Loop_Statement (Nod,
+           Make_Implicit_Loop_Statement (Typ,
              Iteration_Scheme =>
                Make_Iteration_Scheme (Loc,
                  Loop_Parameter_Specification =>
@@ -405,7 +401,7 @@ package body Exp_Strm is
 
                      Discrete_Subtype_Definition =>
                        Make_Attribute_Reference (Loc,
-                         Prefix => Make_Identifier (Loc, Name_V),
+                         Prefix         => Make_Identifier (Loc, Name_V),
                          Attribute_Name => Name_Range,
 
                          Expressions => New_List (
@@ -416,7 +412,7 @@ package body Exp_Strm is
       end loop;
 
       Build_Stream_Procedure
-        (Loc, Typ, Decl, Pnam, New_List (Stm), Nam = Name_Read);
+        (Typ, Decl, Pnam, New_List (Stm), Outp => Nam = Name_Read);
    end Build_Array_Read_Write_Procedure;
 
    ---------------------------------
@@ -424,74 +420,51 @@ package body Exp_Strm is
    ---------------------------------
 
    procedure Build_Array_Write_Procedure
-     (Nod  : Node_Id;
-      Typ  : Entity_Id;
+     (Typ  : Entity_Id;
       Decl : out Node_Id;
       Pnam : out Entity_Id)
    is
-      Loc : constant Source_Ptr := Sloc (Nod);
-
+      Loc : constant Source_Ptr := Sloc (Typ);
    begin
       Pnam :=
         Make_Defining_Identifier (Loc,
           Chars => Make_TSS_Name_Local (Typ, TSS_Stream_Write));
-      Build_Array_Read_Write_Procedure (Nod, Typ, Decl, Pnam, Name_Write);
+      Build_Array_Read_Write_Procedure (Typ, Decl, Pnam, Name_Write);
    end Build_Array_Write_Procedure;
 
-   ---------------------------------
-   -- Build_Elementary_Input_Call --
-   ---------------------------------
+   function Get_Primitives
+     (P_Type : Entity_Id; P_Size : Uint) return Primitive_Result
+   is
 
-   function Build_Elementary_Input_Call (N : Node_Id) return Node_Id is
-      Loc     : constant Source_Ptr := Sloc (N);
-      P_Type  : constant Entity_Id  := Entity (Prefix (N));
-      U_Type  : constant Entity_Id  := Underlying_Type (P_Type);
-      Rt_Type : constant Entity_Id  := Root_Type (U_Type);
-      FST     : constant Entity_Id  := First_Subtype (U_Type);
-      Strm    : constant Node_Id    := First (Expressions (N));
-      Targ    : constant Node_Id    := Next (Strm);
-      P_Size  : Uint;
-      Res     : Node_Id;
-      Lib_RE  : RE_Id;
+      function Prims (Input, Write : RE_Id) return Primitive_Result;
+      function Prims (Input, Write : RE_Id) return Primitive_Result is
+      begin
+         return (Primitives, 0, Input, Write);
+      end Prims;
 
+      function PSizes (L : Sizes) return Primitive_Result;
+      function PSizes (L : Sizes) return Primitive_Result is
+      begin
+         return (Possible_Sizes, L'Length, L);
+      end PSizes;
+
+      U_Type  : constant Entity_Id := Underlying_Type (P_Type);
+      FST     : constant Entity_Id := First_Subtype (U_Type);
+      Rt_Type : constant Entity_Id := Root_Type (U_Type);
+
+      Rep_Is_Standard : constant Boolean :=
+        Known_RM_Size (U_Type)
+        and then Is_Stream_Standard_Rep (U_Type, P_Size);
    begin
-      --  Compute the size of the stream element. This is either the size of
-      --  the first subtype or if given the size of the Stream_Size attribute.
-
-      if Has_Stream_Size_Clause (FST) then
-         P_Size := Static_Integer (Expression (Stream_Size_Clause (FST)));
-      else
-         P_Size := Esize (FST);
-      end if;
-
-      --  Check first for Boolean and Character. These are enumeration types,
-      --  but we treat them specially, since they may require special handling
-      --  in the transfer protocol. However, this special handling only applies
-      --  if they have standard representation, otherwise they are treated like
-      --  any other enumeration type.
-
-      if Rt_Type = Standard_Boolean
-        and then Has_Stream_Standard_Rep (U_Type)
+      if Rt_Type = Standard_Boolean and then Rep_Is_Standard then
+         return Prims (RE_I_B, RE_W_B);
+      elsif Rt_Type = Standard_Character and then Rep_Is_Standard then
+         return Prims (RE_I_C, RE_W_C);
+      elsif Rt_Type = Standard_Wide_Character and then Rep_Is_Standard then
+         return Prims (RE_I_WC, RE_W_WC);
+      elsif Rt_Type = Standard_Wide_Wide_Character and then Rep_Is_Standard
       then
-         Lib_RE := RE_I_B;
-
-      elsif Rt_Type = Standard_Character
-        and then Has_Stream_Standard_Rep (U_Type)
-      then
-         Lib_RE := RE_I_C;
-
-      elsif Rt_Type = Standard_Wide_Character
-        and then Has_Stream_Standard_Rep (U_Type)
-      then
-         Lib_RE := RE_I_WC;
-
-      elsif Rt_Type = Standard_Wide_Wide_Character
-        and then Has_Stream_Standard_Rep (U_Type)
-      then
-         Lib_RE := RE_I_WWC;
-
-      --  Floating point types
-
+         return Prims (RE_I_WWC, RE_W_WWC);
       elsif Is_Floating_Point_Type (U_Type) then
 
          --  Question: should we use P_Size or Rt_Type to distinguish between
@@ -511,23 +484,38 @@ package body Exp_Strm is
          --  To deal with these two requirements we add the special checks
          --  on equal sizes and use the root type to distinguish.
 
-         if P_Size <= Standard_Short_Float_Size
+         if P_Size = Standard_Short_Float_Size
            and then (Standard_Short_Float_Size /= Standard_Float_Size
                      or else Rt_Type = Standard_Short_Float)
          then
-            Lib_RE := RE_I_SF;
+            return Prims (RE_I_SF, RE_W_SF);
 
-         elsif P_Size <= Standard_Float_Size then
-            Lib_RE := RE_I_F;
+         elsif P_Size = Standard_Float_Size then
+            return Prims (RE_I_F, RE_W_F);
 
-         elsif P_Size <= Standard_Long_Float_Size
+         elsif P_Size = Standard_Long_Float_Size
            and then (Standard_Long_Float_Size /= Standard_Long_Long_Float_Size
-                       or else Rt_Type = Standard_Long_Float)
+                     or else Rt_Type = Standard_Long_Float)
          then
-            Lib_RE := RE_I_LF;
+            return Prims (RE_I_LF, RE_W_LF);
 
+         elsif Is_IEEE_Extended_Precision (U_Type) then
+            --  For 80-bit IEEE extended precision values, we use a special
+            --  write routine that sets the unused bytes to zero. The reason
+            --  why we don't set Stream_Size to 80 and stream only the
+            --  meaningful bits is that the user is allowed to select the XDR
+            --  implementation of streaming at bind time, and XDR does not
+            --  allow 80 bits floating point values.
+            return Prims (RE_I_LLF, RE_W_80IEEE);
+         elsif P_Size = Standard_Long_Long_Float_Size then
+            return Prims (RE_I_LLF, RE_W_LLF);
          else
-            Lib_RE := RE_I_LLF;
+            return
+              PSizes
+                ((Standard_Short_Float_Size,
+                  Standard_Float_Size,
+                  Standard_Long_Float_Size,
+                  Standard_Long_Long_Float_Size));
          end if;
 
       --  Signed integer types. Also includes signed fixed-point types and
@@ -555,28 +543,46 @@ package body Exp_Strm is
       --  then the representation is unsigned
 
       elsif not Is_Unsigned_Type (FST)
-        and then
-          (Is_Fixed_Point_Type (U_Type)
-             or else
-           Is_Enumeration_Type (U_Type)
-             or else
-           (Is_Signed_Integer_Type (U_Type)
-              and then not Has_Biased_Representation (FST)))
+
+        --  The following set of tests gets repeated many times, we should
+        --  have an abstraction defined ???
+
+        and then (Is_Fixed_Point_Type (U_Type)
+                  or else Is_Enumeration_Type (U_Type)
+                  or else (Is_Signed_Integer_Type (U_Type)
+                           and then not Has_Biased_Representation (FST)))
+
       then
-         if P_Size <= Standard_Short_Short_Integer_Size then
-            Lib_RE := RE_I_SSI;
+         if P_Size = Standard_Short_Short_Integer_Size then
+            return Prims (RE_I_SSI, RE_W_SSI);
 
-         elsif P_Size <= Standard_Short_Integer_Size then
-            Lib_RE := RE_I_SI;
+         elsif P_Size = Standard_Short_Integer_Size then
+            return Prims (RE_I_SI, RE_W_SI);
 
-         elsif P_Size <= Standard_Integer_Size then
-            Lib_RE := RE_I_I;
+         elsif P_Size = 24 then
+            return Prims (RE_I_I24, RE_W_I24);
 
-         elsif P_Size <= Standard_Long_Integer_Size then
-            Lib_RE := RE_I_LI;
+         elsif P_Size = Standard_Integer_Size then
+            return Prims (RE_I_I, RE_W_I);
 
+         elsif P_Size = Standard_Long_Integer_Size then
+            return Prims (RE_I_LI, RE_W_LI);
+
+         elsif P_Size = Standard_Long_Long_Integer_Size then
+            return Prims (RE_I_LLI, RE_W_LLI);
+
+         elsif P_Size = Standard_Long_Long_Long_Integer_Size then
+            return Prims (RE_I_LLLI, RE_W_LLLI);
          else
-            Lib_RE := RE_I_LLI;
+            return
+              PSizes
+                ((Standard_Short_Short_Integer_Size,
+                  Standard_Short_Integer_Size,
+                  24,
+                  Standard_Integer_Size,
+                  Standard_Long_Integer_Size,
+                  Standard_Long_Long_Integer_Size,
+                  Standard_Long_Long_Long_Integer_Size));
          end if;
 
       --  Unsigned integer types, also includes unsigned fixed-point types
@@ -586,35 +592,74 @@ package body Exp_Strm is
       --  Also includes signed integer types that are unsigned in the sense
       --  that they do not include negative numbers. See above for details.
 
-      elsif Is_Modular_Integer_Type    (U_Type)
-        or else Is_Fixed_Point_Type    (U_Type)
-        or else Is_Enumeration_Type    (U_Type)
+      elsif Is_Modular_Integer_Type (U_Type)
+        or else Is_Fixed_Point_Type (U_Type)
+        or else Is_Enumeration_Type (U_Type)
         or else Is_Signed_Integer_Type (U_Type)
       then
-         if P_Size <= Standard_Short_Short_Integer_Size then
-            Lib_RE := RE_I_SSU;
+         if P_Size = Standard_Short_Short_Integer_Size then
+            return Prims (RE_I_SSU, RE_W_SSU);
 
-         elsif P_Size <= Standard_Short_Integer_Size then
-            Lib_RE := RE_I_SU;
+         elsif P_Size = Standard_Short_Integer_Size then
+            return Prims (RE_I_SU, RE_W_SU);
 
-         elsif P_Size <= Standard_Integer_Size then
-            Lib_RE := RE_I_U;
+         elsif P_Size = 24 then
+            return Prims (RE_I_U24, RE_W_U24);
 
-         elsif P_Size <= Standard_Long_Integer_Size then
-            Lib_RE := RE_I_LU;
+         elsif P_Size = Standard_Integer_Size then
+            return Prims (RE_I_U, RE_W_U);
+
+         elsif P_Size = Standard_Long_Integer_Size then
+            return Prims (RE_I_LU, RE_W_LU);
+
+         elsif P_Size = Standard_Long_Long_Integer_Size then
+            return Prims (RE_I_LLU, RE_W_LLU);
+
+         elsif P_Size = Standard_Long_Long_Long_Integer_Size then
+            return Prims (RE_I_LLLU, RE_W_LLLU);
 
          else
-            Lib_RE := RE_I_LLU;
+            return
+              PSizes
+                ((Standard_Short_Short_Integer_Size,
+                  Standard_Short_Integer_Size,
+                  24,
+                  Standard_Integer_Size,
+                  Standard_Long_Integer_Size,
+                  Standard_Long_Long_Integer_Size,
+                  Standard_Long_Long_Long_Integer_Size));
          end if;
 
       else pragma Assert (Is_Access_Type (U_Type));
-         if P_Size > System_Address_Size then
-            Lib_RE := RE_I_AD;
+         if Present (P_Size) and then P_Size > System_Address_Size then
+            return Prims (RE_I_AD, RE_W_AD);
          else
-            Lib_RE := RE_I_AS;
+            return Prims (RE_I_AS, RE_W_AS);
          end if;
       end if;
+   end Get_Primitives;
 
+   ---------------------------------
+   -- Build_Elementary_Input_Call --
+   ---------------------------------
+
+   function Build_Elementary_Input_Call (N : Node_Id) return Node_Id is
+      Loc     : constant Source_Ptr := Sloc (N);
+      P_Type  : constant Entity_Id  := Entity (Prefix (N));
+      U_Type  : constant Entity_Id  := Underlying_Type (P_Type);
+      FST     : constant Entity_Id  := First_Subtype (U_Type);
+      Strm    : constant Node_Id    := First (Expressions (N));
+      Targ    : constant Node_Id    := Next (Strm);
+      P_Size  : constant Uint       := Get_Stream_Size (FST);
+      Res     : Node_Id;
+
+      Prims : constant Primitive_Result := Get_Primitives (P_Type, P_Size);
+
+      Lib_RE : constant RE_Id :=
+        (case Prims.S is
+           when Primitives => Prims.Input,
+           when others => raise Program_Error);
+   begin
       --  Call the function, and do an unchecked conversion of the result
       --  to the actual type of the prefix. If the target is a discriminant,
       --  and we are in the body of the default implementation of a 'Read
@@ -634,6 +679,7 @@ package body Exp_Strm is
                  Relocate_Node (Strm))));
 
          Set_Do_Range_Check (Res);
+
          if Base_Type (P_Type) /= Base_Type (U_Type) then
             Res := Unchecked_Convert_To (Base_Type (P_Type), Res);
          end if;
@@ -641,12 +687,28 @@ package body Exp_Strm is
          return Res;
 
       else
-         return
-           Unchecked_Convert_To (P_Type,
-             Make_Function_Call (Loc,
-               Name => New_Occurrence_Of (RTE (Lib_RE), Loc),
-               Parameter_Associations => New_List (
-                 Relocate_Node (Strm))));
+         Res :=
+           Make_Function_Call (Loc,
+             Name => New_Occurrence_Of (RTE (Lib_RE), Loc),
+             Parameter_Associations => New_List (
+               Relocate_Node (Strm)));
+
+         --  Now convert to the base type if we do not have a biased type. Note
+         --  that we did not do this in some older versions, and the result was
+         --  losing a required range check in the case where 'Input is being
+         --  called from 'Read.
+
+         if not Has_Biased_Representation (P_Type) then
+            return Unchecked_Convert_To (Base_Type (P_Type), Res);
+
+         --  For the biased case, the conversion to the base type loses the
+         --  biasing, so just convert to Ptype. This is not quite right, and
+         --  for example may lose a corner case CE test, but it is such a
+         --  rare case that for now we ignore it ???
+
+         else
+            return Unchecked_Convert_To (P_Type, Res);
+         end if;
       end if;
    end Build_Elementary_Input_Call;
 
@@ -656,171 +718,22 @@ package body Exp_Strm is
 
    function Build_Elementary_Write_Call (N : Node_Id) return Node_Id is
       Loc     : constant Source_Ptr := Sloc (N);
-      P_Type  : constant Entity_Id  := Entity (Prefix (N));
-      U_Type  : constant Entity_Id  := Underlying_Type (P_Type);
-      Rt_Type : constant Entity_Id  := Root_Type (U_Type);
-      FST     : constant Entity_Id  := First_Subtype (U_Type);
-      Strm    : constant Node_Id    := First (Expressions (N));
-      Item    : constant Node_Id    := Next (Strm);
-      P_Size  : Uint;
-      Lib_RE  : RE_Id;
+      P_Type  : constant Entity_Id := Entity (Prefix (N));
+      U_Type  : constant Entity_Id := Underlying_Type (P_Type);
+      FST     : constant Entity_Id := First_Subtype (U_Type);
+      Strm    : constant Node_Id := First (Expressions (N));
+      Item    : constant Node_Id := Next (Strm);
+      P_Size  : constant Uint := Get_Stream_Size (FST);
       Libent  : Entity_Id;
 
+      Prims : constant Primitive_Result := Get_Primitives (P_Type, P_Size);
+
+      Lib_RE : constant RE_Id :=
+        (case Prims.S is
+           when Primitives => Prims.Write,
+           when others => raise Program_Error);
    begin
-      --  Compute the size of the stream element. This is either the size of
-      --  the first subtype or if given the size of the Stream_Size attribute.
-
-      if Has_Stream_Size_Clause (FST) then
-         P_Size := Static_Integer (Expression (Stream_Size_Clause (FST)));
-      else
-         P_Size := Esize (FST);
-      end if;
-
-      --  Find the routine to be called
-
-      --  Check for First Boolean and Character. These are enumeration types,
-      --  but we treat them specially, since they may require special handling
-      --  in the transfer protocol. However, this special handling only applies
-      --  if they have standard representation, otherwise they are treated like
-      --  any other enumeration type.
-
-      if Rt_Type = Standard_Boolean
-        and then Has_Stream_Standard_Rep (U_Type)
-      then
-         Lib_RE := RE_W_B;
-
-      elsif Rt_Type = Standard_Character
-        and then Has_Stream_Standard_Rep (U_Type)
-      then
-         Lib_RE := RE_W_C;
-
-      elsif Rt_Type = Standard_Wide_Character
-        and then Has_Stream_Standard_Rep (U_Type)
-      then
-         Lib_RE := RE_W_WC;
-
-      elsif Rt_Type = Standard_Wide_Wide_Character
-        and then Has_Stream_Standard_Rep (U_Type)
-      then
-         Lib_RE := RE_W_WWC;
-
-      --  Floating point types
-
-      elsif Is_Floating_Point_Type (U_Type) then
-
-         --  Question: should we use P_Size or Rt_Type to distinguish between
-         --  possible floating point types? If a non-standard size or a stream
-         --  size is specified, then we should certainly use the size. But if
-         --  we have two types the same (notably Short_Float_Size = Float_Size
-         --  which is close to universally true, and Long_Long_Float_Size =
-         --  Long_Float_Size, true on most targets except the x86), then we
-         --  would really rather use the root type, so that if people want to
-         --  fiddle with System.Stream_Attributes to get inter-target portable
-         --  streams, they get the size they expect. Consider in particular the
-         --  case of a stream written on an x86, with 96-bit Long_Long_Float
-         --  being read into a non-x86 target with 64 bit Long_Long_Float. A
-         --  special version of System.Stream_Attributes can deal with this
-         --  provided the proper type is always used.
-
-         --  To deal with these two requirements we add the special checks
-         --  on equal sizes and use the root type to distinguish.
-
-         if P_Size <= Standard_Short_Float_Size
-           and then (Standard_Short_Float_Size /= Standard_Float_Size
-                      or else Rt_Type = Standard_Short_Float)
-         then
-            Lib_RE := RE_W_SF;
-
-         elsif P_Size <= Standard_Float_Size then
-            Lib_RE := RE_W_F;
-
-         elsif P_Size <= Standard_Long_Float_Size
-           and then (Standard_Long_Float_Size /= Standard_Long_Long_Float_Size
-                      or else Rt_Type = Standard_Long_Float)
-         then
-            Lib_RE := RE_W_LF;
-
-         else
-            Lib_RE := RE_W_LLF;
-         end if;
-
-      --  Signed integer types. Also includes signed fixed-point types and
-      --  signed enumeration types share this circuitry.
-
-      --  Note on signed integer types. We do not consider types as signed for
-      --  this purpose if they have no negative numbers, or if they have biased
-      --  representation. The reason is that the value in either case basically
-      --  represents an unsigned value.
-
-      --  For example, consider:
-
-      --     type W is range 0 .. 2**32 - 1;
-      --     for W'Size use 32;
-
-      --  This is a signed type, but the representation is unsigned, and may
-      --  be outside the range of a 32-bit signed integer, so this must be
-      --  treated as 32-bit unsigned.
-
-      --  Similarly, the representation is also unsigned if we have:
-
-      --     type W is range -1 .. +254;
-      --     for W'Size use 8;
-
-      --  forcing a biased and unsigned representation
-
-      elsif not Is_Unsigned_Type (FST)
-        and then
-          (Is_Fixed_Point_Type (U_Type)
-             or else
-           Is_Enumeration_Type (U_Type)
-             or else
-           (Is_Signed_Integer_Type (U_Type)
-              and then not Has_Biased_Representation (FST)))
-      then
-         if P_Size <= Standard_Short_Short_Integer_Size then
-            Lib_RE := RE_W_SSI;
-         elsif P_Size <= Standard_Short_Integer_Size then
-            Lib_RE := RE_W_SI;
-         elsif P_Size <= Standard_Integer_Size then
-            Lib_RE := RE_W_I;
-         elsif P_Size <= Standard_Long_Integer_Size then
-            Lib_RE := RE_W_LI;
-         else
-            Lib_RE := RE_W_LLI;
-         end if;
-
-      --  Unsigned integer types, also includes unsigned fixed-point types
-      --  and unsigned enumeration types (note we know they are unsigned
-      --  because we already tested for signed above).
-
-      --  Also includes signed integer types that are unsigned in the sense
-      --  that they do not include negative numbers. See above for details.
-
-      elsif Is_Modular_Integer_Type    (U_Type)
-        or else Is_Fixed_Point_Type    (U_Type)
-        or else Is_Enumeration_Type    (U_Type)
-        or else Is_Signed_Integer_Type (U_Type)
-      then
-         if P_Size <= Standard_Short_Short_Integer_Size then
-            Lib_RE := RE_W_SSU;
-         elsif P_Size <= Standard_Short_Integer_Size then
-            Lib_RE := RE_W_SU;
-         elsif P_Size <= Standard_Integer_Size then
-            Lib_RE := RE_W_U;
-         elsif P_Size <= Standard_Long_Integer_Size then
-            Lib_RE := RE_W_LU;
-         else
-            Lib_RE := RE_W_LLU;
-         end if;
-
-      else pragma Assert (Is_Access_Type (U_Type));
-
-         if P_Size > System_Address_Size then
-            Lib_RE := RE_W_AD;
-         else
-            Lib_RE := RE_W_AS;
-         end if;
-      end if;
+      pragma Assert (Prims.S = Primitives);
 
       --  Unchecked-convert parameter to the required type (i.e. the type of
       --  the corresponding parameter, and call the appropriate routine.
@@ -828,12 +741,15 @@ package body Exp_Strm is
       Libent := RTE (Lib_RE);
 
       return
-        Make_Procedure_Call_Statement (Loc,
-          Name => New_Occurrence_Of (Libent, Loc),
-          Parameter_Associations => New_List (
-            Relocate_Node (Strm),
-            Unchecked_Convert_To (Etype (Next_Formal (First_Formal (Libent))),
-              Relocate_Node (Item))));
+        Make_Procedure_Call_Statement
+          (Loc,
+           Name                   => New_Occurrence_Of (Libent, Loc),
+           Parameter_Associations =>
+             New_List
+               (Relocate_Node (Strm),
+                Unchecked_Convert_To
+                  (Etype (Next_Formal (First_Formal (Libent))),
+                   Relocate_Node (Item))));
    end Build_Elementary_Write_Call;
 
    -----------------------------------------
@@ -841,18 +757,19 @@ package body Exp_Strm is
    -----------------------------------------
 
    procedure Build_Mutable_Record_Read_Procedure
-     (Loc  : Source_Ptr;
-      Typ  : Entity_Id;
+     (Typ  : Entity_Id;
       Decl : out Node_Id;
       Pnam : out Entity_Id)
    is
+      Loc  : constant Source_Ptr := Sloc (Typ);
+
       Out_Formal : Node_Id;
       --  Expression denoting the out formal parameter
 
       Dcls : constant List_Id := New_List;
       --  Declarations for the 'Read body
 
-      Stms : List_Id := New_List;
+      Stms : constant List_Id := New_List;
       --  Statements for the 'Read body
 
       Disc : Entity_Id;
@@ -880,9 +797,6 @@ package body Exp_Strm is
       --  Statements within the block where we have the constrained temporary
 
    begin
-
-      Disc := First_Discriminant (Typ);
-
       --  A mutable type cannot be a tagged type, so we generate a new name
       --  for the stream procedure.
 
@@ -890,16 +804,33 @@ package body Exp_Strm is
         Make_Defining_Identifier (Loc,
           Chars => Make_TSS_Name_Local (Typ, TSS_Stream_Read));
 
+      if Is_Unchecked_Union (Typ) then
+
+         --  If this is an unchecked union, the stream procedure is erroneous,
+         --  because there are no discriminants to read.
+
+         --  This should generate a warning ???
+
+         Append_To (Stms,
+           Make_Raise_Program_Error (Loc,
+             Reason => PE_Unchecked_Union_Restriction));
+
+         Build_Stream_Procedure (Typ, Decl, Pnam, Stms, Outp => True);
+         return;
+      end if;
+
+      Disc := First_Discriminant (Typ);
+
       Out_Formal :=
         Make_Selected_Component (Loc,
-          Prefix => New_Occurrence_Of (Pnam, Loc),
+          Prefix        => New_Occurrence_Of (Pnam, Loc),
           Selector_Name => Make_Identifier (Loc, Name_V));
 
       --  Generate Reads for the discriminants of the type. The discriminants
-      --  need to be read before the rest of the components, so that
-      --  variants are initialized correctly. The discriminants must be read
-      --  into temporary variables so an incomplete Read (interrupted by an
-      --  exception, for example) does not alter the passed object.
+      --  need to be read before the rest of the components, so that variants
+      --  are initialized correctly. The discriminants must be read into temp
+      --  variables so an incomplete Read (interrupted by an exception, for
+      --  example) does not alter the passed object.
 
       while Present (Disc) loop
          Tmp_For_Disc := Make_Defining_Identifier (Loc,
@@ -913,9 +844,9 @@ package body Exp_Strm is
 
          Append_To (Stms,
            Make_Attribute_Reference (Loc,
-             Prefix => New_Occurrence_Of (Etype (Disc), Loc),
+             Prefix         => New_Occurrence_Of (Etype (Disc), Loc),
              Attribute_Name => Name_Read,
-             Expressions => New_List (
+             Expressions    => New_List (
                Make_Identifier (Loc, Name_S),
                New_Occurrence_Of (Tmp_For_Disc, Loc))));
 
@@ -931,21 +862,29 @@ package body Exp_Strm is
                  Left_Opnd  => New_Occurrence_Of (Tmp_For_Disc, Loc),
                  Right_Opnd =>
                    Make_Selected_Component (Loc,
-                     Prefix => New_Copy_Tree (Out_Formal),
+                     Prefix        => New_Copy_Tree (Out_Formal),
                      Selector_Name => New_Occurrence_Of (Disc, Loc))),
              Reason => CE_Discriminant_Check_Failed));
          Next_Discriminant (Disc);
       end loop;
 
-      --  Generate reads for the components of the record (including
-      --  those that depend on discriminants).
+      --  Generate reads for the components of the record (including those
+      --  that depend on discriminants).
 
-      Build_Record_Read_Write_Procedure (Loc, Typ, Decl, Pnam, Name_Read);
+      Build_Record_Read_Write_Procedure (Typ, Decl, Pnam, Name_Read);
 
-      --  If Typ has controlled components (i.e. if it is classwide
-      --  or Has_Controlled), or components constrained using the discriminants
-      --  of Typ, then we need to ensure that all component assignments
-      --  are performed on an object that has been appropriately constrained
+      --  Save original statement sequence for component assignments, and
+      --  replace it with Stms.
+
+      Constrained_Stms := Statements (Handled_Statement_Sequence (Decl));
+      Set_Handled_Statement_Sequence (Decl,
+        Make_Handled_Sequence_Of_Statements (Loc,
+          Statements => Stms));
+
+      --  If Typ has controlled components (i.e. if it is classwide or
+      --  Has_Controlled), or components constrained using the discriminants
+      --  of Typ, then we need to ensure that all component assignments are
+      --  performed on an object that has been appropriately constrained
       --  prior to being initialized. To this effect, we wrap the component
       --  assignments in a block where V is a constrained temporary.
 
@@ -954,47 +893,36 @@ package body Exp_Strm is
           Defining_Identifier => Tmp,
           Object_Definition   =>
             Make_Subtype_Indication (Loc,
-              Subtype_Mark => New_Occurrence_Of (Typ, Loc),
-              Constraint =>
+              Subtype_Mark => New_Occurrence_Of (Base_Type (Typ), Loc),
+              Constraint   =>
                 Make_Index_Or_Discriminant_Constraint (Loc,
                   Constraints => Cstr))));
 
-      Constrained_Stms := Statements (Handled_Statement_Sequence (Decl));
-      Append_To (Stms,
-        Make_Block_Statement (Loc,
-          Declarations => Dcls,
-          Handled_Statement_Sequence => Parent (Constrained_Stms)));
+      --  AI05-023-1: Insert discriminant check prior to initialization of the
+      --  constrained temporary.
 
-      Append_To (Constrained_Stms,
+      Append_To (Stms,
         Make_Implicit_If_Statement (Pnam,
           Condition =>
             Make_Attribute_Reference (Loc,
-              Prefix => New_Copy_Tree (Out_Formal),
+              Prefix         => New_Copy_Tree (Out_Formal),
               Attribute_Name => Name_Constrained),
           Then_Statements => Discriminant_Checks));
 
+      --  Now insert back original component assignments, wrapped in a block
+      --  in which V is the constrained temporary.
+
+      Append_To (Stms,
+        Make_Block_Statement (Loc,
+          Declarations               => Dcls,
+          Handled_Statement_Sequence => Parent (Constrained_Stms)));
+
       Append_To (Constrained_Stms,
         Make_Assignment_Statement (Loc,
-          Name => Out_Formal,
+          Name       => Out_Formal,
           Expression => Make_Identifier (Loc, Name_V)));
 
-      if Is_Unchecked_Union (Typ) then
-
-         --  If this is an unchecked union, the stream procedure is erroneous,
-         --  because there are no discriminants to read.
-
-         --  This should generate a warning ???
-
-         Stms :=
-           New_List (
-             Make_Raise_Program_Error (Loc,
-               Reason => PE_Unchecked_Union_Restriction));
-      end if;
-
       Set_Declarations (Decl, Tmps_For_Discs);
-      Set_Handled_Statement_Sequence (Decl,
-        Make_Handled_Sequence_Of_Statements (Loc,
-          Statements => Stms));
    end Build_Mutable_Record_Read_Procedure;
 
    ------------------------------------------
@@ -1002,11 +930,11 @@ package body Exp_Strm is
    ------------------------------------------
 
    procedure Build_Mutable_Record_Write_Procedure
-     (Loc  : Source_Ptr;
-      Typ  : Entity_Id;
+     (Typ  : Entity_Id;
       Decl : out Node_Id;
       Pnam : out Entity_Id)
    is
+      Loc   : constant Source_Ptr := Sloc (Typ);
       Stms  : List_Id;
       Disc  : Entity_Id;
       D_Ref : Node_Id;
@@ -1026,7 +954,7 @@ package body Exp_Strm is
          else
             D_Ref :=
               Make_Selected_Component (Loc,
-                Prefix => Make_Identifier (Loc, Name_V),
+                Prefix        => Make_Identifier (Loc, Name_V),
                 Selector_Name => New_Occurrence_Of (Disc, Loc));
          end if;
 
@@ -1034,7 +962,7 @@ package body Exp_Strm is
            Make_Attribute_Reference (Loc,
              Prefix => New_Occurrence_Of (Etype (Disc), Loc),
                Attribute_Name => Name_Write,
-               Expressions => New_List (
+               Expressions    => New_List (
                  Make_Identifier (Loc, Name_S),
                  D_Ref)));
 
@@ -1047,7 +975,7 @@ package body Exp_Strm is
       Pnam :=
         Make_Defining_Identifier (Loc,
           Chars => Make_TSS_Name_Local (Typ, TSS_Stream_Write));
-      Build_Record_Read_Write_Procedure (Loc, Typ, Decl, Pnam, Name_Write);
+      Build_Record_Read_Write_Procedure (Typ, Decl, Pnam, Name_Write);
 
       --  Write the discriminants before the rest of the components, so
       --  that discriminant values are properly set of variants, etc.
@@ -1088,19 +1016,21 @@ package body Exp_Strm is
    --  an elementary type, then no Cn constants are defined.
 
    procedure Build_Record_Or_Elementary_Input_Function
-     (Loc  : Source_Ptr;
-      Typ  : Entity_Id;
-      Decl : out Node_Id;
-      Fnam : out Entity_Id)
+     (Typ            : Entity_Id;
+      Decl           : out Node_Id;
+      Fnam           : out Entity_Id)
    is
-      Cn       : Name_Id;
-      J        : Pos;
-      Decls    : List_Id;
-      Constr   : List_Id;
-      Obj_Decl : Node_Id;
-      Stms     : List_Id;
-      Discr    : Entity_Id;
-      Odef     : Node_Id;
+      Loc        : constant Source_Ptr := Sloc (Typ);
+      B_Typ      : constant Entity_Id := Underlying_Type (Base_Type (Typ));
+      Cn         : Name_Id;
+      Constr     : List_Id;
+      Decls      : List_Id;
+      Discr      : Entity_Id;
+      Discr_Elmt : Elmt_Id            := No_Elmt;
+      J          : Pos;
+      Obj_Decl   : Node_Id;
+      Odef       : Node_Id;
+      Stms       : List_Id;
 
    begin
       Decls  := New_List;
@@ -1108,8 +1038,23 @@ package body Exp_Strm is
 
       J := 1;
 
-      if Has_Discriminants (Typ) then
-         Discr := First_Discriminant (Typ);
+      --  In the presence of multiple instantiations (as in uses of the Booch
+      --  components) the base type may be private, and the underlying type
+      --  already constrained, in which case there's no discriminant constraint
+      --  to construct.
+
+      if Has_Discriminants (Typ)
+        and then No (Discriminant_Default_Value (First_Discriminant (Typ)))
+        and then not Is_Constrained (Underlying_Type (B_Typ))
+      then
+         Discr := First_Discriminant (B_Typ);
+
+         --  If the prefix subtype is constrained, then retrieve the first
+         --  element of its constraint.
+
+         if Is_Constrained (Typ) then
+            Discr_Elmt := First_Elmt (Discriminant_Constraint (Typ));
+         end if;
 
          while Present (Discr) loop
             Cn := New_External_Name ('C', J);
@@ -1117,7 +1062,7 @@ package body Exp_Strm is
             Decl :=
               Make_Object_Declaration (Loc,
                 Defining_Identifier => Make_Defining_Identifier (Loc, Cn),
-                Object_Definition =>
+                Object_Definition   =>
                   New_Occurrence_Of (Etype (Discr), Loc));
 
             --  If this is an access discriminant, do not perform default
@@ -1132,13 +1077,30 @@ package body Exp_Strm is
             Append_To (Decls, Decl);
             Append_To (Decls,
               Make_Attribute_Reference (Loc,
-                Prefix => New_Occurrence_Of (Etype (Discr), Loc),
+                Prefix         => New_Occurrence_Of (Etype (Discr), Loc),
                 Attribute_Name => Name_Read,
-                Expressions => New_List (
+                Expressions    => New_List (
                   Make_Identifier (Loc, Name_S),
                   Make_Identifier (Loc, Cn))));
 
             Append_To (Constr, Make_Identifier (Loc, Cn));
+
+            --  If the prefix subtype imposes a discriminant constraint, then
+            --  check that each discriminant value equals the value read.
+
+            if Present (Discr_Elmt) then
+               Append_To (Decls,
+                 Make_Raise_Constraint_Error (Loc,
+                   Condition => Make_Op_Ne (Loc,
+                                  Left_Opnd  =>
+                                    New_Occurrence_Of
+                                      (Defining_Identifier (Decl), Loc),
+                                  Right_Opnd =>
+                                    New_Copy_Tree (Node (Discr_Elmt))),
+                   Reason    => CE_Discriminant_Check_Failed));
+
+               Next_Elmt (Discr_Elmt);
+            end if;
 
             Next_Discriminant (Discr);
             J := J + 1;
@@ -1146,23 +1108,21 @@ package body Exp_Strm is
 
          Odef :=
            Make_Subtype_Indication (Loc,
-             Subtype_Mark => New_Occurrence_Of (Typ, Loc),
-             Constraint =>
+             Subtype_Mark => New_Occurrence_Of (B_Typ, Loc),
+             Constraint   =>
                Make_Index_Or_Discriminant_Constraint (Loc,
                  Constraints => Constr));
 
       --  If no discriminants, then just use the type with no constraint
 
       else
-         Odef := New_Occurrence_Of (Typ, Loc);
+         Odef := New_Occurrence_Of (B_Typ, Loc);
       end if;
 
-      --  For Ada 2005 we create an extended return statement encapsulating
-      --  the result object and 'Read call, which is needed in general for
-      --  proper handling of build-in-place results (such as when the result
-      --  type is inherently limited).
-
-      --  Perhaps we should just generate an extended return in all cases???
+      --  Create an extended return statement encapsulating the result object
+      --  and 'Read call, which is needed in general for proper handling of
+      --  build-in-place results (such as when the result type is inherently
+      --  limited).
 
       Obj_Decl :=
         Make_Object_Declaration (Loc,
@@ -1173,41 +1133,26 @@ package body Exp_Strm is
       --  The object is about to get its value from Read, and if the type is
       --  null excluding we do not want spurious warnings on an initial null.
 
-      if Is_Access_Type (Typ) then
+      if Is_Access_Type (B_Typ) then
          Set_No_Initialization (Obj_Decl);
       end if;
 
-      if Ada_Version >= Ada_05 then
-         Stms := New_List (
-           Make_Extended_Return_Statement (Loc,
-             Return_Object_Declarations => New_List (Obj_Decl),
-             Handled_Statement_Sequence =>
-               Make_Handled_Sequence_Of_Statements (Loc,
-                 New_List (Make_Attribute_Reference (Loc,
-                             Prefix => New_Occurrence_Of (Typ, Loc),
-                             Attribute_Name => Name_Read,
-                             Expressions => New_List (
-                               Make_Identifier (Loc, Name_S),
-                               Make_Identifier (Loc, Name_V)))))));
+      Stms := New_List (
+        Make_Extended_Return_Statement (Loc,
+          Return_Object_Declarations => New_List (Obj_Decl),
+          Handled_Statement_Sequence =>
+            Make_Handled_Sequence_Of_Statements (Loc,
+              Statements => New_List (
+                Make_Attribute_Reference (Loc,
+                  Prefix         => New_Occurrence_Of (B_Typ, Loc),
+                  Attribute_Name => Name_Read,
+                  Expressions    => New_List (
+                    Make_Identifier (Loc, Name_S),
+                    Make_Identifier (Loc, Name_V)))))));
 
-      else
-         Append_To (Decls, Obj_Decl);
+      Fnam := Make_Stream_Subprogram_Name (Loc, B_Typ, TSS_Stream_Input);
 
-         Stms := New_List (
-            Make_Attribute_Reference (Loc,
-              Prefix => New_Occurrence_Of (Typ, Loc),
-              Attribute_Name => Name_Read,
-              Expressions => New_List (
-                Make_Identifier (Loc, Name_S),
-                Make_Identifier (Loc, Name_V))),
-
-            Make_Simple_Return_Statement (Loc,
-              Expression => Make_Identifier (Loc, Name_V)));
-      end if;
-
-      Fnam := Make_Stream_Subprogram_Name (Loc, Typ, TSS_Stream_Input);
-
-      Build_Stream_Function (Loc, Typ, Decl, Fnam, Decls, Stms);
+      Build_Stream_Function (B_Typ, Decl, Fnam, Decls, Stms);
    end Build_Record_Or_Elementary_Input_Function;
 
    -------------------------------------------------
@@ -1215,11 +1160,11 @@ package body Exp_Strm is
    -------------------------------------------------
 
    procedure Build_Record_Or_Elementary_Output_Procedure
-     (Loc  : Source_Ptr;
-      Typ  : Entity_Id;
+     (Typ  : Entity_Id;
       Decl : out Node_Id;
       Pnam : out Entity_Id)
    is
+      Loc      : constant Source_Ptr := Sloc (Typ);
       Stms     : List_Id;
       Disc     : Entity_Id;
       Disc_Ref : Node_Id;
@@ -1227,12 +1172,15 @@ package body Exp_Strm is
    begin
       Stms := New_List;
 
-      --  Note that of course there will be no discriminants for the
-      --  elementary type case, so Has_Discriminants will be False.
+      --  Note that of course there will be no discriminants for the elementary
+      --  type case, so Has_Discriminants will be False. Note that the language
+      --  rules do not allow writing the discriminants in the defaulted case,
+      --  because those are written by 'Write.
 
-      if Has_Discriminants (Typ) then
+      if Has_Discriminants (Typ)
+        and then No (Discriminant_Default_Value (First_Discriminant (Typ)))
+      then
          Disc := First_Discriminant (Typ);
-
          while Present (Disc) loop
 
             --  If the type is an unchecked union, it must have default
@@ -1245,16 +1193,16 @@ package body Exp_Strm is
             else
                Disc_Ref :=
                  Make_Selected_Component (Loc,
-                   Prefix => Make_Identifier (Loc, Name_V),
+                   Prefix        => Make_Identifier (Loc, Name_V),
                    Selector_Name => New_Occurrence_Of (Disc, Loc));
             end if;
 
             Append_To (Stms,
               Make_Attribute_Reference (Loc,
-                Prefix =>
+                Prefix         =>
                   New_Occurrence_Of (Stream_Base_Type (Etype (Disc)), Loc),
                 Attribute_Name => Name_Write,
-                Expressions => New_List (
+                Expressions    => New_List (
                   Make_Identifier (Loc, Name_S),
                   Disc_Ref)));
 
@@ -1264,15 +1212,15 @@ package body Exp_Strm is
 
       Append_To (Stms,
         Make_Attribute_Reference (Loc,
-          Prefix => New_Occurrence_Of (Typ, Loc),
+          Prefix         => New_Occurrence_Of (Typ, Loc),
           Attribute_Name => Name_Write,
-          Expressions => New_List (
+          Expressions    => New_List (
             Make_Identifier (Loc, Name_S),
             Make_Identifier (Loc, Name_V))));
 
       Pnam := Make_Stream_Subprogram_Name (Loc, Typ, TSS_Stream_Output);
 
-      Build_Stream_Procedure (Loc, Typ, Decl, Pnam, Stms, False);
+      Build_Stream_Procedure (Typ, Decl, Pnam, Stms, Outp => False);
    end Build_Record_Or_Elementary_Output_Procedure;
 
    ---------------------------------
@@ -1280,14 +1228,14 @@ package body Exp_Strm is
    ---------------------------------
 
    procedure Build_Record_Read_Procedure
-     (Loc  : Source_Ptr;
-      Typ  : Entity_Id;
+     (Typ  : Entity_Id;
       Decl : out Node_Id;
       Pnam : out Entity_Id)
    is
+      Loc : constant Source_Ptr := Sloc (Typ);
    begin
       Pnam := Make_Stream_Subprogram_Name (Loc, Typ, TSS_Stream_Read);
-      Build_Record_Read_Write_Procedure (Loc, Typ, Decl, Pnam, Name_Read);
+      Build_Record_Read_Write_Procedure (Typ, Decl, Pnam, Name_Read);
    end Build_Record_Read_Procedure;
 
    ---------------------------------------
@@ -1323,12 +1271,12 @@ package body Exp_Strm is
    --  The out keyword for V is supplied in the Read case
 
    procedure Build_Record_Read_Write_Procedure
-     (Loc  : Source_Ptr;
-      Typ  : Entity_Id;
+     (Typ  : Entity_Id;
       Decl : out Node_Id;
       Pnam : Entity_Id;
       Nam  : Name_Id)
    is
+      Loc  : constant Source_Ptr := Sloc (Typ);
       Rdef : Node_Id;
       Stms : List_Id;
       Typt : Entity_Id;
@@ -1396,7 +1344,7 @@ package body Exp_Strm is
             --  If the enclosing record is an unchecked_union, we use the
             --  default expressions for the discriminant (it must exist)
             --  because we cannot generate a reference to it, given that
-            --  it is not stored..
+            --  it is not stored.
 
             if Is_Unchecked_Union (Scope (Entity (Name (VP)))) then
                D_Ref :=
@@ -1405,14 +1353,14 @@ package body Exp_Strm is
             else
                D_Ref :=
                   Make_Selected_Component (Loc,
-                    Prefix => Make_Identifier (Loc, Name_V),
+                    Prefix        => Make_Identifier (Loc, Name_V),
                     Selector_Name =>
                       New_Occurrence_Of (Entity (Name (VP)), Loc));
             end if;
 
             Append_To (Result,
               Make_Case_Statement (Loc,
-                Expression => D_Ref,
+                Expression   => D_Ref,
                 Alternatives => Alts));
          end if;
 
@@ -1425,6 +1373,7 @@ package body Exp_Strm is
 
       function Make_Field_Attribute (C : Entity_Id) return Node_Id is
          Field_Typ : constant Entity_Id := Stream_Base_Type (Etype (C));
+         Selected  : Node_Id;
 
          TSS_Names : constant array (Name_Input .. Name_Write) of
                        TSS_Name_Type :=
@@ -1447,16 +1396,23 @@ package body Exp_Strm is
             return Make_Null_Statement (Loc);
          end if;
 
+         Selected := Make_Selected_Component (Loc,
+                       Prefix        => Make_Identifier (Loc, Name_V),
+                       Selector_Name => New_Occurrence_Of (C, Loc));
+
+         if Is_Mutably_Tagged_CW_Equivalent_Type (Etype (C)) then
+            Make_Mutably_Tagged_Conversion
+              (Selected,
+               Typ => Get_Corresponding_Mutably_Tagged_Type_If_Present
+                        (Etype (C)));
+         end if;
+
          return
            Make_Attribute_Reference (Loc,
-             Prefix =>
-               New_Occurrence_Of (Field_Typ, Loc),
+             Prefix         => New_Occurrence_Of (Field_Typ, Loc),
              Attribute_Name => Nam,
-             Expressions => New_List (
-               Make_Identifier (Loc, Name_S),
-               Make_Selected_Component (Loc,
-                 Prefix => Make_Identifier (Loc, Name_V),
-                 Selector_Name => New_Occurrence_Of (C, Loc))));
+             Expressions    => New_List (Make_Identifier (Loc, Name_S),
+                                         Selected));
       end Make_Field_Attribute;
 
       ---------------------------
@@ -1465,37 +1421,32 @@ package body Exp_Strm is
 
       function Make_Field_Attributes (Clist : List_Id) return List_Id is
          Item   : Node_Id;
-         Result : List_Id;
+         Result : constant List_Id := New_List;
 
       begin
-         Result := New_List;
+         --  Loop through components, skipping all internal components, which
+         --  are not part of the value (e.g. _Tag), except that we don't skip
+         --  the _Parent, since we do want to process that recursively. If
+         --  _Parent is an interface type, being abstract with no components
+         --  there is no need to handle it.
 
-         if Present (Clist) then
-            Item := First (Clist);
+         Item := First (Clist);
+         while Present (Item) loop
+            if Nkind (Item) = N_Component_Declaration
+              and then
+                ((Chars (Defining_Identifier (Item)) = Name_uParent
+                 and then not Is_Interface
+                   (Etype (Defining_Identifier (Item))))
+                or else
+                  not Is_Internal_Name (Chars (Defining_Identifier (Item))))
+            then
+               Append_To
+                 (Result,
+                  Make_Field_Attribute (Defining_Identifier (Item)));
+            end if;
 
-            --  Loop through components, skipping all internal components,
-            --  which are not part of the value (e.g. _Tag), except that we
-            --  don't skip the _Parent, since we do want to process that
-            --  recursively. If _Parent is an interface type, being abstract
-            --  with no components there is no need to handle it.
-
-            while Present (Item) loop
-               if Nkind (Item) = N_Component_Declaration
-                 and then
-                   ((Chars (Defining_Identifier (Item)) = Name_uParent
-                       and then not Is_Interface
-                                      (Etype (Defining_Identifier (Item))))
-                     or else
-                    not Is_Internal_Name (Chars (Defining_Identifier (Item))))
-               then
-                  Append_To
-                    (Result,
-                     Make_Field_Attribute (Defining_Identifier (Item)));
-               end if;
-
-               Next (Item);
-            end loop;
-         end if;
+            Next (Item);
+         end loop;
 
          return Result;
       end Make_Field_Attributes;
@@ -1538,7 +1489,7 @@ package body Exp_Strm is
       end if;
 
       Build_Stream_Procedure
-        (Loc, Typ, Decl, Pnam, Stms, Nam = Name_Read);
+        (Typ, Decl, Pnam, Stms, Outp => Nam = Name_Read);
    end Build_Record_Read_Write_Procedure;
 
    ----------------------------------
@@ -1546,14 +1497,14 @@ package body Exp_Strm is
    ----------------------------------
 
    procedure Build_Record_Write_Procedure
-     (Loc  : Source_Ptr;
-      Typ  : Entity_Id;
+     (Typ  : Entity_Id;
       Decl : out Node_Id;
       Pnam : out Entity_Id)
    is
+      Loc : constant Source_Ptr := Sloc (Typ);
    begin
       Pnam := Make_Stream_Subprogram_Name (Loc, Typ, TSS_Stream_Write);
-      Build_Record_Read_Write_Procedure (Loc, Typ, Decl, Pnam, Name_Write);
+      Build_Record_Read_Write_Procedure (Typ, Decl, Pnam, Name_Write);
    end Build_Record_Write_Procedure;
 
    -------------------------------
@@ -1569,7 +1520,7 @@ package body Exp_Strm is
 
    begin
       --  (Ada 2005: AI-441): Set the null-excluding attribute because it has
-      --  no semantic meaning in Ada 95 but it is a requirement in Ada2005.
+      --  no semantic meaning in Ada 95 but it is a requirement in Ada 2005.
 
       Profile := New_List (
         Make_Parameter_Specification (Loc,
@@ -1577,7 +1528,7 @@ package body Exp_Strm is
           Parameter_Type      =>
           Make_Access_Definition (Loc,
              Null_Exclusion_Present => True,
-             Subtype_Mark => New_Reference_To (
+             Subtype_Mark => New_Occurrence_Of (
                Class_Wide_Type (RTE (RE_Root_Stream_Type)), Loc))));
 
       if Nam /= TSS_Stream_Input then
@@ -1585,7 +1536,7 @@ package body Exp_Strm is
            Make_Parameter_Specification (Loc,
              Defining_Identifier => Make_Defining_Identifier (Loc, Name_V),
              Out_Present         => (Nam = TSS_Stream_Read),
-             Parameter_Type      => New_Reference_To (Typ, Loc)));
+             Parameter_Type      => New_Occurrence_Of (Typ, Loc)));
       end if;
 
       return Profile;
@@ -1596,20 +1547,20 @@ package body Exp_Strm is
    ---------------------------
 
    procedure Build_Stream_Function
-     (Loc   : Source_Ptr;
-      Typ   : Entity_Id;
+     (Typ   : Entity_Id;
       Decl  : out Node_Id;
       Fnam  : Entity_Id;
       Decls : List_Id;
       Stms  : List_Id)
    is
+      Loc  : constant Source_Ptr := Sloc (Typ);
       Spec : Node_Id;
 
    begin
       --  Construct function specification
 
       --  (Ada 2005: AI-441): Set the null-excluding attribute because it has
-      --  no semantic meaning in Ada 95 but it is a requirement in Ada2005.
+      --  no semantic meaning in Ada 95 but it is a requirement in Ada 2005.
 
       Spec :=
         Make_Function_Specification (Loc,
@@ -1618,18 +1569,19 @@ package body Exp_Strm is
           Parameter_Specifications => New_List (
             Make_Parameter_Specification (Loc,
               Defining_Identifier => Make_Defining_Identifier (Loc, Name_S),
-              Parameter_Type =>
+              Parameter_Type      =>
                 Make_Access_Definition (Loc,
                   Null_Exclusion_Present => True,
-                  Subtype_Mark => New_Reference_To (
-                    Class_Wide_Type (RTE (RE_Root_Stream_Type)), Loc)))),
+                  Subtype_Mark           =>
+                    New_Occurrence_Of
+                      (Class_Wide_Type (RTE (RE_Root_Stream_Type)), Loc)))),
 
           Result_Definition => New_Occurrence_Of (Typ, Loc));
 
       Decl :=
         Make_Subprogram_Body (Loc,
-          Specification => Spec,
-          Declarations => Decls,
+          Specification              => Spec,
+          Declarations               => Decls,
           Handled_Statement_Sequence =>
             Make_Handled_Sequence_Of_Statements (Loc,
               Statements => Stms));
@@ -1640,20 +1592,20 @@ package body Exp_Strm is
    ----------------------------
 
    procedure Build_Stream_Procedure
-     (Loc  : Source_Ptr;
-      Typ  : Entity_Id;
+     (Typ  : Entity_Id;
       Decl : out Node_Id;
       Pnam : Entity_Id;
       Stms : List_Id;
       Outp : Boolean)
    is
+      Loc  : constant Source_Ptr := Sloc (Typ);
       Spec : Node_Id;
 
    begin
       --  Construct procedure specification
 
       --  (Ada 2005: AI-441): Set the null-excluding attribute because it has
-      --  no semantic meaning in Ada 95 but it is a requirement in Ada2005.
+      --  no semantic meaning in Ada 95 but it is a requirement in Ada 2005.
 
       Spec :=
         Make_Procedure_Specification (Loc,
@@ -1662,11 +1614,12 @@ package body Exp_Strm is
           Parameter_Specifications => New_List (
             Make_Parameter_Specification (Loc,
               Defining_Identifier => Make_Defining_Identifier (Loc, Name_S),
-              Parameter_Type =>
+              Parameter_Type      =>
                 Make_Access_Definition (Loc,
                   Null_Exclusion_Present => True,
-                  Subtype_Mark => New_Reference_To (
-                    Class_Wide_Type (RTE (RE_Root_Stream_Type)), Loc))),
+                  Subtype_Mark           =>
+                    New_Occurrence_Of
+                      (Class_Wide_Type (RTE (RE_Root_Stream_Type)), Loc))),
 
             Make_Parameter_Specification (Loc,
               Defining_Identifier => Make_Defining_Identifier (Loc, Name_V),
@@ -1675,8 +1628,8 @@ package body Exp_Strm is
 
       Decl :=
         Make_Subprogram_Body (Loc,
-          Specification => Spec,
-          Declarations => Empty_List,
+          Specification              => Spec,
+          Declarations               => Empty_List,
           Handled_Statement_Sequence =>
             Make_Handled_Sequence_Of_Statements (Loc,
               Statements => Stms));
@@ -1686,22 +1639,15 @@ package body Exp_Strm is
    -- Has_Stream_Standard_Rep --
    -----------------------------
 
-   function Has_Stream_Standard_Rep (U_Type : Entity_Id) return Boolean is
-      Siz : Uint;
-
+   function Is_Stream_Standard_Rep
+     (U_Type : Entity_Id; S_Size : Uint) return Boolean is
    begin
       if Has_Non_Standard_Rep (U_Type) then
          return False;
       end if;
 
-      if Has_Stream_Size_Clause (U_Type) then
-         Siz := Static_Integer (Expression (Stream_Size_Clause (U_Type)));
-      else
-         Siz := Esize (First_Subtype (U_Type));
-      end if;
-
-      return Siz = Esize (Root_Type (U_Type));
-   end Has_Stream_Standard_Rep;
+      return S_Size = Esize (Root_Type (U_Type));
+   end Is_Stream_Standard_Rep;
 
    ---------------------------------
    -- Make_Stream_Subprogram_Name --
@@ -1735,6 +1681,10 @@ package body Exp_Strm is
 
    function Stream_Base_Type (E : Entity_Id) return Entity_Id is
    begin
+      if Is_Class_Wide_Equivalent_Type (E) then
+         return Corresponding_Mutably_Tagged_Type (E);
+      end if;
+
       if Is_Array_Type (E)
         and then Is_First_Subtype (E)
       then
@@ -1743,5 +1693,4 @@ package body Exp_Strm is
          return Base_Type (E);
       end if;
    end Stream_Base_Type;
-
 end Exp_Strm;

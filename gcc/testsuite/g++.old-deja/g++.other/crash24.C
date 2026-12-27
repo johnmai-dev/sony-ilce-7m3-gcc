@@ -3,16 +3,16 @@
 
 class foo {
  public:
-   class __iterator;
+   class __iterator;		// { dg-message "declaration" }
    friend class __iterator;
    typedef __iterator const_iterator;
    virtual ~foo() { }
-   __iterator begin();				// { dg-message "candidate is" } 
+   __iterator begin();				// { dg-message "foo::begin|no known conversion for implicit" } 
 };
 static void iteratorTest(const foo &x)
 {
    foo::const_iterator i = x.begin();		// { dg-error "incomplete type" "incomplete type" } 
-   // { dg-error "no matching" "no matching" { target *-*-* } 14 }
+   // { dg-error "const foo" "" { target *-*-* } .-1 }
    for (; i; ++i)
       *i;
 }

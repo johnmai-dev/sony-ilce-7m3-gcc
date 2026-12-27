@@ -1,9 +1,9 @@
-// { dg-options "-std=gnu++0x" }
-// { dg-require-string-conversions "" }
+// { dg-do run { target c++11 } }
+// { dg-xfail-run-if "broken long double IO" { newlib_broken_long_double_io  } }
 
 // 2008-06-15  Paolo Carlini  <paolo.carlini@oracle.com>
 
-// Copyright (C) 2008, 2009 Free Software Foundation, Inc.
+// Copyright (C) 2008-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the
@@ -30,15 +30,16 @@
 void
 test01()
 {
-  bool test __attribute__((unused)) = false;
+  bool test = false;
+
   using namespace std;
 
   try
     {
       string one;
-      stod(one);      
+      stod(one);
     }
-  catch(std::invalid_argument)
+  catch(const std::invalid_argument&)
     {
       test = true;
     }
@@ -51,9 +52,9 @@ test01()
   try
     {
       string one("a");
-      stod(one);      
+      stod(one);
     }
-  catch(std::invalid_argument)
+  catch(const std::invalid_argument&)
     {
       test = true;
     }
@@ -67,7 +68,7 @@ test01()
   try
     {
       string one("2.0a");
-      d1 = stod(one, &idx1);      
+      d1 = stod(one, &idx1);
     }
   catch(...)
     {
@@ -84,7 +85,7 @@ test01()
       one.append(2 * numeric_limits<double>::max_exponent10, '9');
       d1 = stod(one);
     }
-  catch(std::out_of_range)
+  catch(const std::out_of_range&)
     {
       test = true;
     }
@@ -118,7 +119,7 @@ test01()
 	  string one(to_string(ld1));
 	  d1 = stod(one);
 	}
-      catch(std::out_of_range)
+      catch(const std::out_of_range&)
 	{
 	  test = true;
 	}

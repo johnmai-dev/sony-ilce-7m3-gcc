@@ -1,6 +1,6 @@
 /* { dg-do compile } */
-/* { dg-options "-O3 -msse2" } */
-/* { dg-require-effective-target sse2 } */
+/* { dg-skip-if "" { *-*-* } { "-march=*" } { "-march=x86-64" } } */
+/* { dg-options "-O3 -march=x86-64 -msse2 -mno-ssse3" } */
 /* { dg-final { scan-assembler "punpcklbw" } } */
 extern void abort();
 #include <emmintrin.h>
@@ -13,6 +13,7 @@ __m128i bar (char x) {
   return _mm_set_epi8 (x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x);
 }
 
+int
 main() {
   int i, j;
   union u { __m128i v; char c[16]; };

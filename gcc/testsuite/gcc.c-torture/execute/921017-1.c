@@ -1,3 +1,6 @@
+/* { dg-require-effective-target trampolines } */
+/* { dg-additional-options "-std=gnu89" } */
+
 f(n)
 {
   int a[n];
@@ -10,8 +13,7 @@ f(n)
 }
 main()
 {
-#ifndef NO_TRAMPOLINES
   if(f(2)!=4711)abort();
-#endif
+
   exit(0);
 }

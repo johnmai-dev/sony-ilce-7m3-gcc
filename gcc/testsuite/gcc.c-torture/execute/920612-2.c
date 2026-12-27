@@ -1,4 +1,10 @@
-main ()
+/* { dg-require-effective-target trampolines } */
+
+void abort (void);
+void exit (int);
+
+int
+main (void)
 {
   int i = 0;
   int a (int x)
@@ -7,9 +13,9 @@ main ()
 	i++, x--;
       return x;
     }
-#ifndef NO_TRAMPOLINES
+
   if (a (2) != 0)
     abort ();
-#endif
+
   exit (0);
 }

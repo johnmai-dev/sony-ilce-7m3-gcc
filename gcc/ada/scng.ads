@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 S p e c                                  --
 --                                                                          --
---          Copyright (C) 1992-2007, Free Software Foundation, Inc.         --
+--          Copyright (C) 1992-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -23,19 +23,19 @@
 --                                                                          --
 ------------------------------------------------------------------------------
 
---  This package contains a generic lexical analyzer. This is used
---  for scanning Ada source files or text files with an Ada-like syntax,
---  such as project files. It is instantiated in Scn and Prj.Err.
+--  This is a generic lexical analyzer, used for scanning Ada source files, and
+--  also for preprocessor files.
 
 with Casing; use Casing;
+with Scans;  use Scans;
 with Styleg;
 with Types;  use Types;
 
 generic
    with procedure Post_Scan;
-   --  Procedure called by Scan for the following tokens:
-   --  Tok_Char_Literal, Tok_Identifier, Tok_Real_Literal, Tok_Real_Literal,
-   --  Tok_Integer_Literal, Tok_String_Literal, Tok_Operator_Symbol.
+   --  Procedure called by Scan for the following tokens: Tok_Char_Literal,
+   --  Tok_Identifier, Tok_Real_Literal, Tok_Real_Literal, Tok_Integer_Literal,
+   --  Tok_String_Literal, Tok_Operator_Symbol, and Tok_Vertical_Bar.
 
    with procedure Error_Msg (Msg : String; Flag_Location : Source_Ptr);
    --  Output a message at specified location
@@ -49,15 +49,15 @@ generic
    with procedure Error_Msg_SP (Msg : String);
    --  Output a message at the start of the previous token
 
-   with procedure Obsolescent_Check (S : Source_Ptr);
-   --  Called when one of the obsolescent character replacements is
-   --  used with S pointing to the character in question.
-
    with package Style is new Styleg
      (Error_Msg, Error_Msg_S, Error_Msg_SC, Error_Msg_SP);
    --  Instantiation of Styleg with the same error reporting routines
 
 package Scng is
+
+   procedure Check_End_Of_Line;
+   --  Called when end of line encountered. Checks that line is not too long,
+   --  and that other style checks for the end of line are met.
 
    procedure Initialize_Scanner (Index : Source_File_Index);
    --  Initialize lexical scanner for scanning a new file referenced by Index.
@@ -67,30 +67,26 @@ package Scng is
    --  Scan scans out the next token, and advances the scan state accordingly
    --  (see package Scan_State for details). If the scan encounters an illegal
    --  token, then an error message is issued pointing to the bad character,
-   --  and Scan returns a reasonable substitute token of some kind.
-   --  For tokens Char_Literal, Identifier, Real_Literal, Integer_Literal,
-   --  String_Literal and Operator_Symbol, Post_Scan is called after scanning.
+   --  and Scan returns a reasonable substitute token. For tokens Char_Literal,
+   --  Identifier, Real_Literal, Integer_Literal, String_Literal and
+   --  Operator_Symbol, Post_Scan is called after scanning.
 
    function Determine_Token_Casing return Casing_Type;
    pragma Inline (Determine_Token_Casing);
    --  Determines the casing style of the current token, which is
    --  either a keyword or an identifier. See also package Casing.
 
-   procedure Set_Special_Character (C : Character);
-   --  Indicate that one of the following character '#', '$', '?', '@', '`',
-   --  '\', '^', '_' or '~', when found is a Special token.
+   procedure Set_Special_Character (C : Special_Preprocessor_Character);
+   --  Called when the preprocessor is active to indicate that Scan should
+   --  return a Special token for C.
 
    procedure Reset_Special_Characters;
-   --  Indicate that there is no characters that are Special tokens., which
+   --  Indicate that there are no characters that are Special tokens, which
    --  is the default.
 
    procedure Set_End_Of_Line_As_Token (Value : Boolean);
    --  Indicate if End_Of_Line is a token or not.
    --  By default, End_Of_Line is not a token.
-
-   procedure Set_Comment_As_Token (Value : Boolean);
-   --  Indicate if a comment is a token or not.
-   --  By default, a comment is not a token.
 
    function Set_Start_Column return Column_Number;
    --  This routine is called with Scan_Ptr pointing to the first character

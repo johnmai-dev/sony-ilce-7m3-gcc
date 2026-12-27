@@ -1,949 +1,1515 @@
-# This file is distributed under the same license as the gcc package.
 # Swedish messages for cpplib.
-# Copyright © 2000, 2005, 2006, 2007, 2008, 2009, 2010 Free Software Foundation, Inc.
-# Dennis Bjˆrklund <db@zigo.dhs.org>, 2000, 2001, 2002.
-# Gˆran Uddeborg <goeran@uddeborg.se>, 2005, 2006, 2007, 2008, 2009, 2010.
+# Copyright ¬© 2000, 2005, 2006, 2007, 2008, 2009, 2010, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026 Free Software Foundation, Inc.
+# This file is distributed under the same license as the gcc package.
+# Dennis Bj√∂rklund <db@zigo.dhs.org>, 2000, 2001, 2002.
+# G√∂ran Uddeborg <goeran@uddeborg.se>, 2005, 2006, 2007, 2008, 2009, 2010, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026.
 #
-# Remember: GCC team does not want RCS keywords in the header!
-#
+# Remember: The GCC team does not want RCS keywords in the header!
 msgid ""
 msgstr ""
-"Project-Id-Version: cpplib 4.5.0\n"
-"Report-Msgid-Bugs-To: http://gcc.gnu.org/bugs.html\n"
-"POT-Creation-Date: 2010-04-06 14:10+0000\n"
-"PO-Revision-Date: 2010-04-16 19:17+0200\n"
-"Last-Translator: Gˆran Uddeborg <goeran@uddeborg.se>\n"
+"Project-Id-Version: cpplib 16.1-b20260222\n"
+"Report-Msgid-Bugs-To: https://gcc.gnu.org/bugs/\n"
+"POT-Creation-Date: 2026-02-19 21:05+0000\n"
+"PO-Revision-Date: 2026-02-26 12:18+0100\n"
+"Last-Translator: G√∂ran Uddeborg <goeran@uddeborg.se>\n"
 "Language-Team: Swedish <tp-sv@listor.tp-sv.se>\n"
+"Language: sv\n"
 "MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=iso-8859-1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8-bit\n"
+"X-Bugs: Report translation errors to the Language-Team address.\n"
 
-#: charset.c:674
-#, c-format
+#: charset.cc:759
+#, gcc-internal-format, gfc-internal-format
 msgid "conversion from %s to %s not supported by iconv"
-msgstr "konveretering frÂn %s till %s stˆds inte av iconv"
+msgstr "konvertering fr√•n %s till %s st√∂djs inte av iconv"
 
-#: charset.c:677
+#: charset.cc:762
 msgid "iconv_open"
 msgstr "iconv_open"
 
-#: charset.c:685
-#, c-format
+#: charset.cc:772
+#, gcc-internal-format, gfc-internal-format
 msgid "no iconv implementation, cannot convert from %s to %s"
-msgstr "ingen iconv-implementation, kan inte konvertera frÂn %s till %s"
+msgstr "ingen iconv-implementation, kan inte konvertera fr√•n %s till %s"
 
-#: charset.c:781
-#, c-format
-msgid "character 0x%lx is not in the basic source character set\n"
-msgstr "tecken 0x%lx finns inte i k‰llkodens grundteckenupps‰ttning\n"
+#: charset.cc:874
+#, gcc-internal-format
+msgid "character 0x%lx is not in the basic source character set"
+msgstr "tecken 0x%lx finns inte i k√§llkodens grundteckenupps√§ttning"
 
-#: charset.c:798 charset.c:1444
+#: charset.cc:891 charset.cc:2643
 msgid "converting to execution character set"
-msgstr "konverterar till teckenupps‰ttning fˆr kˆrning"
+msgstr "konverterar till teckenupps√§ttning f√∂r k√∂rning"
 
-#: charset.c:804
-#, c-format
+#: charset.cc:897
+#, gcc-internal-format
 msgid "character 0x%lx is not unibyte in execution character set"
-msgstr "tecken 0x%lx ‰r inte en byte i teckenups‰ttning fˆr kˆrning"
+msgstr "tecken 0x%lx √§r inte en byte i teckenupps√§ttning f√∂r k√∂rning"
 
-#: charset.c:928
-#, c-format
-msgid "Character %x might not be NFKC"
-msgstr "Tecknet %x ‰r kanske inte NFKC"
-
-#: charset.c:994
+#: charset.cc:1553
 msgid "universal character names are only valid in C++ and C99"
-msgstr "universella teckennamn ‰r endast giltiga i C++ och C99"
+msgstr "universella teckennamn √§r endast giltiga i C++ och C99"
 
-#: charset.c:997
-#, c-format
-msgid "the meaning of '\\%c' is different in traditional C"
-msgstr "betydelsen av \"\\%c\" ‰r annorlunda i traditionell C"
+#: charset.cc:1557
+#, gcc-internal-format
+msgid "C99%'s universal character names are incompatible with C90"
+msgstr "C99:s universella teckennamn √§r inkompatibla med C90"
 
-#: charset.c:1006
-msgid "In _cpp_valid_ucn but not a UCN"
-msgstr "I _cpp_valid_ucn men inte en UCN"
+#: charset.cc:1560
+#, gcc-internal-format
+msgid "the meaning of %<\\%c%> is different in traditional C"
+msgstr "betydelsen av %<\\%c%> √§r annorlunda i traditionell C"
 
-#: charset.c:1031
-#, c-format
+#: charset.cc:1599
+#, gcc-internal-format
+msgid "%<\\N%> not followed by %<{%>"
+msgstr "%<\\N%> inte f√∂ljt av %<{%>"
+
+#: charset.cc:1629
+msgid "empty named universal character escape sequence; treating it as separate tokens"
+msgstr "tomma namngivna universella teckenspecialsekvenser; behandlar det som separata symboler"
+
+#: charset.cc:1636
+msgid "empty named universal character escape sequence"
+msgstr "ofullst√§ndig namngiven universell teckenspecialsekvens"
+
+#: charset.cc:1643
+msgid "named universal character escapes are only valid in C++23"
+msgstr "namngivna universella teckenspecialsekvenser √§r endast giltiga i C++23"
+
+#: charset.cc:1663
+#, gcc-internal-format
+msgid "%<\\N{%.*s}%> is not a valid universal character; treating it as separate tokens"
+msgstr "%<\\N{%.*s}%> √§r inte ett giltigt universellt tecken; behandlar det som separata symboler"
+
+#: charset.cc:1669
+#, gcc-internal-format
+msgid "%<\\N{%.*s}%> is not a valid universal character"
+msgstr "%<\\N{%.*s}%> √§r inte ett giltigt universellt tecken"
+
+#: charset.cc:1679
+#, gcc-internal-format
+msgid "did you mean %<\\N{%s}%>?"
+msgstr "menade du %<\\N{%s}%>?"
+
+#: charset.cc:1697
+#, gcc-internal-format
+msgid "%<\\N{%> not terminated with %<}%> after %.*s; treating it as separate tokens"
+msgstr "%<\\N{%> inte avslutad med %<}%> efter %.*s; behandlar det som separata symboler"
+
+#: charset.cc:1706
+#, gcc-internal-format
+msgid "%<\\N{%> not terminated with %<}%> after %.*s"
+msgstr "%<\\N{%> inte avslutad med %<}%> efter %.*s"
+
+#: charset.cc:1714
+#, gcc-internal-format
+msgid "in %<_cpp_valid_ucn%> but not a UCN"
+msgstr "i %<_cpp_valid_ucn%> men inte en UCN"
+
+#: charset.cc:1757
+msgid "empty delimited escape sequence; treating it as separate tokens"
+msgstr "tom avgr√§nsad specialsekvens; behandlar den som separata symboler"
+
+#: charset.cc:1764 charset.cc:2167 charset.cc:2284
+msgid "empty delimited escape sequence"
+msgstr "tom avgr√§nsad specialsekvens"
+
+#: charset.cc:1773 charset.cc:2176 charset.cc:2293
+msgid "delimited escape sequences are only valid in C++23"
+msgstr "avgr√§nsade specialsekvenser √§r endast giltiga i C++23"
+
+#: charset.cc:1778 charset.cc:1783 charset.cc:2181 charset.cc:2186
+#: charset.cc:2298 charset.cc:2303
+msgid "delimited escape sequences are only valid in C2Y"
+msgstr "avgr√§nsade specialsekvenser √§r endast giltiga i C2Y"
+
+#: charset.cc:1798
+#, gcc-internal-format
+msgid "%<\\u{%> not terminated with %<}%> after %.*s; treating it as separate tokens"
+msgstr "%<\\u{%> inte avslutad med %<}%> efter %.*s; behandlar det som separata symboler"
+
+#: charset.cc:1810
+#, gcc-internal-format
 msgid "incomplete universal character name %.*s"
-msgstr "ofullst‰ndigt unversellt teckennamn %.*s"
+msgstr "ofullst√§ndigt universellt teckennamn %.*s"
 
-#: charset.c:1046
-#, c-format
+#: charset.cc:1814
+#, gcc-internal-format
+msgid "%<\\u{%> not terminated with %<}%> after %.*s"
+msgstr "%<\\u{%> inte avslutad med %<}%> efter %.*s"
+
+#: charset.cc:1822
+#, gcc-internal-format
 msgid "%.*s is not a valid universal character"
-msgstr "%.*s ‰r inte ett giltigt universellt tecken"
+msgstr "%.*s √§r inte ett giltigt universellt tecken"
 
-#: charset.c:1056 lex.c:488
-msgid "'$' in identifier or number"
-msgstr "\"$\" i identifierare eller tal"
+#: charset.cc:1838 charset.cc:1842
+#, gcc-internal-format
+msgid "%.*s is not a valid universal character name before C23"
+msgstr "%.*s √§r inte ett giltigt universellt teckennamn f√∂re C23"
 
-#: charset.c:1066
-#, c-format
+#: charset.cc:1858 lex.cc:2099
+#, gcc-internal-format
+msgid "%<$%> in identifier or number"
+msgstr "%<$%> i identifierare eller tal"
+
+#: charset.cc:1868
+#, gcc-internal-format
 msgid "universal character %.*s is not valid in an identifier"
-msgstr "universellt tecken %.*s ‰r inte giltigt i en identifierare"
+msgstr "universellt tecken %.*s √§r inte giltigt i en identifierare"
 
-#: charset.c:1070
-#, c-format
+#: charset.cc:1872
+#, gcc-internal-format
 msgid "universal character %.*s is not valid at the start of an identifier"
-msgstr "universellt tecken %.*s ‰r inte giltigt vid bˆrjan av en identifierare"
+msgstr "universellt tecken %.*s √§r inte giltigt vid b√∂rjan av en identifierare"
 
-#: charset.c:1102 charset.c:1674
+#: charset.cc:1879
+#, gcc-internal-format
+msgid "%.*s is outside the UCS codespace"
+msgstr "%.*s √§r utanf√∂r UCS-kodrymden"
+
+#: charset.cc:1923 charset.cc:3180
 msgid "converting UCN to source character set"
-msgstr "vid konvertering av UCN k‰llteckenupps‰ttning"
+msgstr "vid konvertering av UCN k√§llteckenupps√§ttning"
 
-#: charset.c:1106
+#: charset.cc:1930
 msgid "converting UCN to execution character set"
-msgstr "vid konverting av UCN till teckenupps‰ttning fˆr kˆrning"
+msgstr "vid konvertering av UCN till teckenupps√§ttning f√∂r k√∂rning"
 
-#: charset.c:1178
-msgid "the meaning of '\\x' is different in traditional C"
-msgstr "betydelsen av \"\\x\" ‰r annorlunda i traditionell C"
+#: charset.cc:1994
+#, gcc-internal-format
+msgid "extended character %.*s is not valid in an identifier"
+msgstr "ut√∂kat tecken %.*s √§r inte giltigt i en identifierare"
 
-#: charset.c:1195
-msgid "\\x used with no following hex digits"
-msgstr "\\x anv‰nt utan nÂgra fˆljande hexadecimala siffror"
+#: charset.cc:2011
+#, gcc-internal-format
+msgid "extended character %.*s is not valid at the start of an identifier"
+msgstr "ut√∂kat tecken %.*s √§r inte giltigt vid b√∂rjan av en identifierare"
 
-#: charset.c:1202
+#: charset.cc:2133
+#, gcc-internal-format
+msgid "the meaning of %<\\x%> is different in traditional C"
+msgstr "betydelsen av %<\\x%> √§r annorlunda i traditionell C"
+
+#: charset.cc:2194
+#, gcc-internal-format
+msgid "%<\\x%> used with no following hex digits"
+msgstr "%<\\x%> anv√§nt utan n√•gra f√∂ljande hexadecimala siffror"
+
+#: charset.cc:2200
+#, gcc-internal-format
+msgid "%<\\x{%> not terminated with %<}%> after %.*s"
+msgstr "%<\\x{%> inte avslutad med %<}%> efter %.*s"
+
+#: charset.cc:2208
 msgid "hex escape sequence out of range"
-msgstr "hexadecimal specialsekvens utanfˆr intervallet"
+msgstr "hexadecimal specialsekvens utanf√∂r intervallet"
 
-#: charset.c:1240
+#: charset.cc:2251
+#, gcc-internal-format
+msgid "%<\\o%> not followed by %<{%>"
+msgstr "%<\\o%> inte f√∂ljt av %<{%>"
+
+#: charset.cc:2309
+#, gcc-internal-format
+msgid "%<\\o{%> not terminated with %<}%> after %.*s"
+msgstr "%<\\o{%> inte avslutad med %<}%> efter %.*s"
+
+#: charset.cc:2318
 msgid "octal escape sequence out of range"
-msgstr "oktal specialsekvens utanfˆr intervallet"
+msgstr "oktal specialsekvens utanf√∂r intervallet"
 
-#: charset.c:1306
-msgid "the meaning of '\\a' is different in traditional C"
-msgstr "betydelsen av \"\\a\" ‰r annorlunda i traditionell C"
+#: charset.cc:2370 charset.cc:2380
+#, gcc-internal-format
+msgid "numeric escape sequence in unevaluated string: %<\\%c%>"
+msgstr "numerisk specialsekvens i oevaluerad str√§ng: %<\\%c%>"
 
-#: charset.c:1313
-#, c-format
-msgid "non-ISO-standard escape sequence, '\\%c'"
-msgstr "icke-ISO-standardspecialsekvens, \"\\%c\""
+#: charset.cc:2408
+#, gcc-internal-format
+msgid "the meaning of %<\\a%> is different in traditional C"
+msgstr "betydelsen av %<\\a%> √§r annorlunda i traditionell C"
 
-#: charset.c:1321
-#, c-format
-msgid "unknown escape sequence: '\\%c'"
-msgstr "ok‰nd escape-sekvens: \"\\%c\""
+#: charset.cc:2414
+#, gcc-internal-format
+msgid "non-ISO-standard escape sequence, %<\\%c%>"
+msgstr "icke-ISO-standardspecialsekvens, %<\\%c%>"
 
-#: charset.c:1329
-#, c-format
-msgid "unknown escape sequence: '\\%s'"
-msgstr "ok‰nd escape-sekvens: \"\\%s\""
+#: charset.cc:2422
+#, gcc-internal-format
+msgid "unknown escape sequence: %<\\%c%>"
+msgstr "ok√§nd specialsekvens: %<\\%c%>"
 
-#: charset.c:1336
+#: charset.cc:2432
+#, gcc-internal-format
+msgid "unknown escape sequence: %<\\%s%>"
+msgstr "ok√§nd specialsekvens: %<\\%s%>"
+
+#: charset.cc:2440
 msgid "converting escape sequence to execution character set"
-msgstr "vid konvertering av specialsekvens till teckenupps‰ttning fˆr kˆrning"
+msgstr "vid konvertering av specialsekvens till teckenupps√§ttning f√∂r k√∂rning"
 
-#: charset.c:1509 charset.c:1573
-msgid "character constant too long for its type"
-msgstr "teckenkonstant fˆr lÂng fˆr sin typ"
+#: charset.cc:2580
+msgid "missing open quote"
+msgstr "inledande citationstecken saknas"
 
-#: charset.c:1512
+#: charset.cc:2915
+msgid "character not encodable in a single execution character code unit"
+msgstr "tecknet √§r inte kodbart i en ensam k√∂rtidsteckenskodenhet"
+
+#: charset.cc:2920
+msgid "at least one character in a multi-character literal not encodable in a single execution character code unit"
+msgstr "√•tminstone ett tecken i en flerteckenslitteral √§r inte kodbart i en ensam k√∂rtidsteckenskodenhet"
+
+#: charset.cc:2938
+#, gcc-internal-format
+msgid "multi-character literal with %ld characters exceeds %<int%> size of %ld bytes"
+msgstr "flerteckenslitteral med %ld tecken √∂verskrider storleken p√• %<int%> p√• %ld byte"
+
+#: charset.cc:2942 charset.cc:3037
+msgid "multi-character literal cannot have an encoding prefix"
+msgstr "flerteckenslitteraler kan inte ha ett kodningsprefix"
+
+#: charset.cc:2945 charset.cc:3040
+msgid "character not encodable in a single code unit"
+msgstr "tecknet √§r inte kodbart i en ensam kodenhet"
+
+#: charset.cc:2949
 msgid "multi-character character constant"
 msgstr "flerteckens teckenkonstant"
 
-#: charset.c:1612
+#: charset.cc:3081
 msgid "empty character constant"
 msgstr "tom teckenkonstant"
 
-#: charset.c:1721
-#, c-format
+#: charset.cc:3266
+#, gcc-internal-format, gfc-internal-format
 msgid "failure to convert %s to %s"
 msgstr "misslyckades att konvertera %s till %s"
 
-#: directives.c:222 directives.c:248
-#, c-format
+#: directives.cc:243
+#, gcc-internal-format
+msgid "extra tokens at end of %<#%s%> directive"
+msgstr "extra symboler vid slutet av direktivet %<#%s%>"
+
+#: directives.cc:286
+#, gcc-internal-format, gfc-internal-format
 msgid "extra tokens at end of #%s directive"
 msgstr "extra symboler vid slutet av direktivet #%s"
 
-#: directives.c:354
-#, c-format
-msgid "#%s is a GCC extension"
-msgstr "#%s ‰r en GCC-utvidgning"
+#: directives.cc:396
+#, gcc-internal-format
+msgid "%<#%s%> is a GCC extension"
+msgstr "%<#%s%> √§r en GCC-utvidgning"
 
-#: directives.c:358
-#, c-format
-msgid "#%s is a deprecated GCC extension"
-msgstr "#%s ‰r en GCC-utvidgning som avrÂdes ifrÂn"
+#: directives.cc:404 directives.cc:2716 directives.cc:2755
+#, gcc-internal-format
+msgid "%<#%s%> before C++23 is a GCC extension"
+msgstr "%<#%s%> f√∂re C++23 √§r en GCC-utvidgning"
 
-#: directives.c:372
-msgid "suggest not using #elif in traditional C"
-msgstr "fˆreslÂr att inte anv‰nda #elif i traditionell C"
+#: directives.cc:409 directives.cc:415 directives.cc:1404 directives.cc:2720
+#: directives.cc:2760
+#, gcc-internal-format
+msgid "%<#%s%> before C23 is a GCC extension"
+msgstr "%<#%s%> f√∂re C23 √§r en GCC-utvidgning"
 
-#: directives.c:375
-#, c-format
-msgid "traditional C ignores #%s with the # indented"
-msgstr "traditionell C ignorerar #%s dˆr tecknet # ‰r indenterat"
+#: directives.cc:423
+#, gcc-internal-format
+msgid "%<#%s%> is a deprecated GCC extension"
+msgstr "%<#%s%> √§r en GCC-utvidgning som avr√•des ifr√•n"
 
-#: directives.c:379
-#, c-format
-msgid "suggest hiding #%s from traditional C with an indented #"
-msgstr "fˆreslÂr att dˆlja #%s frÂn traditionell C med en indenterad #"
+#: directives.cc:436
+#, gcc-internal-format
+msgid "suggest not using %<#elif%> in traditional C"
+msgstr "f√∂resl√•r att inte anv√§nda %<#elif%> i traditionell C"
 
-#: directives.c:405
+#: directives.cc:439
+#, gcc-internal-format
+msgid "traditional C ignores %<#%s%> with the %<#%> indented"
+msgstr "traditionell C ignorerar %<#%s%> d√§r tecknet %<#%> √§r indenterat"
+
+#: directives.cc:443
+#, gcc-internal-format
+msgid "suggest hiding %<#%s%> from traditional C with an indented %<#%>"
+msgstr "f√∂resl√•r att d√∂lja %<#%s%> fr√•n traditionell C med en indenterad %<#%>"
+
+#: directives.cc:468
 msgid "embedding a directive within macro arguments is not portable"
-msgstr "att b‰dda in ett direktiv i makroargument ‰r inte portabelt"
+msgstr "att b√§dda in ett direktiv i makroargument √§r inte portabelt"
 
-#: directives.c:425
+#: directives.cc:497
 msgid "style of line directive is a GCC extension"
-msgstr "stil pÂ raddirektiv ‰r en GCC-utvidgning"
+msgstr "stil p√• raddirektiv √§r en GCC-utvidgning"
 
-#: directives.c:480
-#, c-format
+#: directives.cc:572
+#, gcc-internal-format, gfc-internal-format
+msgid "invalid preprocessing directive #%s; did you mean #%s?"
+msgstr "ogiltigt preprocessordirektiv #%s; menade du #%s?"
+
+#: directives.cc:578
+#, gcc-internal-format, gfc-internal-format
 msgid "invalid preprocessing directive #%s"
 msgstr "ogiltigt preprocessordirektiv #%s"
 
-#: directives.c:548
-msgid "\"defined\" cannot be used as a macro name"
-msgstr "\"defined\" kan inte anv‰ndas som ett makronamn"
+#: directives.cc:656
+#, gcc-internal-format
+msgid "%qs cannot be used as a macro name"
+msgstr "%qs kan inte anv√§ndas som ett makronamn"
 
-#: directives.c:554
-#, c-format
-msgid "\"%s\" cannot be used as a macro name as it is an operator in C++"
-msgstr "\"%s\" kan inte anv‰ndas som ett makronamn eftersom det ‰r en operator i C++"
+#: directives.cc:663
+#, gcc-internal-format
+msgid "%qs cannot be used as a macro name as it is an operator in C++"
+msgstr "%qs kan inte anv√§ndas som ett makronamn eftersom det √§r en operator i C++"
 
-#: directives.c:557
-#, c-format
-msgid "no macro name given in #%s directive"
-msgstr "inget makronamn angivet i direktivet #%s"
+#: directives.cc:666
+#, gcc-internal-format
+msgid "no macro name given in %<#%s%> directive"
+msgstr "inget makronamn angivet i direktivet %<#%s%>"
 
-#: directives.c:560
+#: directives.cc:669
 msgid "macro names must be identifiers"
-msgstr "makronamn mÂste vara identifierare"
+msgstr "makronamn m√•ste vara identifierare"
 
-#: directives.c:609
-#, c-format
-msgid "undefining \"%s\""
-msgstr "avdefinierar \"%s\""
+#: directives.cc:752 directives.cc:755
+#, gcc-internal-format
+msgid "undefining keyword %qs"
+msgstr "avdefinierar nyckelordet %qs"
 
-#: directives.c:664
-msgid "missing terminating > character"
-msgstr "saknar avslutande tecken >"
+#: directives.cc:767 directives.cc:772 directives.cc:784
+#, gcc-internal-format
+msgid "undefining %qs"
+msgstr "avdefinierar %qs"
 
-#: directives.c:723
-#, c-format
-msgid "#%s expects \"FILENAME\" or <FILENAME>"
-msgstr "#%s fˆrv‰ntar \"FILNAMN\" eller <FILNAMN>"
+#: directives.cc:835
+#, gcc-internal-format
+msgid "missing terminating %<>%> character"
+msgstr "saknar avslutande tecken %<>%>"
 
-#: directives.c:769
-#, c-format
+#: directives.cc:895
+#, gcc-internal-format
+msgid "%<#%s%> expects %<\"FILENAME\"%> or %<<FILENAME>%>"
+msgstr "%<#%s%> f√∂rv√§ntar sig %<\"FILNAMN\"%> eller %<<FILNAMN>%>"
+
+#: directives.cc:941 directives.cc:1421
+#, gcc-internal-format, gfc-internal-format
 msgid "empty filename in #%s"
 msgstr "tomt filnamn i #%s"
 
-#: directives.c:779
-msgid "#include nested too deeply"
-msgstr "#include n‰stlad fˆr djupt"
+#: directives.cc:950
+#, gcc-internal-format
+msgid "%<#include%> nested depth %u exceeds maximum of %u (use %<-fmax-include-depth=DEPTH%> to increase the maximum)"
+msgstr "n√§stningsdjup %u av %<#include%> √∂verskrider maximum p√• %u (anv√§nd %<-fmax-include-depth=DJUP%> f√∂r att √∂ka maximumet)"
 
-#: directives.c:820
-msgid "#include_next in primary source file"
-msgstr "#include_next i prim‰r k‰llkodsfil"
+#: directives.cc:995
+#, gcc-internal-format
+msgid "%<#include_next%> in primary source file"
+msgstr "%<#include_next%> i prim√§r k√§llkodsfil"
 
-#: directives.c:846
-#, c-format
-msgid "invalid flag \"%s\" in line directive"
-msgstr "ogiltigt flagga \"%s\" i line-direktiv"
+#: directives.cc:1067 directives.cc:1089 directives.cc:1092 directives.cc:1095
+#, gcc-internal-format, gfc-internal-format
+msgid "unbalanced '%c'"
+msgstr "obalanserat ‚Äù%c‚Äù"
 
-#: directives.c:906
-msgid "unexpected end of file after #line"
-msgstr "ov‰ntat filslut efter #line"
+#: directives.cc:1150 directives.cc:1341
+#, gcc-internal-format
+msgid "expected %<)%>"
+msgstr "%<)%> f√∂rv√§ntades"
 
-#: directives.c:909
-#, c-format
-msgid "\"%s\" after #line is not a positive integer"
-msgstr "\"%s\" efter #line ‰r inte ett positivt heltal"
+#: directives.cc:1156 directives.cc:1207
+msgid "expected parameter name"
+msgstr "parameternamn f√∂rv√§ntades"
 
-#: directives.c:915 directives.c:917
+#: directives.cc:1167
+#, gcc-internal-format
+msgid "%<gnu::base64%> parameter conflicts with %<limit%> or %<gnu::offset%> parameters"
+msgstr "parametern %<gnu::base64%> st√•r i konflikt med parametrarna %<limit%> eller %<gnu::offset%>"
+
+#: directives.cc:1177
+#, gcc-internal-format
+msgid "%<gnu::base64%> parameter required in preprocessed source"
+msgstr "parametern %<gnu::base64%> kr√§vs i preprocessad k√§llkod"
+
+#: directives.cc:1198
+#, gcc-internal-format
+msgid "expected %<:%>"
+msgstr "%<:%> f√∂rv√§ntades"
+
+#: directives.cc:1265
+#, gcc-internal-format
+msgid "duplicate embed parameter '%.*s%s%.*s'"
+msgstr "dubblerad inb√§ddningsparameter ‚Äù%.*s%s%.*s‚Äù"
+
+#: directives.cc:1277
+#, gcc-internal-format
+msgid "unknown embed parameter '%.*s%s%.*s'"
+msgstr "ok√§nd inb√§ddningsparameter '%.*s%s%.*s'"
+
+#: directives.cc:1286
+#, gcc-internal-format
+msgid "expected %<(%>"
+msgstr "%<(%> f√∂rv√§ntades"
+
+#: directives.cc:1299
+#, gcc-internal-format
+msgid "too large %<gnu::offset%> argument"
+msgstr "f√∂r stort argument till %<gnu::offset%>"
+
+#: directives.cc:1346
+msgid "expected character string literal"
+msgstr "teckenstr√§ngskonstant f√∂rv√§ntades"
+
+#: directives.cc:1391
+#, gcc-internal-format
+msgid "%<#embed%> not supported in traditional C"
+msgstr "%<#embed%> st√∂djs inte i traditionell C"
+
+#: directives.cc:1400
+#, gcc-internal-format
+msgid "%<#%s%> before C++26 is a GCC extension"
+msgstr "%<#%s%> f√∂re C++26 √§r en GCC-utvidgning"
+
+#: directives.cc:1409
+#, gcc-internal-format
+msgid "%<#%s%> is a C23 feature"
+msgstr "%<#%s%> √§r en C23-funktion"
+
+#: directives.cc:1466
+#, gcc-internal-format
+msgid "invalid flag %qs in line directive"
+msgstr "ogiltig flagga %qs i line-direktiv"
+
+#: directives.cc:1534
+#, gcc-internal-format
+msgid "unexpected end of file after %<#line%>"
+msgstr "ov√§ntat filslut efter %<#line%>"
+
+#: directives.cc:1537
+#, gcc-internal-format
+msgid "%qs after %<#line%> is not a positive integer"
+msgstr "%qs efter %<#line%> √§r inte ett positivt heltal"
+
+#: directives.cc:1543 directives.cc:1546
 msgid "line number out of range"
-msgstr "radnummer utanfˆr mˆjligt intervall"
+msgstr "radnummer utanf√∂r m√∂jligt intervall"
 
-#: directives.c:930 directives.c:1010
-#, c-format
-msgid "\"%s\" is not a valid filename"
-msgstr "\"%s\" ‰r inte ett giltigt filnamn"
+#: directives.cc:1559 directives.cc:1640
+#, gcc-internal-format
+msgid "%qs is not a valid filename"
+msgstr "%qs √§r inte ett giltigt filnamn"
 
-#: directives.c:970
-#, c-format
-msgid "\"%s\" after # is not a positive integer"
-msgstr "\"%s\" efter # ‰r inte ett positivt heltal"
+#: directives.cc:1600
+#, gcc-internal-format
+msgid "%qs after %<#%> is not a positive integer"
+msgstr "%qs efter %<#%> √§r inte ett positivt heltal"
 
-#: directives.c:1062
-#, c-format
+#: directives.cc:1667
+#, gcc-internal-format
+msgid "file %qs linemarker ignored due to incorrect nesting"
+msgstr "filen %qs linjemark√∂r ignoreras p√• grund av felaktig n√§stning"
+
+#: directives.cc:1745 directives.cc:1747 directives.cc:1749 directives.cc:2356
+#, gcc-internal-format, gfc-internal-format
 msgid "%s"
 msgstr "%s"
 
-#: directives.c:1086
-#, c-format
+#: directives.cc:1773
+#, gcc-internal-format, gfc-internal-format
 msgid "invalid #%s directive"
 msgstr "ogiltigt #%s-direktiv"
 
-#: directives.c:1149
-#, c-format
-msgid "registering pragmas in namespace \"%s\" with mismatched name expansion"
-msgstr "registrerar pragman i namnrymden \"%s\" med namnexpansion som inte passar ihop"
+#: directives.cc:1836
+#, gcc-internal-format
+msgid "registering pragmas in namespace %qs with mismatched name expansion"
+msgstr "registrerar pragman i namnrymden %qs med namnexpansion som inte passar ihop"
 
-#: directives.c:1158
-#, c-format
-msgid "registering pragma \"%s\" with name expansion and no namespace"
-msgstr "registrerar pragma \"%s\" med namnexpansion och utan namnrymd"
+#: directives.cc:1845
+#, gcc-internal-format
+msgid "registering pragma %qs with name expansion and no namespace"
+msgstr "registrerar pragma %qs med namnexpansion och utan namnrymd"
 
-#: directives.c:1176
-#, c-format
-msgid "registering \"%s\" as both a pragma and a pragma namespace"
-msgstr "registrerar \"%s\" bÂde som ett pragma och ett pragma namespace"
+#: directives.cc:1863
+#, gcc-internal-format
+msgid "registering %qs as both a pragma and a pragma namespace"
+msgstr "registrerar %qs b√•de som ett pragma och ett pragma namespace"
 
-#: directives.c:1179
-#, c-format
-msgid "#pragma %s %s is already registered"
-msgstr "#pragma %s %s ‰r redan registrerat"
+#: directives.cc:1866
+#, gcc-internal-format
+msgid "%<#pragma %s %s%> is already registered"
+msgstr "%<#pragma %s %s%> √§r redan registrerat"
 
-#: directives.c:1182
-#, c-format
-msgid "#pragma %s is already registered"
-msgstr "#pragma %s ‰r redan registrerat"
+#: directives.cc:1869
+#, gcc-internal-format
+msgid "%<#pragma %s%> is already registered"
+msgstr "%<#pragma %s%> √§r redan registrerat"
 
-#: directives.c:1212
+#: directives.cc:1900
 msgid "registering pragma with NULL handler"
 msgstr "registrerar pragma med NULL-hanterare"
 
-#: directives.c:1424
-msgid "#pragma once in main file"
-msgstr "#pragma once i huvudfil"
+#: directives.cc:2118
+#, gcc-internal-format
+msgid "%<#pragma once%> in main file"
+msgstr "%<#pragma once%> i huvudfil"
 
-#: directives.c:1444
-msgid "invalid #pragma push_macro directive"
-msgstr "ogiltigt direktiv #pragma push_macro"
+#: directives.cc:2188
+#, gcc-internal-format
+msgid "invalid %<#pragma %s_macro%> directive"
+msgstr "ogiltigt direktiv %<#pragma %s_macro%>"
 
-#: directives.c:1483
-msgid "invalid #pragma pop_macro directive"
-msgstr "ogiltigt direktiv #pragma pop_macro"
+#: directives.cc:2267
+#, gcc-internal-format
+msgid "invalid %<#pragma GCC poison%> directive"
+msgstr "ogiltigt direktiv %<#pragma GCC poison%>"
 
-#: directives.c:1537
-msgid "invalid #pragma GCC poison directive"
-msgstr "ogiltigt direktiv #pragma GCC poison"
+#: directives.cc:2276
+#, gcc-internal-format
+msgid "poisoning existing macro %qs"
+msgstr "f√∂rgiftar existerande makro %qs"
 
-#: directives.c:1546
-#, c-format
-msgid "poisoning existing macro \"%s\""
-msgstr "fˆrgiftar existerande makro \"%s\""
+#: directives.cc:2298
+#, gcc-internal-format
+msgid "%<#pragma system_header%> ignored outside include file"
+msgstr "%<#pragma system_header%> ignorerat utanf√∂r huvudfil"
 
-#: directives.c:1565
-msgid "#pragma system_header ignored outside include file"
-msgstr "#pragma system_header ignorerat utanfˆr huvudfil"
-
-#: directives.c:1590
-#, c-format
+#: directives.cc:2323
+#, gcc-internal-format, gfc-internal-format
 msgid "cannot find source file %s"
-msgstr "kan inte hitta k‰llfil %s"
+msgstr "kan inte hitta k√§llfil %s"
 
-#: directives.c:1594
-#, c-format
+#: directives.cc:2327
+#, gcc-internal-format, gfc-internal-format
 msgid "current file is older than %s"
-msgstr "aktuell fil ‰r ‰ldre ‰n %s"
+msgstr "aktuell fil √§r √§ldre √§n %s"
 
-#: directives.c:1779
-msgid "_Pragma takes a parenthesized string literal"
-msgstr "_Pragma tar en str‰ngkonstant inom parenteser"
+#: directives.cc:2351
+#, gcc-internal-format
+msgid "invalid %<#pragma GCC %s%> directive"
+msgstr "ogiltigt direktiv %<#pragma GCC %s%>"
 
-#: directives.c:1884
-msgid "#else without #if"
-msgstr "#else utan #if"
+#: directives.cc:2571
+#, gcc-internal-format
+msgid "%<_Pragma%> takes a parenthesized string literal"
+msgstr "%<_Pragma%> tar en str√§ngkonstant inom parenteser"
 
-#: directives.c:1889
-msgid "#else after #else"
-msgstr "#else efter #else"
+#: directives.cc:2654
+#, gcc-internal-format
+msgid "%<#else%> without %<#if%>"
+msgstr "%<#else%> utan %<#if%>"
 
-#: directives.c:1891 directives.c:1924
+#: directives.cc:2659
+#, gcc-internal-format
+msgid "%<#else%> after %<#else%>"
+msgstr "%<#else%> efter %<#else%>"
+
+#: directives.cc:2661 directives.cc:2696
 msgid "the conditional began here"
-msgstr "villkorssatsen bˆrjade h‰r"
+msgstr "villkorssatsen b√∂rjade h√§r"
 
-#: directives.c:1917
-msgid "#elif without #if"
-msgstr "#elif utan #if"
+#: directives.cc:2687
+#, gcc-internal-format
+msgid "%<#%s%> without %<#if%>"
+msgstr "%<#%s%> utan %<#if%>"
 
-#: directives.c:1922
-msgid "#elif after #else"
-msgstr "#elif efter #else"
+#: directives.cc:2693
+#, gcc-internal-format
+msgid "%<#%s%> after %<#else%>"
+msgstr "%<#%s%> efter %<#else%>"
 
-#: directives.c:1960
-msgid "#endif without #if"
-msgstr "#endif utan #if"
+#: directives.cc:2797
+#, gcc-internal-format
+msgid "%<#endif%> without %<#if%>"
+msgstr "%<#endif%> utan %<#if%>"
 
-#: directives.c:2040
-msgid "missing '(' after predicate"
-msgstr "saknas '(' efter predikat"
+#: directives.cc:2882
+#, gcc-internal-format
+msgid "missing %<(%> after predicate"
+msgstr "saknas %<(%> efter predikat"
 
-#: directives.c:2055
-msgid "missing ')' to complete answer"
-msgstr "saknas ')' fˆr att avsluta svaret"
+#: directives.cc:2900
+#, gcc-internal-format
+msgid "missing %<)%> to complete answer"
+msgstr "saknas %<)%> f√∂r att avsluta svaret"
 
-#: directives.c:2075
-msgid "predicate's answer is empty"
-msgstr "predikatets svar ‰r tomt"
+#: directives.cc:2912
+#, gcc-internal-format
+msgid "predicate%'s answer is empty"
+msgstr "predikatets svar √§r tomt"
 
-#: directives.c:2102
+#: directives.cc:2942
 msgid "assertion without predicate"
-msgstr "fˆrs‰kran utan predikat"
+msgstr "f√∂rs√§kran utan predikat"
 
-#: directives.c:2105
+#: directives.cc:2945
 msgid "predicate must be an identifier"
-msgstr "predikat mÂste vara en identifierare"
+msgstr "predikat m√•ste vara en identifierare"
 
-#: directives.c:2191
-#, c-format
-msgid "\"%s\" re-asserted"
-msgstr "\"%s\" omfˆrs‰krat"
+#: directives.cc:3027
+#, gcc-internal-format
+msgid "%qs re-asserted"
+msgstr "%qs omf√∂rs√§krat"
 
-#: directives.c:2474
-#, c-format
+#: directives.cc:3341
+#, gcc-internal-format, gfc-internal-format
 msgid "unterminated #%s"
 msgstr "oavslutad #%s"
 
-#: directives-only.c:222 lex.c:1516 traditional.c:163
-msgid "unterminated comment"
-msgstr "ej avslutad kommentar"
-
-#: errors.c:93
-msgid "stdout"
-msgstr "standard ut"
-
-#: errors.c:95
-#, c-format
+#: errors.cc:353 errors.cc:368
+#, gcc-internal-format, gfc-internal-format
 msgid "%s: %s"
 msgstr "%s: %s"
 
-#: expr.c:282
-msgid "too many decimal points in number"
-msgstr "fˆr mÂnga decimalpunker i tal"
+#: errors.cc:366
+msgid "stdout"
+msgstr "standard ut"
 
-#: expr.c:311 expr.c:396
+#: expr.cc:694 expr.cc:822
 msgid "fixed-point constants are a GCC extension"
-msgstr "fastdecimalskonstanter ‰r en GCC-utvidgning"
+msgstr "fastdecimalskonstanter √§r en GCC-utvidgning"
 
-#: expr.c:324
-#, c-format
-msgid "invalid digit \"%c\" in binary constant"
-msgstr "ogiltig siffra \"%c\" i bin‰r konstant"
+#: expr.cc:721
+#, gcc-internal-format
+msgid "invalid prefix %<0b%> for floating constant"
+msgstr "ogiltigt prefix %<0b%> p√• flyttalskonstant"
 
-#: expr.c:326
-#, c-format
-msgid "invalid digit \"%c\" in octal constant"
-msgstr "ogiltigt siffra \"%c\" i oktal konstant"
+#: expr.cc:727
+#, gcc-internal-format
+msgid "invalid prefix %<0o%> for floating constant"
+msgstr "ogiltigt prefix %<0b%> p√• flyttalskonstant"
 
-#: expr.c:334
-msgid "invalid prefix \"0b\" for floating constant"
-msgstr "ogiltigt prefix \"0b\" pÂ flyttalskonstant"
+#: expr.cc:740
+msgid "use of C++17 hexadecimal floating constant"
+msgstr "anv√§ndning av hexadecimal flyttalskonstant enligt C++17"
 
-#: expr.c:339
-msgid "no digits in hexadecimal floating constant"
-msgstr "inga siffror i hexadecimal flyttalskonstant"
-
-#: expr.c:343
+#: expr.cc:744
 msgid "use of C99 hexadecimal floating constant"
-msgstr "anv‰ndning av hexadecimal flyttalskonstant enligt C99"
+msgstr "anv√§ndning av hexadecimal flyttalskonstant enligt C99"
 
-#: expr.c:352
-msgid "exponent has no digits"
-msgstr "exponenten har inga siffror"
+#: expr.cc:789
+#, gcc-internal-format
+msgid "invalid suffix %<%.*s%> on floating constant"
+msgstr "ogiltigt suffix %<%.*s%> p√• flyttalskonstant"
 
-#: expr.c:359
-msgid "hexadecimal floating constants require an exponent"
-msgstr "hexadecimala flyttalskonstanter mÂste ha en exponent"
+#: expr.cc:800 expr.cc:870
+#, gcc-internal-format
+msgid "traditional C rejects the %<%.*s%> suffix"
+msgstr "traditionell C till√•ter inte suffixet %<%.*s%>"
 
-#: expr.c:365
-#, c-format
-msgid "invalid suffix \"%.*s\" on floating constant"
-msgstr "ogiltigt suffix \"%.*s\" pÂ flyttalskonstant"
-
-#: expr.c:375 expr.c:424
-#, c-format
-msgid "traditional C rejects the \"%.*s\" suffix"
-msgstr "traditionell C tillÂter inte suffixet \"%.*s\""
-
-#: expr.c:383
+#: expr.cc:809
 msgid "suffix for double constant is a GCC extension"
-msgstr "suffix fˆr double-konstanter ‰r en GCC-utvidgning"
+msgstr "suffix f√∂r double-konstanter √§r en GCC-utvidgning"
 
-#: expr.c:389
-#, c-format
-msgid "invalid suffix \"%.*s\" with hexadecimal floating constant"
-msgstr "ogiltigt suffix \"%.*s\" pÂ hexadecimal flyttalskonstant"
+#: expr.cc:815
+#, gcc-internal-format
+msgid "invalid suffix %<%.*s%> with hexadecimal floating constant"
+msgstr "ogiltigt suffix %<%.*s%> p√• hexadecimal flyttalskonstant"
 
-#: expr.c:400
-msgid "decimal float constants are a GCC extension"
-msgstr "decimala flyttalskonstanter ‰r en GCC-utvidgning"
+#: expr.cc:829 expr.cc:833
+msgid "decimal floating constants are a C23 feature"
+msgstr "decimala flyttalskonstanter √§r en C23-funktion"
 
-#: expr.c:410
-#, c-format
-msgid "invalid suffix \"%.*s\" on integer constant"
-msgstr "ogiltig ‰ndelse \"%.*s\" pÂ heltalskonstant"
+#: expr.cc:853
+#, gcc-internal-format
+msgid "invalid suffix %<%.*s%> on integer constant"
+msgstr "ogiltig √§ndelse %<%.*s%> p√• heltalskonstant"
 
-#: expr.c:433
-msgid "use of C++0x long long integer constant"
-msgstr "anv‰ndning av long long heltalskonstant enligt C++0x"
+#: expr.cc:878
+msgid "use of C++11 long long integer constant"
+msgstr "anv√§ndning av long long heltalskonstant enligt C++11"
 
-#: expr.c:442
+#: expr.cc:879
+msgid "use of C99 long long integer constant"
+msgstr "anv√§ndning av long long heltalskonstant enligt C99"
+
+#: expr.cc:894
+#, gcc-internal-format
+msgid "use of C++23 %<size_t%> integer constant"
+msgstr "anv√§ndning av %<size_t%> heltalskonstant enligt C++23"
+
+#: expr.cc:895
+#, gcc-internal-format
+msgid "use of C++23 %<make_signed_t<size_t>%> integer constant"
+msgstr "anv√§ndning av %<make_signed_t<size_t>%> heltalskonstant enligt C++23"
+
+#: expr.cc:905 expr.cc:916
+#, gcc-internal-format
+msgid "ISO C does not support literal %<wb%> suffixes before C23"
+msgstr "ISO C st√∂djer inte litterala suffix %<wb%> f√∂re C23"
+
+#: expr.cc:931
 msgid "imaginary constants are a GCC extension"
-msgstr "imagin‰ra konstanter ‰r en GCC-utvidgning"
+msgstr "imagin√§ra konstanter √§r en GCC-utvidgning"
 
-#: expr.c:445
-msgid "binary constants are a GCC extension"
-msgstr "bin‰ra konstanter ‰r en GCC-utvidgning"
+#: expr.cc:939
+msgid "imaginary constants are a C2Y feature or GCC extension"
+msgstr "imagin√§ra konstanter √§r en C2Y-funktion eller GCC-utvidgning"
 
-#: expr.c:538
+#: expr.cc:944
+msgid "imaginary constants are a C2Y feature"
+msgstr "imagin√§ra konstanter √§r en C2Y-funktion"
+
+#: expr.cc:956
+msgid "binary constants are a C++14 feature or GCC extension"
+msgstr "bin√§ra konstanter √§r C++14-funktion eller GCC-utvidgning"
+
+#: expr.cc:961
+msgid "binary constants are a C23 feature or GCC extension"
+msgstr "bin√§ra konstanter √§r C23-funktion eller GCC-utvidgning"
+
+#: expr.cc:966
+msgid "binary constants are a C23 feature"
+msgstr "bin√§ra konstanter √§r en C23-funktion"
+
+#: expr.cc:974
+#, gcc-internal-format
+msgid "%<0o%> prefixed constants are a C2Y feature or GCC extension"
+msgstr "%<0o%>-prefixade konstanter √§r C2Y-funktion eller GCC-utvidgning"
+
+#: expr.cc:979
+#, gcc-internal-format
+msgid "%<0o%> prefixed constants are a C2Y feature"
+msgstr "%<0o%>-prefixade konstanter √§r en C2Y-funktion"
+
+#: expr.cc:1077
 msgid "integer constant is too large for its type"
-msgstr "heltalskonstant ‰r fˆr stor fˆr sin typ"
+msgstr "heltalskonstant √§r f√∂r stor f√∂r sin typ"
 
-#: expr.c:569
+#: expr.cc:1108
 msgid "integer constant is so large that it is unsigned"
-msgstr "heltalskonstant ‰r sÂ stor att den ‰r teckenlˆs"
+msgstr "heltalskonstant √§r s√• stor att den √§r teckenl√∂s"
 
-#: expr.c:664
-msgid "missing ')' after \"defined\""
-msgstr "saknar ')' efter \"defined\""
+#: expr.cc:1189
+#, gcc-internal-format
+msgid "%<defined%> in %<#embed%> parameter"
+msgstr "%<defined%> i en %<#embed%>-parameter"
 
-#: expr.c:671
-msgid "operator \"defined\" requires an identifier"
-msgstr "operatorn \"defined\" mÂste ha en identiferare"
+#: expr.cc:1206
+#, gcc-internal-format
+msgid "missing %<)%> after %<defined%>"
+msgstr "saknar %<)%> efter %<defined%>"
 
-#: expr.c:679
-#, c-format
-msgid "(\"%s\" is an alternative token for \"%s\" in C++)"
-msgstr "(\"%s\" ‰r en alternativ symbol fˆr \"%s\" i C++)"
+#: expr.cc:1213
+#, gcc-internal-format
+msgid "operator %<defined%> requires an identifier"
+msgstr "operatorn %<defined%> m√•ste ha en identifierare"
 
-#: expr.c:689
-msgid "this use of \"defined\" may not be portable"
-msgstr "denna anv‰ndning av \"defined\" ‰r kanske inte portabel"
+#: expr.cc:1221
+#, gcc-internal-format
+msgid "(%qs is an alternative token for %qs in C++)"
+msgstr "(%qs √§r en alternativ symbol f√∂r %qs i C++)"
 
-#: expr.c:742
+#: expr.cc:1234
+#, gcc-internal-format
+msgid "this use of %<defined%> may not be portable"
+msgstr "denna anv√§ndning av %<defined%> √§r kanske inte portabel"
+
+#: expr.cc:1279
+msgid "user-defined literal in preprocessor expression"
+msgstr "anv√§ndardefinierad konstant i preprocessoruttryck"
+
+#: expr.cc:1284
 msgid "floating constant in preprocessor expression"
 msgstr "flyttalskonstant i preprocessoruttryck"
 
-#: expr.c:748
+#: expr.cc:1290
 msgid "imaginary number in preprocessor expression"
-msgstr "imagin‰rt tal i preprocessoruttryck"
+msgstr "imagin√§rt tal i preprocessoruttryck"
 
-#: expr.c:795
-#, c-format
-msgid "\"%s\" is not defined"
-msgstr "\"%s\" ‰r inte definierad"
+#: expr.cc:1339
+#, gcc-internal-format
+msgid "%qs is not defined, evaluates to %<0%>"
+msgstr "%qs √§r inte definierad, ber√§knas till %<0%>"
 
-#: expr.c:807
+#: expr.cc:1351
 msgid "assertions are a GCC extension"
-msgstr "fˆrs‰kringar ‰r en GCC-utvidgning"
+msgstr "f√∂rs√§kringar √§r en GCC-utvidgning"
 
-#: expr.c:810
+#: expr.cc:1355
 msgid "assertions are a deprecated extension"
-msgstr "fˆrs‰kringar ‰r en GCC-utvidgning som avrÂdes ifrÂn"
+msgstr "f√∂rs√§kringar √§r en utvidgning som avr√•des ifr√•n"
 
-#: expr.c:943 expr.c:972
-#, c-format
-msgid "missing binary operator before token \"%s\""
-msgstr "saknad bin‰r operator fˆre symbolen \"%s\""
-
-#: expr.c:963
-#, c-format
-msgid "token \"%s\" is not valid in preprocessor expressions"
-msgstr "symbolen \"%s\" ‰r inte ett giltigt preprocessoruttryck"
-
-#: expr.c:980
-msgid "missing expression between '(' and ')'"
-msgstr "saknat uttryck mellan \"(\" och \")\""
-
-#: expr.c:983
-#, c-format
-msgid "%s with no expression"
-msgstr "%s utan uttryck"
-
-#: expr.c:986
-#, c-format
-msgid "operator '%s' has no right operand"
-msgstr "operatorn \"%s\" har ingen hˆgra operand"
-
-#: expr.c:991
-#, c-format
-msgid "operator '%s' has no left operand"
-msgstr "operatorn \"%s\" har ingen v‰nstra operand"
-
-#: expr.c:1017
-msgid " ':' without preceding '?'"
-msgstr "\":\" utan fˆregÂende \"?\""
-
-#: expr.c:1045
-#, c-format
+#: expr.cc:1629
+#, gcc-internal-format, gfc-internal-format
 msgid "unbalanced stack in %s"
 msgstr "obalanserad stack i %s"
 
-#: expr.c:1065
-#, c-format
+#: expr.cc:1643
+msgid "negative embed parameter operand"
+msgstr "negativ inb√§ddningsparameteroperand"
+
+#: expr.cc:1649
+msgid "too large embed parameter operand"
+msgstr "f√∂r stor inb√§ddningsparameteroperand"
+
+#: expr.cc:1668
+#, gcc-internal-format, gfc-internal-format
 msgid "impossible operator '%u'"
-msgstr "omˆjlig operator \"%u\""
+msgstr "om√∂jlig operator ‚Äù%u‚Äù"
 
-#: expr.c:1166
-msgid "missing ')' in expression"
-msgstr "saknad \")\" i uttryck"
+#: expr.cc:1769
+#, gcc-internal-format
+msgid "missing %<)%> in expression"
+msgstr "saknad %<)%> i uttryck"
 
-#: expr.c:1195
-msgid "'?' without following ':'"
-msgstr "\"?\" utan fˆljande \":\""
+#: expr.cc:1798
+#, gcc-internal-format
+msgid "%<?%> without following %<:%>"
+msgstr "%<?%> utan f√∂ljande %<:%>"
 
-#: expr.c:1205
+#: expr.cc:1808
 msgid "integer overflow in preprocessor expression"
 msgstr "heltalsspill i preprocessoruttryck"
 
-#: expr.c:1210
-msgid "missing '(' in expression"
-msgstr "saknad \"(\" i uttryck"
+#: expr.cc:1813
+#, gcc-internal-format
+msgid "missing %<(%> in expression"
+msgstr "saknad %<(%> i uttryck"
 
-#: expr.c:1242
-#, c-format
-msgid "the left operand of \"%s\" changes sign when promoted"
-msgstr "v‰nsteroperanden till \"%s\" byter tecken vid befodran"
+#: expr.cc:1845
+#, gcc-internal-format
+msgid "the left operand of %qs changes sign when promoted"
+msgstr "v√§nsteroperanden till %qs byter tecken vid befordran"
 
-#: expr.c:1247
-#, c-format
-msgid "the right operand of \"%s\" changes sign when promoted"
-msgstr "hˆgeroperanden till \"%s\" byter tecken vid befodran"
+#: expr.cc:1850
+#, gcc-internal-format
+msgid "the right operand of %qs changes sign when promoted"
+msgstr "h√∂geroperanden till %qs byter tecken vid befordran"
 
-#: expr.c:1506
+#: expr.cc:2127
 msgid "traditional C rejects the unary plus operator"
-msgstr "traditionell C hanterar inte operatorn un‰rt plus"
+msgstr "traditionell C hanterar inte operatorn un√§rt plus"
 
-#: expr.c:1589
-msgid "comma operator in operand of #if"
-msgstr "kommaoperator i operand till #if"
+#: expr.cc:2227
+#, gcc-internal-format, gfc-internal-format
+msgid "comma operator in operand of #%s"
+msgstr "kommaoperator i operand till #%s"
 
-#: expr.c:1725
-msgid "division by zero in #if"
-msgstr "division med noll i #if"
+#: expr.cc:2365
+#, gcc-internal-format, gfc-internal-format
+msgid "division by zero in #%s"
+msgstr "division med noll i #%s"
 
-#: files.c:463
-msgid "NULL directory in find_file"
-msgstr "NOLL-katalog i find_file"
+#: files.cc:531
+#, gcc-internal-format
+msgid "NULL directory in %<find_file%>"
+msgstr "NULL-katalog i %<find_file%>"
 
-#: files.c:500
+#: files.cc:604
 msgid "one or more PCH files were found, but they were invalid"
 msgstr "en eller flera PCH-filer hittades, men de var inte korrekta"
 
-#: files.c:503
-msgid "use -Winvalid-pch for more information"
-msgstr "anv‰nd -Winvalid-pch fˆr mer information"
+#: files.cc:608
+#, gcc-internal-format
+msgid "use %<-Winvalid-pch%> for more information"
+msgstr "anv√§nd %<-Winvalid-pch%> f√∂r mer information"
 
-#: files.c:594
-#, c-format
+#: files.cc:738 files.cc:1695
+#, gcc-internal-format, gfc-internal-format
 msgid "%s is a block device"
-msgstr "%s ‰r en blockenhet"
+msgstr "%s √§r en blockenhet"
 
-#: files.c:611
-#, c-format
+#: files.cc:757 files.cc:1295 files.cc:1321 files.cc:1726 files.cc:1796
+#, gcc-internal-format, gfc-internal-format
 msgid "%s is too large"
-msgstr "%s ‰r fˆr stor"
+msgstr "%s √§r f√∂r stor"
 
-#: files.c:646
-#, c-format
+#: files.cc:797 files.cc:1817
+#, gcc-internal-format, gfc-internal-format
 msgid "%s is shorter than expected"
-msgstr "%s ‰r kortare ‰n fˆrv‰ntat"
+msgstr "%s √§r kortare √§n f√∂rv√§ntat"
 
-#: files.c:881
-#, c-format
+#: files.cc:1124
+#, gcc-internal-format, gfc-internal-format
 msgid "no include path in which to search for %s"
-msgstr "ingen huvudfilssˆkv‰g att leta efter %s i"
+msgstr "ingen huvudfilss√∂kv√§g att leta efter %s i"
 
-#: files.c:1306
+#: files.cc:1489
+#, gcc-internal-format
+msgid "%<gnu::base64%> parameter can be only used with %<\".\"%>"
+msgstr "en parameter till %<gnu::base64%> kan endast anv√§ndas med %<\".\"%>"
+
+#: files.cc:1506
+#, gcc-internal-format
+msgid "%<gnu::base64%> argument not valid base64 encoded string"
+msgstr "argumentet till %<gnu::base64%> √§r inte en giltig base64-kodad str√§ng"
+
+#: files.cc:2262
 msgid "Multiple include guards may be useful for:\n"
-msgstr "Multipla inkluderingsvakter kan vara anv‰ndbart fˆr:\n"
+msgstr "Multipla inkluderingsvakter kan vara anv√§ndbart f√∂r:\n"
 
-#: init.c:485
-msgid "cppchar_t must be an unsigned type"
-msgstr "cppchar_t mÂste vare en teckenlˆs typ"
+#: files.cc:2340
+#, gcc-internal-format
+msgid "header guard %qs followed by %<#define%> of a different macro"
+msgstr "huvudvakten %qs f√∂ljs av %<#define%> av ett annat makro"
 
-#: init.c:489
-#, c-format
+#: files.cc:2344
+#, gcc-internal-format
+msgid "%qs is defined here; did you mean %qs?"
+msgstr "%qs definieras h√§r; menade du %qs?"
+
+#: init.cc:687
+#, gcc-internal-format
+msgid "%<cppchar_t%> must be an unsigned type"
+msgstr "%<cppchar_t%> m√•ste vare en teckenl√∂s typ"
+
+#: init.cc:691
+#, gcc-internal-format, gfc-internal-format
 msgid "preprocessor arithmetic has maximum precision of %lu bits; target requires %lu bits"
-msgstr "preprocessoraretmetik har en hˆgsta precision pÂ %lu bitar; mÂlet kr‰ver %lu bitar"
+msgstr "preprocessoraritmetik har en h√∂gsta precision p√• %lu bitar; m√•let kr√§ver %lu bitar"
 
-#: init.c:496
-msgid "CPP arithmetic must be at least as precise as a target int"
-msgstr "CPP-aritmetik mÂste vara Âtminstone sÂ precis som mÂlets int"
+#: init.cc:698
+#, gcc-internal-format
+msgid "CPP arithmetic must be at least as precise as a target %<int%>"
+msgstr "CPP-aritmetik m√•ste vara √•tminstone s√• precis som m√•lets %<int%>"
 
-#: init.c:499
-msgid "target char is less than 8 bits wide"
-msgstr "mÂlets char ‰r mindre ‰n 8 bitar bred"
+#: init.cc:702
+#, gcc-internal-format
+msgid "target %<char%> is less than 8 bits wide"
+msgstr "m√•lets %<char%> √§r mindre √§n 8 bitar bred"
 
-#: init.c:503
-msgid "target wchar_t is narrower than target char"
-msgstr "mÂlets wchar_t ‰r smalare ‰n mÂlets char"
+#: init.cc:706
+#, gcc-internal-format
+msgid "target %<wchar_t%> is narrower than target %<char%>"
+msgstr "m√•lets %<wchar_t%> √§r smalare √§n m√•lets %<char%>"
 
-#: init.c:507
-msgid "target int is narrower than target char"
-msgstr "mÂlets int ‰r smalare ‰n mÂlets char"
+#: init.cc:710
+#, gcc-internal-format
+msgid "target %<int%> is narrower than target %<char%>"
+msgstr "m√•lets %<int%> √§r smalare √§n m√•lets %<char%>"
 
-#: init.c:512
+#: init.cc:715
 msgid "CPP half-integer narrower than CPP character"
-msgstr "CPP:s halva heltal ‰r smalare ‰n CPP:s tecken"
+msgstr "CPP:s halva heltal √§r smalare √§n CPP:s tecken"
 
-#: init.c:516
-#, c-format
+#: init.cc:719
+#, gcc-internal-format, gfc-internal-format
 msgid "CPP on this host cannot handle wide character constants over %lu bits, but the target requires %lu bits"
-msgstr "CPP pÂ denna v‰rd kan inte hantera breda teckenkonstanter ˆver %lu bitar, men mÂlet kr‰ver %lu bitar"
+msgstr "CPP p√• denna v√§rd kan inte hantera breda teckenkonstanter √∂ver %lu bitar, men m√•let kr√§ver %lu bitar"
 
-#: lex.c:285
+#: lex.cc:1104
 msgid "backslash and newline separated by space"
-msgstr "bakÂtstreck och nyrad skiljda av mellanrum"
+msgstr "bak√•tstreck och nyrad skiljda av mellanrum"
 
-#: lex.c:290
+#: lex.cc:1109 lex.cc:1145
+msgid "trailing whitespace"
+msgstr "avslutande blanktecken"
+
+#: lex.cc:1116
 msgid "backslash-newline at end of file"
-msgstr "bakÂtstreck-nyrad vid filslut"
+msgstr "bak√•tstreck-nyrad vid filslut"
 
-#: lex.c:305
-#, c-format
-msgid "trigraph ??%c converted to %c"
-msgstr "trigraph ??%c konverterad till %c"
+#: lex.cc:1132
+#, gcc-internal-format
+msgid "trigraph %<??%c%> converted to %<%c%>"
+msgstr "trigraph %<??%c%> konverterad till %<%c%>"
 
-#: lex.c:312
-#, c-format
-msgid "trigraph ??%c ignored, use -trigraphs to enable"
-msgstr "trigraph ??%c ingorerad, anv‰nd -trigraphs fˆr att aktivera"
+#: lex.cc:1138
+#, gcc-internal-format
+msgid "trigraph %<??%c%> ignored, use %<-trigraphs%> to enable"
+msgstr "trigraph %<??%c%> ignorerad, anv√§nd %<-trigraphs%> f√∂r att aktivera"
 
-#: lex.c:360
-msgid "\"/*\" within comment"
-msgstr "\"/*\" i kommentar"
+#: lex.cc:1149
+msgid "too many consecutive spaces in leading whitespace"
+msgstr "f√∂r m√•nga mellanrum i f√∂ljd i inledande blanktecken"
 
-#: lex.c:418
-#, c-format
+#: lex.cc:1154
+msgid "tab after space in leading whitespace"
+msgstr "tabulator efter mellanrum i inledande blanktecken"
+
+#: lex.cc:1161
+msgid "whitespace other than spaces in leading whitespace"
+msgstr "andra blanktecken √§n mellanrum i inledande blanktecken"
+
+#: lex.cc:1167
+msgid "whitespace other than tabs in leading whitespace"
+msgstr "andra blanktecken √§n tabulatorer i inledande blanktecken"
+
+#: lex.cc:1173
+msgid "whitespace other than spaces and tabs in leading whitespace"
+msgstr "andra blanktecken √§n mellanrum och tabulatorer i inledande blanktecken"
+
+#: lex.cc:1625
+msgid "end of bidirectional context"
+msgstr "slut p√• dubbelriktat sammanhang"
+
+#: lex.cc:1666
+msgid "unpaired UTF-8 bidirectional control characters detected"
+msgstr "oparade dubbelriktade UTF-8-styrtecken uppt√§ckta"
+
+#: lex.cc:1670
+msgid "unpaired UTF-8 bidirectional control character detected"
+msgstr "oparat dubbelriktat UTF-8-styrtecken uppt√§ckt"
+
+#: lex.cc:1708
+#, gcc-internal-format
+msgid "UTF-8 vs UCN mismatch when closing a context by %qs"
+msgstr "UTF-8 och UCN st√§mmer inte n√§r ett sammanhang st√§ngs av %qs"
+
+#: lex.cc:1717
+#, gcc-internal-format
+msgid "%qs is closing an unopened context"
+msgstr "%qs st√§nger ett o√∂ppnat sammanhang"
+
+#: lex.cc:1721
+#, gcc-internal-format
+msgid "found problematic Unicode character %qs"
+msgstr "hittade ett problematiskt Unicode-tecken %qs"
+
+#: lex.cc:1751 lex.cc:1757
+#, gcc-internal-format
+msgid "invalid UTF-8 character %<<%x>%>"
+msgstr "felaktigt UTF-8-tecken %<<%x>%>"
+
+#: lex.cc:1767 lex.cc:1773
+#, gcc-internal-format
+msgid "invalid UTF-8 character %<<%x><%x>%>"
+msgstr "felaktigt UTF-8-tecken %<<%x><%x>%>"
+
+#: lex.cc:1783 lex.cc:1789
+#, gcc-internal-format
+msgid "invalid UTF-8 character %<<%x><%x><%x>%>"
+msgstr "felaktigt UTF-8-tecken %<<%x><%x><%x>%>"
+
+#: lex.cc:1799 lex.cc:1805
+#, gcc-internal-format
+msgid "invalid UTF-8 character %<<%x><%x><%x><%x>%>"
+msgstr "felaktigt UTF-8-tecken %<<%x><%x><%x><%x>%>"
+
+#: lex.cc:1887
+#, gcc-internal-format
+msgid "%</*%> within comment"
+msgstr "%</*%> i kommentar"
+
+#: lex.cc:1992
+#, gcc-internal-format, gfc-internal-format
 msgid "%s in preprocessing directive"
 msgstr "%s i preprocessordirektiv"
 
-#: lex.c:427
+#: lex.cc:2004
 msgid "null character(s) ignored"
 msgstr "nolltecken ignorerat"
 
-#: lex.c:464
-#, c-format
-msgid "`%.*s' is not in NFKC"
-msgstr "\"%.*s\" ‰r inte i NFKC"
+#: lex.cc:2066
+#, gcc-internal-format
+msgid "%<%.*s%> is not in NFKC"
+msgstr "%<%.*s%> √§r inte i NFKC"
 
-#: lex.c:467
-#, c-format
-msgid "`%.*s' is not in NFC"
-msgstr "\"%.*s\" ‰r inte i NFC"
+#: lex.cc:2069 lex.cc:2072
+#, gcc-internal-format
+msgid "%<%.*s%> is not in NFC"
+msgstr "%<%.*s%> √§r inte i NFC"
 
-#: lex.c:535 lex.c:612
-#, c-format
-msgid "attempt to use poisoned \"%s\""
-msgstr "fˆrsˆk att anv‰nda fˆrgiftad \"%s\""
+#: lex.cc:2161
+#, gcc-internal-format
+msgid "%<__VA_OPT__%> is not available until C++20"
+msgstr "%<__VA_OPT__%> √§r inte tillg√§ngligt f√∂rr√§n C++20"
 
-#: lex.c:543 lex.c:620
-msgid "__VA_ARGS__ can only appear in the expansion of a C99 variadic macro"
-msgstr "__VA_ARGS__ kan endast dyka upp i expansionen av ett C99-makro med variabelt argumentantal"
+#: lex.cc:2164
+#, gcc-internal-format
+msgid "%<__VA_OPT__%> is not available until C23"
+msgstr "%<__VA_OPT__%> √§r inte tillg√§ngligt f√∂rr√§n C23"
 
-#: lex.c:549 lex.c:626
-#, c-format
-msgid "identifier \"%s\" is a special operator name in C++"
-msgstr "identifieraren \"%s\" ‰r ett speciellt operatornamn i C++"
+#: lex.cc:2172
+#, gcc-internal-format
+msgid "%<__VA_OPT__%> can only appear in the expansion of a C++20 variadic macro"
+msgstr "%<__VA_OPT__%> kan endast dyka upp i expansionen av ett C++20-makro med variabelt argumentantal"
 
-#: lex.c:771
+#: lex.cc:2189
+#, gcc-internal-format
+msgid "attempt to use poisoned %qs"
+msgstr "f√∂rs√∂k att anv√§nda f√∂rgiftad %qs"
+
+#: lex.cc:2194
+msgid "poisoned here"
+msgstr "f√∂rgiftad h√§r"
+
+#: lex.cc:2204
+#, gcc-internal-format
+msgid "%<__VA_ARGS__%> can only appear in the expansion of a C++11 variadic macro"
+msgstr "%<__VA_ARGS__%> kan endast dyka upp i expansionen av ett C++11-makro med variabelt argumentantal"
+
+#: lex.cc:2208
+#, gcc-internal-format
+msgid "%<__VA_ARGS__%> can only appear in the expansion of a C99 variadic macro"
+msgstr "%<__VA_ARGS__%> kan endast dyka upp i expansionen av ett C99-makro med variabelt argumentantal"
+
+#: lex.cc:2220
+#, gcc-internal-format
+msgid "identifier %qs is a special operator name in C++"
+msgstr "identifieraren %qs √§r ett speciellt operatornamn i C++"
+
+#: lex.cc:2356
+msgid "adjacent digit separators"
+msgstr "intilliggande sifferseparatorer"
+
+#: lex.cc:2505
+msgid "invalid suffix on literal; C++11 requires a space between literal and string macro"
+msgstr "ogiltigt suffix p√• konstant; C++11 kr√§ver ett mellanrum mellan konstant och str√§ngmakro"
+
+#: lex.cc:2727
 msgid "raw string delimiter longer than 16 characters"
-msgstr "avgr‰nsare fˆr rÂ str‰ng l‰ngre ‰n 16 tecken"
+msgstr "avgr√§nsare f√∂r r√• str√§ng l√§ngre √§n 16 tecken"
 
-#: lex.c:774
-#, c-format
+#: lex.cc:2731
+msgid "invalid new-line in raw string delimiter"
+msgstr "felaktig nyrad i r√• str√§ng-avgr√§nsare"
+
+#: lex.cc:2735 lex.cc:5709
+#, gcc-internal-format, gfc-internal-format
 msgid "invalid character '%c' in raw string delimiter"
-msgstr "ogiltigt tecken \"%c\" i avgr‰nsare fˆr rÂ str‰ng"
+msgstr "ogiltigt tecken ‚Äù%c‚Äù i avgr√§nsare f√∂r r√• str√§ng"
 
-#: lex.c:895 lex.c:917
+#: lex.cc:2774 lex.cc:2797
 msgid "unterminated raw string"
-msgstr "oavslutad rÂ str‰ng"
+msgstr "oavslutad r√• str√§ng"
 
-#: lex.c:932 lex.c:1031
+#: lex.cc:2954
 msgid "null character(s) preserved in literal"
 msgstr "nolltecken bevarade i konstant"
 
-#: lex.c:1034
-#, c-format
+#: lex.cc:2957
+#, gcc-internal-format, gfc-internal-format
 msgid "missing terminating %c character"
 msgstr "avslutande %c-tecken saknas"
 
-#: lex.c:1527
+#: lex.cc:2990
+msgid "C++11 requires a space between string literal and macro"
+msgstr "C++11 kr√§ver ett mellanrum mellan en str√§ngkonstant och ett makro"
+
+#: lex.cc:3584
+msgid "module control-line cannot be in included file"
+msgstr "modulstyrraden kan inte finnas i en inkluderad fil"
+
+#: lex.cc:3598
+#, gcc-internal-format
+msgid "module control-line %qs cannot be an object-like macro"
+msgstr "modulstyrraden %qs f√•r inte vara ett objektlikt makro"
+
+#: lex.cc:3636
+#, gcc-internal-format
+msgid "module name %qs cannot be an object-like macro"
+msgstr "modulnamnet %qs f√•r inte vara ett objektlikt makro"
+
+#: lex.cc:3642
+#, gcc-internal-format
+msgid "module partition %qs cannot be an object-like macro"
+msgstr "modulpartitionen %qs f√•r inte vara ett objektlikt makro"
+
+#: lex.cc:3663
+#, gcc-internal-format
+msgid "module name followed by %<(%>"
+msgstr "modulnamnet f√∂ljt av %<(%>"
+
+#: lex.cc:3667
+#, gcc-internal-format
+msgid "module partition followed by %<(%>"
+msgstr "modulpartition f√∂ljd av %<(%>"
+
+#: lex.cc:4073 lex.cc:5542 traditional.cc:174
+msgid "unterminated comment"
+msgstr "ej avslutad kommentar"
+
+#: lex.cc:4087 lex.cc:4122
 msgid "C++ style comments are not allowed in ISO C90"
-msgstr "C++ kommentarer tillÂts inte i ISO C90"
+msgstr "C++ kommentarer till√•ts inte i ISO C90"
 
-#: lex.c:1529
+#: lex.cc:4090 lex.cc:4101 lex.cc:4125
 msgid "(this will be reported only once per input file)"
-msgstr "(detta rapporteras bara en gÂng per infil)"
+msgstr "(detta rapporteras bara en g√•ng per infil)"
 
-#: lex.c:1534
+#: lex.cc:4099
+msgid "C++ style comments are incompatible with C90"
+msgstr "kommentarer i C++-stil √§r inkompatibla med C90"
+
+#: lex.cc:4131
 msgid "multi-line comment"
 msgstr "flerradskommentar"
 
-#: lex.c:1854
-#, c-format
+#: lex.cc:4589
+#, gcc-internal-format, gfc-internal-format
 msgid "unspellable token %s"
 msgstr "ostavbar symbol %s"
 
-#: macro.c:87
-#, c-format
-msgid "macro \"%s\" is not used"
-msgstr "makrot \"%s\" ‰r inte anv‰nt"
+#: lex.cc:5697
+#, gcc-internal-format, gfc-internal-format
+msgid "raw string delimiter longer than %d characters"
+msgstr "avgr√§nsare f√∂r r√• str√§ng l√§ngre √§n %d tecken"
 
-#: macro.c:126 macro.c:321
-#, c-format
-msgid "invalid built-in macro \"%s\""
-msgstr "ogiltigt inbyggt makro \"%s\""
+#: lex.cc:5767
+msgid "unterminated literal"
+msgstr "oavslutad konstant"
 
-#: macro.c:160
+#: macro.cc:94
+msgid "'##' cannot appear at either end of __VA_OPT__"
+msgstr "‚Äù##‚Äù kan inte f√∂rekomma vid n√•gon av √§ndarna av __VA_OPT__"
+
+#: macro.cc:144
+#, gcc-internal-format
+msgid "%<__VA_OPT__%> may not appear in a %<__VA_OPT__%>"
+msgstr "%<__VA_OPT__%> f√•r inte f√∂rekomma i en %<__VA_OPT__%>"
+
+#: macro.cc:157
+#, gcc-internal-format
+msgid "%<__VA_OPT__%> must be followed by an open parenthesis"
+msgstr "%<__VA_OPT__%> m√•ste f√∂ljas av en √∂ppningsparentes"
+
+#: macro.cc:235
+#, gcc-internal-format
+msgid "unterminated %<__VA_OPT__%>"
+msgstr "oavslutad %<__VA_OPT__%>"
+
+#: macro.cc:396
+#, gcc-internal-format
+msgid "%qs used outside of preprocessing directive"
+msgstr "%qs anv√§nt utanf√∂r n√•got preprocessordirektiv"
+
+#: macro.cc:407
+#, gcc-internal-format
+msgid "missing %<(%> before %qs operand"
+msgstr "%<(%> saknas f√∂re operanden till %qs"
+
+#: macro.cc:425
+#, gcc-internal-format
+msgid "operator %qs requires a header-name"
+msgstr "operatorn %qs m√•ste ha ett huvudnamn"
+
+#: macro.cc:454
+#, gcc-internal-format
+msgid "missing %<)%> after %qs operand"
+msgstr "%<)%> saknas efter operanden till %qs"
+
+#: macro.cc:499
+#, gcc-internal-format
+msgid "empty filename in %qs"
+msgstr "tomt filnamn i %qs"
+
+#: macro.cc:533
+#, gcc-internal-format
+msgid "macro %qs is not used"
+msgstr "makrot %qs √§r inte anv√§nt"
+
+#: macro.cc:572 macro.cc:891
+#, gcc-internal-format
+msgid "invalid built-in macro %qs"
+msgstr "ogiltigt inbyggt makro %qs"
+
+#: macro.cc:579 macro.cc:687
+#, gcc-internal-format
+msgid "macro %qs might prevent reproducible builds"
+msgstr "makrot %qs kan f√∂rhindra reproducerbara byggen"
+
+#: macro.cc:610
 msgid "could not determine file timestamp"
-msgstr "det gick inte att avgˆra fils tidsst‰mpel"
+msgstr "det gick inte att avg√∂ra fils tidsst√§mpel"
 
-#: macro.c:256
+#: macro.cc:701
 msgid "could not determine date and time"
-msgstr "det gick inte att avgˆra datum och tid"
+msgstr "det gick inte att avg√∂ra datum och tid"
 
-#: macro.c:272
-msgid "__COUNTER__ expanded inside directive with -fdirectives-only"
-msgstr "__COUNTER__ expanderad inuti direktiv med -fdirectives-only"
+#: macro.cc:733
+#, gcc-internal-format
+msgid "%<__COUNTER__%> expanded inside directive with %<-fdirectives-only%>"
+msgstr "%<__COUNTER__%> expanderad inuti direktiv med %<-fdirectives-only%>"
 
-#: macro.c:430
-msgid "invalid string literal, ignoring final '\\'"
-msgstr "ogiltig str‰ngkonstant, inorerar avslutande \"\\\""
+#: macro.cc:738
+#, gcc-internal-format
+msgid "%<__COUNTER__%> expanded more than 2147483648 times"
+msgstr "%<__COUNTER__%> expanderat mer √§n 2147483648 g√•nger"
 
-#: macro.c:490
-#, c-format
-msgid "pasting \"%s\" and \"%s\" does not give a valid preprocessing token"
-msgstr "att s‰tta ihop \"%s\" och \"%s\" ger inte en giltigt preprocessorsymbol"
+#: macro.cc:763
+#, gcc-internal-format
+msgid "%<__has_embed%> not supported in traditional C"
+msgstr "%<_has_embed%> st√∂djs inte i traditionell C"
 
-#: macro.c:565
-msgid "ISO C99 requires rest arguments to be used"
-msgstr "ISO C99 kr‰ver att restargument anv‰nds"
+#: macro.cc:1013
+#, gcc-internal-format
+msgid "invalid string literal, ignoring final %<\\%>"
+msgstr "ogiltig str√§ngkonstant, ignorerar avslutande %<\\%>"
 
-#: macro.c:570
-#, c-format
-msgid "macro \"%s\" requires %u arguments, but only %u given"
-msgstr "makrot \"%s\" kr‰ver %u argument, men endast %u anges"
+#: macro.cc:1077
+#, gcc-internal-format
+msgid "pasting %<%.*s%> and %<%.*s%> does not give a valid preprocessing token"
+msgstr "att s√§tta ihop %<%.*s%> och %<%.*s%> ger inte en giltig preprocessorsymbol"
 
-#: macro.c:575
-#, c-format
-msgid "macro \"%s\" passed %u arguments, but takes just %u"
-msgstr "makro \"%s\" skickade %u argument, men det tar bara %u"
+#: macro.cc:1209
+#, gcc-internal-format
+msgid "ISO C++11 requires at least one argument for the %<...%> in a variadic macro"
+msgstr "ISO C++11 kr√§ver √•tminstone ett argument f√∂r %<...%> i ett makro med variabelt antal argument"
 
-#: macro.c:734 traditional.c:681
-#, c-format
-msgid "unterminated argument list invoking macro \"%s\""
-msgstr "oavslutad argumentlista vid anrop av makrot \"%s\""
+#: macro.cc:1213
+#, gcc-internal-format
+msgid "ISO C99 requires at least one argument for the %<...%> in a variadic macro"
+msgstr "ISO C99 kr√§ver √•tminstone ett argument f√∂r %<...%> i ett makro med variabelt antal argument"
 
-#: macro.c:864
-#, c-format
-msgid "function-like macro \"%s\" must be used with arguments in traditional C"
-msgstr "funktionsliknande makrot \"%s\" mÂste anv‰ndas med ett argument i traditionell C"
+#: macro.cc:1220
+#, gcc-internal-format
+msgid "macro %qs requires %u arguments, but only %u given"
+msgstr "makrot %qs kr√§ver %u argument, men endast %u anges"
 
-#: macro.c:1038
-#, c-format
-msgid "invoking macro %s argument %d: empty macro arguments are undefined in ISO C90 and ISO C++98"
-msgstr "vid anrop av makro %s argument %d: tomma makroargument ‰r odefinierade i ISO C90 och ISO C++98"
+#: macro.cc:1225
+#, gcc-internal-format
+msgid "macro %qs passed %u arguments, but takes just %u"
+msgstr "makro %qs skickade %u argument, men det tar bara %u"
 
-#: macro.c:1501
-#, c-format
-msgid "duplicate macro parameter \"%s\""
-msgstr "dubblerad makroparameter \"%s\""
+#: macro.cc:1229
+#, gcc-internal-format
+msgid "macro %qs defined here"
+msgstr "makrot %qs √§r definierat h√§r"
 
-#: macro.c:1547
-#, c-format
-msgid "\"%s\" may not appear in macro parameter list"
-msgstr "\"%s\" fÂr inte fˆrekomma i en makroparameterlista"
+#: macro.cc:1423 traditional.cc:822
+#, gcc-internal-format
+msgid "unterminated argument list invoking macro %qs"
+msgstr "oavslutad argumentlista vid anrop av makrot %qs"
 
-#: macro.c:1555
-msgid "macro parameters must be comma-separated"
-msgstr "makroparametrar mÂste avdelas av komman"
+#: macro.cc:1569
+#, gcc-internal-format
+msgid "function-like macro %qs must be used with arguments in traditional C"
+msgstr "funktionsliknande makrot %qs m√•ste anv√§ndas med ett argument i traditionell C"
 
-#: macro.c:1572
-msgid "parameter name missing"
-msgstr "parameternamn saknas"
+#: macro.cc:2404
+#, gcc-internal-format, gfc-internal-format
+msgid "invoking macro %s argument %d: empty macro arguments are undefined in ISO C++98"
+msgstr "vid anrop av makro %s argument %d: tomma makroargument √§r odefinierade i ISO C++98"
 
-#: macro.c:1589
+#: macro.cc:2412 macro.cc:2421
+#, gcc-internal-format, gfc-internal-format
+msgid "invoking macro %s argument %d: empty macro arguments are undefined in ISO C90"
+msgstr "vid anrop av makro %s argument %d: tomma makroargument √§r odefinierade i ISO C90"
+
+#: macro.cc:3244
+#, gcc-internal-format
+msgid "%qc in module name or partition comes from or after macro expansion"
+msgstr "%qc i ett modulnamn eller en partition kommer fr√•n eller efter makroexpansion"
+
+#: macro.cc:3494
+#, gcc-internal-format
+msgid "duplicate macro parameter %qs"
+msgstr "dubblerad makroparameter %qs"
+
+#: macro.cc:3576
+#, gcc-internal-format
+msgid "expected parameter name, found %qs"
+msgstr "parameternamn f√∂rv√§ntades, %qs hittades"
+
+#: macro.cc:3577
+#, gcc-internal-format
+msgid "expected %<,%> or %<)%>, found %qs"
+msgstr "%<,%> eller %<)%> f√∂rv√§ntades, %qs hittades"
+
+#: macro.cc:3578
+msgid "expected parameter name before end of line"
+msgstr "parameternamn f√∂rv√§ntades f√∂re slutet p√• raden"
+
+#: macro.cc:3579
+#, gcc-internal-format
+msgid "expected %<)%> before end of line"
+msgstr "%<)%> f√∂rv√§ntades f√∂re slutet p√• raden"
+
+#: macro.cc:3580
+#, gcc-internal-format
+msgid "expected %<)%> after %<...%>"
+msgstr "%<)%> f√∂rv√§ntades efter %<...%>"
+
+#: macro.cc:3638
+msgid "anonymous variadic macros were introduced in C++11"
+msgstr "anonyma variabla makron introducerades i C++11"
+
+#: macro.cc:3639 macro.cc:3643
 msgid "anonymous variadic macros were introduced in C99"
 msgstr "anonyma variabla makron introducerades i C99"
 
-#: macro.c:1594
+#: macro.cc:3649
+msgid "ISO C++ does not permit named variadic macros"
+msgstr "ISO C++ till√•ter inte namngivna variabla makron"
+
+#: macro.cc:3650
 msgid "ISO C does not permit named variadic macros"
-msgstr "ISO C tillÂter inte namngivna variabla makron"
+msgstr "ISO C till√•ter inte namngivna variabla makron"
 
-#: macro.c:1603
-msgid "missing ')' in macro parameter list"
-msgstr "saknad \")\" i makroparameterlista"
+#: macro.cc:3696
+#, gcc-internal-format
+msgid "%<##%> cannot appear at either end of a macro expansion"
+msgstr "%<##%> kan inte f√∂rekomma vid n√•gon av √§ndarna av makroexpansionen"
 
-#: macro.c:1652
-msgid "'##' cannot appear at either end of a macro expansion"
-msgstr "\"##\" kan inte fˆrekomma vid nÂgon av ‰ndarna av makroexpansionen"
+#: macro.cc:3734
+msgid "ISO C++11 requires whitespace after the macro name"
+msgstr "ISO C++11 kr√§ver mellanrum efter makronamnet"
 
-#: macro.c:1687
+#: macro.cc:3735
 msgid "ISO C99 requires whitespace after the macro name"
-msgstr "ISO C99 kr‰ver mellanrum efter makronamnet"
+msgstr "ISO C99 kr√§ver mellanrum efter makronamnet"
 
-#: macro.c:1711
+#: macro.cc:3759
 msgid "missing whitespace after the macro name"
 msgstr "mellanrum saknas efter makronamn"
 
-#: macro.c:1745
-msgid "'#' is not followed by a macro parameter"
-msgstr "\"#\" fˆljs inte av en makroparameter"
+#: macro.cc:3812
+#, gcc-internal-format
+msgid "%<#%> is not followed by a macro parameter"
+msgstr "%<#%> f√∂ljs inte av en makroparameter"
 
-#: macro.c:1900
-#, c-format
-msgid "\"%s\" redefined"
-msgstr "\"%s\" omdefinierad"
+#: macro.cc:3976 macro.cc:3980
+#, gcc-internal-format
+msgid "keyword %qs defined as macro"
+msgstr "nyckelordet %qs √§r definierat som ett makro"
 
-#: macro.c:1905
+#: macro.cc:3996
+#, gcc-internal-format
+msgid "%qs redefined"
+msgstr "%qs omdefinierat"
+
+#: macro.cc:4000
 msgid "this is the location of the previous definition"
-msgstr "detta ‰r platsen fˆr den tidigare definitionen"
+msgstr "detta √§r platsen f√∂r den tidigare definitionen"
 
-#: macro.c:1966
-#, c-format
-msgid "macro argument \"%s\" would be stringified in traditional C"
-msgstr "makroargumentet \"%s\" skulle bli gjort till str‰ng i traditionell C"
+#: macro.cc:4009
+#, gcc-internal-format
+msgid "%qs defined"
+msgstr "%qs definierat"
 
-#: macro.c:1989
-#, c-format
-msgid "invalid hash type %d in cpp_macro_definition"
-msgstr "ogiltig hash-typ %d i cpp_macro_definition"
+#: macro.cc:4143
+#, gcc-internal-format
+msgid "macro argument %qs would be stringified in traditional C"
+msgstr "makroargumentet %qs skulle bli gjort till str√§ng i traditionell C"
 
-#: pch.c:86 pch.c:334 pch.c:346 pch.c:364 pch.c:370 pch.c:379 pch.c:386
+#: pch.cc:90 pch.cc:342 pch.cc:356 pch.cc:374 pch.cc:380 pch.cc:389 pch.cc:396
 msgid "while writing precompiled header"
-msgstr "vid skrivning av fˆrkompilerat huvud"
+msgstr "vid skrivning av f√∂rkompilerat huvud"
 
-#: pch.c:617
-#, c-format
-msgid "%s: not used because `%.*s' is poisoned"
-msgstr "%s: inte anv‰nd fˆr att \"%.*s\" ‰r fˆrgiftad"
+#: pch.cc:616
+#, gcc-internal-format
+msgid "%s: not used because %<%.*s%> is poisoned"
+msgstr "%s: inte anv√§nd f√∂r att %<%.*s%> √§r f√∂rgiftad"
 
-#: pch.c:639
-#, c-format
-msgid "%s: not used because `%.*s' not defined"
-msgstr "%s: inte anv‰nd fˆr att \"%.*s\" inte ‰r definierad"
+#: pch.cc:638
+#, gcc-internal-format
+msgid "%s: not used because %<%.*s%> not defined"
+msgstr "%s: inte anv√§nd f√∂r att %<%.*s%> inte √§r definierad"
 
-#: pch.c:651
-#, c-format
-msgid "%s: not used because `%.*s' defined as `%s' not `%.*s'"
-msgstr "%s: anv‰nds inte fˆr att \"%.*s\" definieras som \"%s\" inte \"%.*s\""
+#: pch.cc:650
+#, gcc-internal-format
+msgid "%s: not used because %<%.*s%> defined as %qs not %<%.*s%>"
+msgstr "%s: anv√§nds inte f√∂r att %<%.*s%> definieras som %qs inte %<%.*s%>"
 
-#: pch.c:692
-#, c-format
-msgid "%s: not used because `%s' is defined"
-msgstr "%s: inte anv‰nd fˆr att \"%s\" ‰r definierad"
+#: pch.cc:693
+#, gcc-internal-format
+msgid "%s: not used because %qs is defined"
+msgstr "%s: inte anv√§nd f√∂r att %qs √§r definierad"
 
-#: pch.c:712
-#, c-format
-msgid "%s: not used because `__COUNTER__' is invalid"
-msgstr "%s: inte anv‰nd fˆr att \"__COUNTER__\" ‰r ogiltig"
+#: pch.cc:713
+#, gcc-internal-format
+msgid "%s: not used because %<__COUNTER__%> is invalid"
+msgstr "%s: inte anv√§nd f√∂r att %<__COUNTER__%> √§r ogiltig"
 
-#: pch.c:721 pch.c:894
+#: pch.cc:722 pch.cc:968
 msgid "while reading precompiled header"
-msgstr "vid l‰sning av fˆrkompilerat huvud"
+msgstr "vid l√§sning av f√∂rkompilerat huvud"
 
-#: traditional.c:751
-#, c-format
-msgid "detected recursion whilst expanding macro \"%s\""
-msgstr "uppt‰ckte rekursion vid under expansion av makrot \"%s\""
+#: traditional.cc:891
+#, gcc-internal-format
+msgid "detected recursion whilst expanding macro %qs"
+msgstr "uppt√§ckte rekursion vid expansion av makrot %qs"
 
-#: traditional.c:969
+#: traditional.cc:1114
 msgid "syntax error in macro parameter list"
 msgstr "syntaxfel i makroparameterlista"

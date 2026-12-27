@@ -1,3 +1,6 @@
+/* { dg-skip-if "requires io" { freestanding } }  */
+/* { dg-xfail-run-if {unexpected PTX 'vprintf' return value} { nvptx-*-* } } */
+
 #ifndef test
 #include <stdio.h>
 #include <stdlib.h>

@@ -1,4 +1,5 @@
 /* { dg-options "-fexceptions" } */
+/* { dg-require-effective-target exceptions } */
 
 void
 af (void *a)

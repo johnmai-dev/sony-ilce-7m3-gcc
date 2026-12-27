@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 B o d y                                  --
 --                                                                          --
---          Copyright (C) 1991-2009, Free Software Foundation, Inc.         --
+--          Copyright (C) 1991-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -23,14 +23,16 @@
 --                                                                          --
 ------------------------------------------------------------------------------
 
+with Atree;    use Atree;
 with Err_Vars; use Err_Vars;
+with Errid;    use Errid;
 with Erroutc;  use Erroutc;
 with Namet;    use Namet;
 with Opt;      use Opt;
 with Output;   use Output;
 with Scans;    use Scans;
 with Sinput;   use Sinput;
-with Stylesw;  use Stylesw;
+with Stringt;  use Stringt;
 
 package body Errutil is
 
@@ -56,16 +58,12 @@ package body Errutil is
    --  indicates if there are errors attached to the line, which forces
    --  listing on, even in the presence of pragma List (Off).
 
-   procedure Set_Msg_Insertion_Column;
-   --  Handle column number insertion (@ insertion character)
-
    procedure Set_Msg_Text (Text : String; Flag : Source_Ptr);
    --  Add a sequence of characters to the current message. The characters may
    --  be one of the special insertion characters (see documentation in spec).
    --  Flag is the location at which the error is to be posted, which is used
    --  to determine whether or not the # insertion needs a file name. The
-   --  variables Msg_Buffer, Msglen, Is_Style_Msg, Is_Warning_Msg, and
-   --  Is_Unconditional_Msg are set on return.
+   --  variables Msg_Buffer, Msglen and Is_Unconditional_Msg are set on return.
 
    ------------------
    -- Error_Msg_AP --
@@ -162,20 +160,16 @@ package body Errutil is
       --  Corresponds to the Sptr value in the error message object
 
       Optr : Source_Ptr renames Flag_Location;
-      --  Corresponds to the Optr value in the error message object. Note
-      --  that for this usage, Sptr and Optr always have the same value,
-      --  since we do not have to worry about generic instantiations.
+      --  Corresponds to the Optr value in the error message object. Note that
+      --  for this usage, Sptr and Optr always have the same value, since we do
+      --  not have to worry about generic instantiations.
 
    begin
       if Errors_Must_Be_Ignored then
          return;
       end if;
 
-      if Raise_Exception_On_Error /= 0 then
-         raise Error_Msg_Exception;
-      end if;
-
-      Test_Style_Warning_Serious_Msg (Msg);
+      Prescan_Message (Msg);
       Set_Msg_Text (Msg, Sptr);
 
       --  Kill continuation if parent message killed
@@ -192,29 +186,41 @@ package body Errutil is
       --  Immediate return if warning message and warnings are suppressed.
       --  Note that style messages are not warnings for this purpose.
 
-      if Is_Warning_Msg and then Warnings_Suppressed (Sptr) then
+      if Error_Msg_Kind = Warning
+        and then Warnings_Suppressed (Sptr) /= No_String
+      then
          Cur_Msg := No_Error_Msg;
          return;
       end if;
 
       --  Otherwise build error message object for new message
 
-      Errors.Increment_Last;
-      Cur_Msg := Errors.Last;
-      Errors.Table (Cur_Msg).Text     := new String'(Msg_Buffer (1 .. Msglen));
-      Errors.Table (Cur_Msg).Next     := No_Error_Msg;
-      Errors.Table (Cur_Msg).Sptr     := Sptr;
-      Errors.Table (Cur_Msg).Optr     := Optr;
-      Errors.Table (Cur_Msg).Sfile    := Get_Source_File_Index (Sptr);
-      Errors.Table (Cur_Msg).Line     := Get_Physical_Line_Number (Sptr);
-      Errors.Table (Cur_Msg).Col      := Get_Column_Number (Sptr);
-      Errors.Table (Cur_Msg).Style    := Is_Style_Msg;
-      Errors.Table (Cur_Msg).Warn     := Is_Warning_Msg;
-      Errors.Table (Cur_Msg).Serious  := Is_Serious_Error;
-      Errors.Table (Cur_Msg).Uncond   := Is_Unconditional_Msg;
-      Errors.Table (Cur_Msg).Msg_Cont := Continuation;
-      Errors.Table (Cur_Msg).Deleted  := False;
+      Errors.Append
+        (New_Val =>
+           (Text                => new String'(Msg_Buffer (1 .. Msglen)),
+            Next                => No_Error_Msg,
+            Prev                => No_Error_Msg,
+            Sfile               => Get_Source_File_Index (Sptr),
+            Sptr                => To_Span (Sptr),
+            Optr                => To_Span (Optr),
+            Insertion_Sloc      => No_Location,
+            Line                => Get_Physical_Line_Number (Sptr),
+            Col                 => Get_Column_Number (Sptr),
+            Compile_Time_Pragma => Is_Compile_Time_Msg,
+            Warn_Err            => (if Warning_Mode = Treat_As_Error
+                                    then From_Warn_As_Err
+                                    else None),
+            Warn_Chr            => Warning_Msg_Char,
+            Uncond              => Is_Unconditional_Msg,
+            Msg_Cont            => Continuation,
+            Deleted             => False,
+            Kind                => Error_Msg_Kind,
+            Id                  => No_Diagnostic_Id,
+            Switch              => No_Switch_Id,
+            Locations           => No_Labeled_Span,
+            Fixes               => No_Fix));
 
+      Cur_Msg := Errors.Last;
       Prev_Msg := No_Error_Msg;
       Next_Msg := First_Error_Msg;
 
@@ -223,7 +229,7 @@ package body Errutil is
            Errors.Table (Cur_Msg).Sfile < Errors.Table (Next_Msg).Sfile;
 
          if Errors.Table (Cur_Msg).Sfile = Errors.Table (Next_Msg).Sfile then
-            exit when Sptr < Errors.Table (Next_Msg).Sptr;
+            exit when Sptr < Errors.Table (Next_Msg).Sptr.Ptr;
          end if;
 
          Prev_Msg := Next_Msg;
@@ -240,44 +246,11 @@ package body Errutil is
       --  from the parser recovering. In full errors mode, we don't do this
       --  deletion, but otherwise such messages are discarded at this stage.
 
-      if Prev_Msg /= No_Error_Msg
-        and then Errors.Table (Prev_Msg).Line =
-        Errors.Table (Cur_Msg).Line
-        and then Errors.Table (Prev_Msg).Sfile =
-        Errors.Table (Cur_Msg).Sfile
-      then
-         --  Don't delete unconditional messages and at this stage, don't
-         --  delete continuation lines (we attempted to delete those earlier
-         --  if the parent message was deleted.
+      if Is_Redundant_Error_Message (Prev_Msg, Cur_Msg) then
+         pragma Assert (not Continuation);
 
-         if not Errors.Table (Cur_Msg).Uncond
-           and then not Continuation
-         then
-
-            --  Don't delete if prev msg is warning and new msg is an error.
-            --  This is because we don't want a real error masked by a warning.
-            --  In all other cases (that is parse errors for the same line that
-            --  are not unconditional) we do delete the message. This helps to
-            --  avoid junk extra messages from cascaded parsing errors
-
-            if not (Errors.Table (Prev_Msg).Warn
-                     or else
-                    Errors.Table (Prev_Msg).Style)
-              or else
-                   (Errors.Table (Cur_Msg).Warn
-                     or else
-                    Errors.Table (Cur_Msg).Style)
-            then
-               --  All tests passed, delete the message by simply returning
-               --  without any further processing.
-
-               if not Continuation then
-                  Last_Killed := True;
-               end if;
-
-               return;
-            end if;
-         end if;
+         Last_Killed := True;
+         return;
       end if;
 
       --  Come here if message is to be inserted in the error chain
@@ -294,22 +267,7 @@ package body Errutil is
 
       Errors.Table (Cur_Msg).Next := Next_Msg;
 
-      --  Bump appropriate statistics count
-
-      if Errors.Table (Cur_Msg).Warn
-           or else
-         Errors.Table (Cur_Msg).Style
-      then
-         Warnings_Detected := Warnings_Detected + 1;
-
-      else
-         Total_Errors_Detected := Total_Errors_Detected + 1;
-
-         if Errors.Table (Cur_Msg).Serious then
-            Serious_Errors_Detected := Serious_Errors_Detected + 1;
-         end if;
-      end if;
-
+      Increase_Error_Msg_Count (Errors.Table (Cur_Msg));
    end Error_Msg;
 
    -----------------
@@ -390,24 +348,7 @@ package body Errutil is
 
          while E /= No_Error_Msg loop
             if not Errors.Table (E).Deleted then
-               if Full_Path_Name_For_Brief_Errors then
-                  Write_Name (Full_Ref_Name (Errors.Table (E).Sfile));
-               else
-                  Write_Name (Reference_Name (Errors.Table (E).Sfile));
-               end if;
-
-               Write_Char (':');
-               Write_Int (Int (Physical_To_Logical
-                                (Errors.Table (E).Line,
-                                 Errors.Table (E).Sfile)));
-               Write_Char (':');
-
-               if Errors.Table (E).Col < 10 then
-                  Write_Char ('0');
-               end if;
-
-               Write_Int (Int (Errors.Table (E).Col));
-               Write_Str (": ");
+               Output_Msg_Location (E);
                Output_Msg_Text (E);
                Write_Eol;
             end if;
@@ -479,84 +420,14 @@ package body Errutil is
       --  Output error summary if verbose or full list mode
 
       if Verbose_Mode or else Full_List then
-
-         --  Extra blank line if error messages or source listing were output
-
-         if Total_Errors_Detected + Warnings_Detected > 0
-           or else Full_List
-         then
-            Write_Eol;
-         end if;
-
-         --  Message giving number of lines read and number of errors detected.
-         --  This normally goes to Standard_Output. The exception is when brief
-         --  mode is not set, verbose mode (or full list mode) is set, and
-         --  there are errors. In this case we send the message to standard
-         --  error to make sure that *something* appears on standard error in
-         --  an error situation.
-
-         --  Formerly, only the "# errors" suffix was sent to stderr, whereas
-         --  "# lines:" appeared on stdout. This caused problems on VMS when
-         --  the stdout buffer was flushed, giving an extra line feed after
-         --  the prefix.
-
-         if Total_Errors_Detected + Warnings_Detected /= 0
-           and then not Brief_Output
-           and then (Verbose_Mode or Full_List)
-         then
-            Set_Standard_Error;
-         end if;
-
-         --  Message giving total number of lines
-
-         Write_Str (" ");
-         Write_Int (Num_Source_Lines (Main_Source_File));
-
-         if Num_Source_Lines (Main_Source_File) = 1 then
-            Write_Str (" line: ");
-         else
-            Write_Str (" lines: ");
-         end if;
-
-         if Total_Errors_Detected = 0 then
-            Write_Str ("No errors");
-
-         elsif Total_Errors_Detected = 1 then
-            Write_Str ("1 error");
-
-         else
-            Write_Int (Total_Errors_Detected);
-            Write_Str (" errors");
-         end if;
-
-         if Warnings_Detected /= 0 then
-            Write_Str (", ");
-            Write_Int (Warnings_Detected);
-            Write_Str (" warning");
-
-            if Warnings_Detected /= 1 then
-               Write_Char ('s');
-            end if;
-
-            if Warning_Mode = Treat_As_Error then
-               Write_Str (" (treated as error");
-
-               if Warnings_Detected /= 1 then
-                  Write_Char ('s');
-               end if;
-
-               Write_Char (')');
-            end if;
-         end if;
-
-         Write_Eol;
-         Set_Standard_Output;
+         Write_Error_Summary;
       end if;
 
       if Maximum_Messages /= 0 then
          if Warnings_Detected >= Maximum_Messages then
             Set_Standard_Error;
             Write_Line ("maximum number of warnings detected");
+
             Warning_Mode := Suppress;
          end if;
 
@@ -567,10 +438,17 @@ package body Errutil is
          end if;
       end if;
 
+      --  Even though Warning_Info_Messages are a subclass of warnings, they
+      --  must not be treated as errors when -gnatwe is in effect.
+
       if Warning_Mode = Treat_As_Error then
          Total_Errors_Detected := Total_Errors_Detected + Warnings_Detected;
          Warnings_Detected := 0;
       end if;
+
+      --  Prevent displaying the same messages again in the future
+
+      First_Error_Msg := No_Error_Msg;
    end Finalize;
 
    ----------------
@@ -585,6 +463,7 @@ package body Errutil is
       Serious_Errors_Detected := 0;
       Total_Errors_Detected := 0;
       Warnings_Detected := 0;
+      Info_Messages := 0;
       Cur_Msg := No_Error_Msg;
 
       --  Initialize warnings table, if all warnings are suppressed, supply
@@ -593,9 +472,11 @@ package body Errutil is
       Warnings.Init;
 
       if Warning_Mode = Suppress then
-         Warnings.Increment_Last;
-         Warnings.Table (Warnings.Last).Start := Source_Ptr'First;
-         Warnings.Table (Warnings.Last).Stop  := Source_Ptr'Last;
+         Warnings.Append
+           (New_Val =>
+              (Start  => Source_Ptr'First,
+               Stop   => Source_Ptr'Last,
+               Reason => Null_String_Id));
       end if;
    end Initialize;
 
@@ -657,25 +538,13 @@ package body Errutil is
       Errors_Must_Be_Ignored := To;
    end Set_Ignore_Errors;
 
-   ------------------------------
-   -- Set_Msg_Insertion_Column --
-   ------------------------------
-
-   procedure Set_Msg_Insertion_Column is
-   begin
-      if RM_Column_Check then
-         Set_Msg_Str (" in column ");
-         Set_Msg_Int (Int (Error_Msg_Col) + 1);
-      end if;
-   end Set_Msg_Insertion_Column;
-
    ------------------
    -- Set_Msg_Text --
    ------------------
 
    procedure Set_Msg_Text (Text : String; Flag : Source_Ptr) is
-      C : Character;         -- Current character
-      P : Natural;           -- Current index;
+      C : Character; -- Current character
+      P : Natural;   -- Current index;
 
    begin
       Manual_Quote_Mode := False;
@@ -738,7 +607,7 @@ package body Errutil is
             Set_Msg_Char ('"');
 
          elsif C = '!' then
-            Is_Unconditional_Msg := True;
+            null;
 
          elsif C = '?' then
             null;
@@ -761,6 +630,9 @@ package body Errutil is
          then
             P := P - 1;
             Set_Msg_Insertion_Reserved_Word (Text, P);
+
+         elsif C = '~' then
+            Set_Msg_Str (Error_Msg_String (1 .. Error_Msg_Strlen));
 
          --  Normal character with no special treatment
 

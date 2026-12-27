@@ -1,4 +1,8 @@
-main()
+extern void abort (void);
+extern void exit (int);
+
+int
+main(void)
 {
     int a,b,c;
     int *pa, *pb, *pc;

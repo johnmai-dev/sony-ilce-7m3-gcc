@@ -29,11 +29,13 @@
           t1 = t1b;						\
           t2 = t2a;						\
           t2 = t2b;						\
+          (void) t1;						\
+          (void) t2;						\
         } while (0)
 
 
 extern void abort ();
-extern void exit ();
+extern void exit (int);
 
 void bad ()
 {

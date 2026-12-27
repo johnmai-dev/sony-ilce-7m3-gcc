@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 B o d y                                  --
 --                                                                          --
---          Copyright (C) 1992-2009, Free Software Foundation, Inc.         --
+--          Copyright (C) 1992-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -27,176 +27,633 @@
 --    - controlled types
 --    - transient scopes
 
-with Atree;    use Atree;
-with Debug;    use Debug;
-with Einfo;    use Einfo;
-with Errout;   use Errout;
-with Exp_Ch9;  use Exp_Ch9;
-with Exp_Ch11; use Exp_Ch11;
-with Exp_Dbug; use Exp_Dbug;
-with Exp_Dist; use Exp_Dist;
-with Exp_Disp; use Exp_Disp;
-with Exp_Tss;  use Exp_Tss;
-with Exp_Util; use Exp_Util;
-with Freeze;   use Freeze;
-with Lib;      use Lib;
-with Nlists;   use Nlists;
-with Nmake;    use Nmake;
-with Opt;      use Opt;
-with Output;   use Output;
-with Restrict; use Restrict;
-with Rident;   use Rident;
-with Rtsfind;  use Rtsfind;
-with Sinfo;    use Sinfo;
-with Sem;      use Sem;
-with Sem_Aux;  use Sem_Aux;
-with Sem_Ch3;  use Sem_Ch3;
-with Sem_Ch7;  use Sem_Ch7;
-with Sem_Ch8;  use Sem_Ch8;
-with Sem_Res;  use Sem_Res;
-with Sem_SCIL; use Sem_SCIL;
-with Sem_Type; use Sem_Type;
-with Sem_Util; use Sem_Util;
-with Snames;   use Snames;
-with Stand;    use Stand;
-with Targparm; use Targparm;
-with Tbuild;   use Tbuild;
-with Uintp;    use Uintp;
+with Atree;          use Atree;
+with Debug;          use Debug;
+with Einfo.Entities; use Einfo.Entities;
+with Einfo.Utils;    use Einfo.Utils;
+with Elists;         use Elists;
+with Errout;         use Errout;
+with Exp_Ch6;        use Exp_Ch6;
+with Exp_Ch9;        use Exp_Ch9;
+with Exp_Ch11;       use Exp_Ch11;
+with Exp_Dbug;       use Exp_Dbug;
+with Exp_Dist;       use Exp_Dist;
+with Exp_Disp;       use Exp_Disp;
+with Exp_Prag;       use Exp_Prag;
+with Exp_Tss;        use Exp_Tss;
+with Exp_Util;       use Exp_Util;
+with Freeze;         use Freeze;
+with GNAT_CUDA;      use GNAT_CUDA;
+with Inline;         use Inline;
+with Lib;            use Lib;
+with Nlists;         use Nlists;
+with Nmake;          use Nmake;
+with Opt;            use Opt;
+with Output;         use Output;
+with Restrict;       use Restrict;
+with Rident;         use Rident;
+with Rtsfind;        use Rtsfind;
+with Sinfo.Nodes;    use Sinfo.Nodes;
+with Sinfo.Utils;    use Sinfo.Utils;
+with Sem;            use Sem;
+with Sem_Aux;        use Sem_Aux;
+with Sem_Ch6;        use Sem_Ch6;
+with Sem_Ch7;        use Sem_Ch7;
+with Sem_Ch8;        use Sem_Ch8;
+with Sem_Res;        use Sem_Res;
+with Sem_Util;       use Sem_Util;
+with Snames;         use Snames;
+with Stand;          use Stand;
+with Tbuild;         use Tbuild;
+with Ttypes;         use Ttypes;
+with Uintp;          use Uintp;
 
 package body Exp_Ch7 is
 
-   --------------------------------
-   -- Transient Scope Management --
-   --------------------------------
+   -----------------------------
+   -- Finalization Management --
+   -----------------------------
 
-   --  A transient scope is created when temporary objects are created by the
-   --  compiler. These temporary objects are allocated on the secondary stack
-   --  and the transient scope is responsible for finalizing the object when
-   --  appropriate and reclaiming the memory at the right time. The temporary
-   --  objects are generally the objects allocated to store the result of a
-   --  function returning an unconstrained or a tagged value. Expressions
-   --  needing to be wrapped in a transient scope (functions calls returning
-   --  unconstrained or tagged values) may appear in 3 different contexts which
-   --  lead to 3 different kinds of transient scope expansion:
+   --  This paragraph describes how Initialization/Adjustment/Finalization
+   --  procedures are generated and called. Two cases must be considered: types
+   --  that are controlled (Is_Controlled flag set) and composite types that
+   --  contain controlled components (Has_Controlled_Component flag set). In
+   --  the first case the procedures to call are the user-defined primitive
+   --  operations Initialize/Adjust/Finalize. In the second case, the compiler
+   --  generates Deep_Initialize, Deep_Adjust and Deep_Finalize that are in
+   --  charge of calling the former procedures on the controlled components.
 
-   --   1. In a simple statement (procedure call, assignment, ...). In
-   --      this case the instruction is wrapped into a transient block.
-   --      (See Wrap_Transient_Statement for details)
+   --  Initialize calls: they are generated for either declarations or dynamic
+   --  allocations of controlled objects with no initial value. They are always
+   --  followed by an attachment to some finalization chain. For the dynamic
+   --  dynamic allocation case, this is the collection attached to the access
+   --  type definition; otherwise, this is the master of the current scope.
 
-   --   2. In an expression of a control structure (test in a IF statement,
-   --      expression in a CASE statement, ...).
-   --      (See Wrap_Transient_Expression for details)
+   --  Adjust calls: they are generated on two occasions: (1) for declarations
+   --  or dynamic allocations of controlled objects with an initial value (with
+   --  the exception of function calls), (2) after an assignment. In the first
+   --  case they are followed by an attachment to the finalization chain, in
+   --  the second case they are not.
 
-   --   3. In a expression of an object_declaration. No wrapping is possible
-   --      here, so the finalization actions, if any, are done right after the
-   --      declaration and the secondary stack deallocation is done in the
-   --      proper enclosing scope (see Wrap_Transient_Declaration for details)
+   --  Finalization calls: they are generated on three occasions: (1) on scope
+   --  exit, (2) assignments, (3) unchecked deallocations. In case (3) objects
+   --  have to be detached from the finalization chain, in case (2) they must
+   --  not and in case (1) this is optional as we are exiting the scope anyway.
 
-   --  Note about functions returning tagged types: it has been decided to
-   --  always allocate their result in the secondary stack, even though is not
-   --  absolutely mandatory when the tagged type is constrained because the
-   --  caller knows the size of the returned object and thus could allocate the
-   --  result in the primary stack. An exception to this is when the function
-   --  builds its result in place, as is done for functions with inherently
-   --  limited result types for Ada 2005. In that case, certain callers may
-   --  pass the address of a constrained object as the target object for the
-   --  function result.
+   --  There are two kinds of finalization chain to which objects are attached,
+   --  depending on the way they are created. For objects (statically) declared
+   --  in a scope, the finalization chain is that of the master of the scope,
+   --  which is embodied in a Finalization_Master object. As per RM 7.6.1(11/3)
+   --  the finalization of the master (on scope exit) performs the finalization
+   --  of objects attached to its chain in the reverse order of their creation.
 
-   --  By allocating tagged results in the secondary stack a number of
-   --  implementation difficulties are avoided:
+   --  For dynamically allocated objects, the finalization chain is that of the
+   --  finalization collection of the access type through which the objects are
+   --  allocated, which is embodied in a Finalization_Collection object. As per
+   --  RM 7.6.1(11.1/3), the finalization of the collection performs the
+   --  finalization of objects attached to its chain in an arbitrary order.
 
-   --    - If it is a dispatching function call, the computation of the size of
-   --      the result is possible but complex from the outside.
+   --  A Finalization_Collection object is implemented as a controlled object
+   --  and its finalization is therefore driven by the finalization master of
+   --  the scope where it is declared. As per RM 7.6.1(11.2/3), for a named
+   --  access type, the Finalization_Collection object is declared in the list
+   --  of actions of its freeze node.
 
-   --    - If the returned type is controlled, the assignment of the returned
-   --      value to the anonymous object involves an Adjust, and we have no
-   --      easy way to access the anonymous object created by the back end.
+   --  ??? For an anonymous access type, the implementation deviates from the
+   --  RM 7.6.1 clause as follows: all the anonymous access types with the same
+   --  designated type that are (implicitly) declared in a library unit share a
+   --  single Finalization_Collection object declared in the outermost scope of
+   --  the library unit, except if the designated type is declared in a dynamic
+   --  scope nested in the unit; in this case no Finalization_Collection object
+   --  is created. As a result, in the first case, objects allocated through
+   --  the anonymous access types are finalized when the library unit goes out
+   --  of scope, while in the second case, they are not finalized at all.
 
-   --    - If the returned type is class-wide, this is an unconstrained type
-   --      anyway.
+   --  Here is a simple example of the expansion of a controlled block:
 
-   --  Furthermore, the small loss in efficiency which is the result of this
-   --  decision is not such a big deal because functions returning tagged types
-   --  are not as common in practice compared to functions returning access to
-   --  a tagged type.
+   --    declare
+   --       X : Ctrl;
+   --       Y : Ctrl := Init;
 
-   --------------------------------------------------
-   -- Transient Blocks and Finalization Management --
-   --------------------------------------------------
+   --       type Rec is record
+   --          C : Ctrl;
+   --       end record;
 
-   function Find_Node_To_Be_Wrapped (N : Node_Id) return Node_Id;
-   --  N is a node which may generate a transient scope. Loop over the parent
-   --  pointers of N until it find the appropriate node to wrap. If it returns
-   --  Empty, it means that no transient scope is needed in this context.
+   --       W : Rec;
+   --       Z : Rec := Init;
 
-   function Make_Clean
-     (N                          : Node_Id;
-      Clean                      : Entity_Id;
-      Mark                       : Entity_Id;
-      Flist                      : Entity_Id;
-      Is_Task                    : Boolean;
-      Is_Master                  : Boolean;
-      Is_Protected_Subprogram    : Boolean;
-      Is_Task_Allocation_Block   : Boolean;
-      Is_Asynchronous_Call_Block : Boolean;
-      Chained_Cleanup_Action     : Node_Id) return Node_Id;
-   --  Expand the clean-up procedure for a controlled and/or transient block,
-   --  and/or task master or task body, or a block used to  implement task
-   --  allocation or asynchronous entry calls, or a procedure used to implement
-   --  protected procedures. Clean is the entity for such a procedure. Mark
-   --  is the entity for the secondary stack mark, if empty only controlled
-   --  block clean-up will be performed. Flist is the entity for the local
-   --  final list, if empty only transient scope clean-up will be performed.
-   --  The flags Is_Task and Is_Master control the calls to the corresponding
-   --  finalization actions for a task body or for an entity that is a task
-   --  master. Finally if Chained_Cleanup_Action is present, it is a reference
-   --  to a previous cleanup procedure, a call to which is appended at the
-   --  end of the generated one.
+   --    begin
+   --       X := Y;
+   --       W := Z;
+   --    end;
+   --
+   --  is expanded into:
+   --
+   --    declare
+   --       Mnn : System.Finalization_Primitives.Finalization_Master;
 
-   procedure Set_Node_To_Be_Wrapped (N : Node_Id);
-   --  Set the field Node_To_Be_Wrapped of the current scope
+   --       XMN : aliased System.Finalization_Primitives.Master_Node;
+   --       X : Ctrl;
+   --       Bnn : begin
+   --          Abort_Defer;
+   --          Initialize (X);
+   --          System.Finalization_Primitives.Attach_To_Master
+   --            (X'address,
+   --             CtrlFD'unrestricted_access,
+   --             XMN'unrestricted_access,
+   --             Mnn);
+   --       at end
+   --          Abort_Undefer;
+   --       end Bnn;
 
-   procedure Insert_Actions_In_Scope_Around (N : Node_Id);
-   --  Insert the before-actions kept in the scope stack before N, and the
-   --  after-actions after N, which must be a member of a list.
+   --       YMN : aliased System.Finalization_Primitives.Master_Node;
+   --       Y : Ctrl := Init;
+   --       System.Finalization_Primitives.Attach_To_Master
+   --         (Y'address,
+   --          CtrlFD'unrestricted_access,
+   --          YMN'unrestricted_access,
+   --          Mnn);
 
-   function Make_Transient_Block
-     (Loc    : Source_Ptr;
-      Action : Node_Id) return Node_Id;
-   --  Create a transient block whose name is Scope, which is also a controlled
-   --  block if Flist is not empty and whose only code is Action (either a
-   --  single statement or single declaration).
+   --       type Rec is record
+   --          C : Ctrl;
+   --       end record;
 
-   type Final_Primitives is (Initialize_Case, Adjust_Case, Finalize_Case);
+   --       WMN : aliased System.Finalization_Primitives.Master_Node;
+   --       W : Rec;
+   --       Bnn : begin
+   --          Abort_Defer;
+   --          Bnn : begin
+   --             Deep_Initialize (W);
+   --             System.Finalization_Primitives.Attach_To_Master
+   --               (W'address,
+   --                Rec_FD'unrestricted_access,
+   --                WMN'unrestricted_access,
+   --                Mnn);
+   --          exception
+   --             when others =>
+   --                Deep_Finalize (W);
+   --          end Bnn;
+   --       at end
+   --          Abort_Undefer;
+   --       end Bnn;
+
+   --       ZMN : aliaed System.Finalization_Primitives.Master_Node;
+   --       Z : Rec := Init;
+   --       System.Finalization_Primitives.Attach_To_Master
+   --         (Z'address,
+   --          Rec_FD'unrestricted_access,
+   --          ZMN'unrestricted_access,
+   --          Mnn);
+
+   --       procedure _Finalizer is
+   --          Ann : constant Boolean := Ada.Exceptions.Triggered_By_Abort;
+   --          Rnn : boolean := False;
+   --       begin
+   --          Abort_Defer;
+   --          Bnn : begin
+   --             System.Finalization_Primitives.Finalize_Master (Mnn);
+   --          exceptions
+   --             when others =>
+   --                Rnn := True;
+   --          end Bnn;
+   --          Abort_Undefer;
+   --          if Rnn and then not Ann then
+   --             [program_error "finalize raised exception"]
+   --          end if;
+   --       end _Finalizer;
+
+   --    begin
+   --       _Assign (X, Y);
+   --       Deep_Finalize (W);
+   --       W := Z;
+   --       Deep_Adjust (W);
+   --    end;
+   --    at end
+   --       _Finalizer;
+
+   --  In the case of a block containing a single controlled object, the master
+   --  degenerates into a single master node:
+
+   --    declare
+   --       X : Ctrl := Init;
+
+   --    begin
+   --       null;
+   --    end;
+
+   --  is expanded into:
+
+   --    declare
+   --       XMN : aliased System.Finalization_Primitives.Master_Node;
+   --       X : Ctrl := Init;
+   --       System.Finalization_Primitives.Attach_To_Node
+   --         (X'address,
+   --          CtrlFD'unrestricted_access,
+   --          XMN'unrestricted_access);
+
+   --       procedure _Finalizer is
+   --          Ann : constant Boolean := Ada.Exceptions.Triggered_By_Abort;
+   --          Rnn : boolean := False;
+   --       begin
+   --          Abort_Defer;
+   --          Bnn : begin
+   --              System.Finalization_Primitives.Finalize_Object (XMN);
+   --          exceptions
+   --             when others =>
+   --                Rnn := True;
+   --          end Bnn;
+   --          Abort_Undefer;
+   --          if Rnn and then not Ann then
+   --             [program_error "finalize raised exception"]
+   --          end if;
+   --       end _Finalizer;
+
+   --    begin
+   --       null;
+   --    end;
+   --    at end
+   --       _Finalizer;
+
+   --  Here is the version with a dynamically allocated object:
+
+   --    declare
+   --       X : P_Ctrl := new Ctrl;
+
+   --    begin
+   --       null;
+   --    end;
+   --
+   --  is expanded into:
+
+   --    declare
+   --       Cnn : System.Finalization_Primitives.Finalization_Collection_Ptr :=
+   --               P_CtrlFC'unrestricted_access;
+   --       [...]
+   --       Pnn : constant P_Ctrl := new Ctrl[...][...];
+   --       Bnn : begin
+   --          Abort_Defer;
+   --          Initialize (Pnn.all);
+   --          System.Finalization_Primitives.Attach_To_Collection
+   --            (Pnn.all'address,
+   --             CtrlFD'unrestricted_access,
+   --             Cnn.all);
+   --       at end
+   --          Abort_Undefer;
+   --       end Bnn;
+   --       X : P_Ctrl := Pnn;
+
+   --  The implementation uses two different strategies for the finalization
+   --  of (statically) declared objects and of dynamically allocated objects.
+
+   --  For (statically) declared objects, the attachment to the finalization
+   --  chain of the current scope and the call to the finalization procedure
+   --  are generated during a post-processing phase of the expansion. These
+   --  objects are first spotted in declarative parts and statement lists by
+   --  Requires_Cleanup_Actions; then Build_Finalizer is called on the parent
+   --  node to generate both the attachment and the finalization actions.
+
+   --  This post processing is fully transparent for the rest of the expansion
+   --  activities, in other words those have nothing to do or to care about.
+   --  However this default processing may not be sufficient in specific cases,
+   --  e.g. for the return object of an extended return statement in a function
+   --  whose result type is controlled: in this case, the return object must be
+   --  finalized only if the function returns abnormally. In order to deal with
+   --  these cases, it is possible to directly generate detachment actions (for
+   --  the return object case) or finalization actions (for transient objects)
+   --  during the rest of expansion activities.
+
+   --  These direct actions must be signalled to the post-processing machinery
+   --  and this is achieved through the handling of Master_Node objects, which
+   --  are the items actually chained in the finalization chains of masters.
+   --  With the default processing, they are created by Build_Finalizer for the
+   --  controlled objects spotted by Requires_Cleanup_Actions. But when direct
+   --  actions are carried out, they are generated by these actions and later
+   --  recognized by Requires_Cleanup_Actions and picked up by Build_Finalizer.
+
+   --  For dynamically allocated objects, there is no post-processing phase and
+   --  the attachment to the finalization chain of the access type, as well the
+   --  the detachment from this chain for unchecked deallocation, are generated
+   --  directly by the compiler during the expansion of allocators and calls to
+   --  instances of the Unchecked_Deallocation procedure.
+
+   --------------------------
+   -- Relaxed Finalization --
+   --------------------------
+
+   --  This paragraph describes the differences between the implementation of
+   --  finalization as specified by the Ada RM (called "strict" and documented
+   --  in the previous paragraph) and that of finalization as specified by the
+   --  GNAT RM (called "relaxed") for a second category of controlled objects.
+
+   --  For objects (statically) declared in a scope, the default implementation
+   --  documented in the previous paragraph is used for the scope as a whole as
+   --  soon as one controlled object with strict finalization is present in it,
+   --  including one transient controlled object. Otherwise, that is to say, if
+   --  all the controlled objects in the scope have relaxed finalization, then
+   --  no Finalization_Master is built for this scope, and all the objects are
+   --  finalized explicitly in the reverse order of their creation:
+
+   --    declare
+   --       X : Ctrl := Init;
+   --       Y : Ctrl := Init;
+
+   --    begin
+   --       null;
+   --    end;
+
+   --  is expanded into:
+
+   --    declare
+   --       XMN : aliased System.Finalization_Primitives.Master_Node;
+   --       X : Ctrl := Init;
+   --       System.Finalization_Primitives.Attach_To_Node
+   --         (X'address,
+   --          CtrlFD'unrestricted_access,
+   --          XMN'unrestricted_access);
+   --       YMN : aliased System.Finalization_Primitives.Master_Node;
+   --       Y : Ctrl := Init;
+   --       System.Finalization_Primitives.Attach_To_Node
+   --         (Y'address,
+   --          CtrlFD'unrestricted_access,
+   --          YMN'unrestricted_access);
+
+   --       procedure _Finalizer is
+   --       begin
+   --          Abort_Defer;
+   --          System.Finalization_Primitives.Finalize_Object (YMN);
+   --          System.Finalization_Primitives.Finalize_Object (XMN);
+   --          Abort_Undefer;
+   --       end _Finalizer;
+
+   --    begin
+   --       null;
+   --    end;
+   --    at end
+   --       _Finalizer;
+
+   --  Dynamically allocated objects with relaxed finalization need not be
+   --  finalized and, therefore, are not attached to any finalization chain.
+
+   type Final_Primitives is
+     (Initialize_Case, Adjust_Case, Finalize_Case, Address_Case);
    --  This enumeration type is defined in order to ease sharing code for
    --  building finalization procedures for composite types.
 
    Name_Of      : constant array (Final_Primitives) of Name_Id :=
                     (Initialize_Case => Name_Initialize,
                      Adjust_Case     => Name_Adjust,
-                     Finalize_Case   => Name_Finalize);
-
+                     Finalize_Case   => Name_Finalize,
+                     Address_Case    => Name_Finalize_Address);
    Deep_Name_Of : constant array (Final_Primitives) of TSS_Name_Type :=
                     (Initialize_Case => TSS_Deep_Initialize,
                      Adjust_Case     => TSS_Deep_Adjust,
-                     Finalize_Case   => TSS_Deep_Finalize);
+                     Finalize_Case   => TSS_Deep_Finalize,
+                     Address_Case    => TSS_Finalize_Address);
 
-   procedure Build_Record_Deep_Procs (Typ : Entity_Id);
-   --  Build the deep Initialize/Adjust/Finalize for a record Typ with
-   --  Has_Component_Component set and store them using the TSS mechanism.
+   function Allows_Finalization_Collection (Typ : Entity_Id) return Boolean;
+   --  Determine whether access type Typ may have a finalization collection
 
    procedure Build_Array_Deep_Procs (Typ : Entity_Id);
    --  Build the deep Initialize/Adjust/Finalize for a record Typ with
    --  Has_Controlled_Component set and store them using the TSS mechanism.
 
+   function Build_Cleanup_Statements
+     (N                  : Node_Id;
+      Additional_Cleanup : List_Id) return List_Id;
+   --  Create the cleanup calls for an asynchronous call block, task master,
+   --  protected subprogram body, task allocation block or task body, or
+   --  additional cleanup actions parked on a transient block. If the context
+   --  does not contain the above constructs, the routine returns an empty
+   --  list.
+
+   procedure Build_Record_Deep_Procs (Typ : Entity_Id);
+   --  Build the deep Initialize/Adjust/Finalize for a record Typ with
+   --  Has_Controlled_Component set and store them using the TSS mechanism.
+
+   --------------------------------
+   -- Transient Scope Management --
+   --------------------------------
+
+   --  A transient scope is needed when certain temporary objects are created
+   --  by the compiler. These temporary objects are allocated on the secondary
+   --  stack and/or need finalization, and the transient scope is responsible
+   --  for finalizing the objects and reclaiming the memory of the secondary
+   --  stack at the appropriate time. They are generally objects allocated to
+   --  store the result of a function returning an unconstrained or controlled
+   --  value. Expressions needing to be wrapped in a transient scope may appear
+   --  in three different contexts, which lead to different kinds of transient
+   --  scope expansion:
+
+   --   1. In a simple statement (procedure call, assignment, ...). In this
+   --      case the statement is wrapped into a transient block, which takes
+   --      care of the finalization actions as well as the secondary stack
+   --      deallocation, See Wrap_Transient_Statement for details.
+
+   --   2. In an expression of a control structure (test in a If statement,
+   --      expression in a Case statement, ...). In this case the expression
+   --      is replaced by a temporary and the enclosing statement is wrapped
+   --      into a transient block, which takes care of the finalization actions
+   --      and the secondary stack deallocation. See Wrap_Transient_Expression
+   --      for details.
+
+   --   3. In an expression of an object declaration. No wrapping is possible
+   --      here, so the finalization actions performed on the normal path, if
+   --      any, are done right after the declaration, and those performed on
+   --      the exceptional path, as well as the secondary stack deallocation,
+   --      are deferred to the enclosing scope. See Wrap_Transient_Declaration
+   --      for details.
+
+   --  A transient scope is created by calling Establish_Transient_Scope on the
+   --  node that needs to be serviced by it (the serviced node can subsequently
+   --  be retrieved by invoking Node_To_Be_Wrapped when the current scope is a
+   --  transient scope). Once this has been done, the normal processing of the
+   --  Insert_Actions procedures is blocked and the procedures are redirected
+   --  to the Store_xxx_Actions_In_Scope procedures and Store_Actions_In_Scope
+   --  is ultimately invoked to store the pending actions.
+
+   --  A transient scope is finalized by calling one of the Wrap_Transient_xxx
+   --  procedures depending on the context as explained above. They ultimately
+   --  invoke Insert_Actions_In_Scope_Around as per the following picture:
+
+   --            Wrap_Transient_Expression          Wrap_Transient_Statement
+   --                                  |              |
+   --                                  V              V
+   --                                Make_Transient_Block
+   --                                        |
+   --   Wrap_Transient_Declaration           |
+   --                          |             |
+   --                          V             V
+   --                       Insert_Actions_In_Scope_Around
+
+   procedure Insert_Actions_In_Scope_Around
+     (N         : Node_Id;
+      Clean     : Boolean;
+      Manage_SS : Boolean);
+   --  Insert the before-actions kept in the scope stack before N, and the
+   --  after-actions after N, which must be a member of a list. If Clean is
+   --  true, insert any cleanup actions kept in the scope stack and generate
+   --  required finalization actions for the before-actions and after-actions.
+   --  If Manage_SS is true, insert calls to mark/release the secondary stack.
+
+   function Make_Transient_Block
+     (Loc    : Source_Ptr;
+      Action : Node_Id;
+      Par    : Node_Id) return Node_Id;
+   --  Action is a single statement or object declaration. Par is the proper
+   --  parent of the generated block. Create a transient block whose name is
+   --  the current scope and the only handled statement is Action. If Action
+   --  involves controlled objects or secondary stack usage, the corresponding
+   --  cleanup actions are performed at the end of the block.
+
+   procedure Store_Actions_In_Scope (AK : Scope_Action_Kind; L : List_Id);
+   --  Shared processing for the Store_xxx_Actions_In_Scope routines: attach
+   --  the list L of actions to the list of actions stored in the top of the
+   --  scope stack specified by AK.
+
+   procedure Store_New_Actions_In_Scope (AK : Scope_Action_Kind; L : List_Id);
+   --  Same as above for the case where the list of actions stored in the top
+   --  of the scope stack specified by AK is empty.
+
+   -------------------------------------------
+   -- Unnesting procedures for CCG and LLVM --
+   -------------------------------------------
+
+   --  Expansion generates subprograms for controlled types management that
+   --  may appear in declarative lists in package declarations and bodies.
+   --  These subprograms appear within generated blocks that contain local
+   --  declarations and a call to finalization procedures. To ensure that
+   --  such subprograms get activation records when needed, we transform the
+   --  block into a procedure body, followed by a call to it in the same
+   --  declarative list.
+
+   procedure Check_Unnesting_Elaboration_Code (N : Node_Id);
+   --  The statement part of a package body that is a compilation unit may
+   --  contain blocks that declare local subprograms. In Subprogram_Unnesting_
+   --  Mode such subprograms must be handled as nested inside the (implicit)
+   --  elaboration procedure that executes that statement part. To handle
+   --  properly uplevel references we construct that subprogram explicitly,
+   --  to contain blocks and inner subprograms, the statement part becomes
+   --  a call to this subprogram. This is only done if blocks are present
+   --  in the statement list of the body. (It would be nice to unify this
+   --  procedure with Check_Unnesting_In_Decls_Or_Stmts, if possible, since
+   --  they're doing very similar work, but are structured differently. ???)
+
+   procedure Check_Unnesting_In_Decls_Or_Stmts (Decls_Or_Stmts : List_Id);
+   --  Similarly, the declarations or statements in library-level packages may
+   --  have created blocks with nested subprograms. Such a block must be
+   --  transformed into a procedure followed by a call to it, so that unnesting
+   --  can handle uplevel references within these nested subprograms (typically
+   --  subprograms that handle finalization actions). This also applies to
+   --  nested packages, including instantiations, in which case it must
+   --  recursively process inner bodies.
+
+   procedure Check_Unnesting_In_Handlers (N : Node_Id);
+   --  Similarly, check for blocks with nested subprograms occurring within
+   --  a set of exception handlers associated with a package body N.
+
+   procedure Unnest_Block (Decl : Node_Id);
+   --  Blocks that contain nested subprograms with up-level references need to
+   --  create activation records for them. We do this by rewriting the block as
+   --  a procedure, followed by a call to it in the same declarative list, to
+   --  replicate the semantics of the original block.
+   --
+   --  A common source for such block is a transient block created for a
+   --  construct (declaration, assignment, etc.) that involves controlled
+   --  actions or secondary-stack management, in which case the nested
+   --  subprogram is a finalizer.
+
+   procedure Unnest_If_Statement (If_Stmt : Node_Id);
+   --  The separate statement lists associated with an if-statement (then part,
+   --  elsif parts, else part) may require unnesting if they directly contain
+   --  a subprogram body that references up-level objects. Each statement list
+   --  is traversed to locate such subprogram bodies, and if a part's statement
+   --  list contains a body, then the list is replaced with a new procedure
+   --  containing the part's statements followed by a call to the procedure.
+   --  Furthermore, any nested blocks, loops, or if statements will also be
+   --  traversed to determine the need for further unnesting transformations.
+
+   procedure Unnest_Statement_List (Stmts : in out List_Id);
+   --  A list of statements that directly contains a subprogram at its outer
+   --  level, that may reference objects declared in that same statement list,
+   --  is rewritten as a procedure containing the statement list Stmts (which
+   --  includes any such objects as well as the nested subprogram), followed by
+   --  a call to the new procedure, and Stmts becomes the list containing the
+   --  procedure and the call. This ensures that Unnest_Subprogram will later
+   --  properly handle up-level references from the nested subprogram to
+   --  objects declared earlier in statement list, by creating an activation
+   --  record and passing it to the nested subprogram. This procedure also
+   --  resets the Scope of objects declared in the statement list, as well as
+   --  the Scope of the nested subprogram, to refer to the new procedure.
+   --  Also, the new procedure is marked Has_Nested_Subprogram, so this should
+   --  only be called when known that the statement list contains a subprogram.
+
+   procedure Unnest_Loop (Loop_Stmt : Node_Id);
+   --  Top-level Loops that contain nested subprograms with up-level references
+   --  need to have activation records. We do this by rewriting the loop as a
+   --  procedure containing the loop, followed by a call to the procedure in
+   --  the same library-level declarative list, to replicate the semantics of
+   --  the original loop. Such loops can occur due to aggregate expansions and
+   --  other constructs.
+
+   -----------------------
+   -- Local Subprograms --
+   -----------------------
+
+   procedure Check_Visibly_Controlled
+     (Prim : Final_Primitives;
+      Typ  : Entity_Id;
+      E    : in out Entity_Id;
+      Cref : in out Node_Id);
+   --  The controlled operation declared for a derived type may not be
+   --  overriding, if the controlled operations of the parent type are hidden,
+   --  for example when the parent is a private type whose full view is
+   --  controlled. For other primitive operations we modify the name of the
+   --  operation to indicate that it is not overriding, but this is not
+   --  possible for Initialize, etc. because they have to be retrievable by
+   --  name. Before generating the proper call to one of these operations we
+   --  check whether Typ is known to be controlled at the point of definition.
+   --  If it is not then we must retrieve the hidden operation of the parent
+   --  and use it instead. This is one case that might be solved more cleanly
+   --  once Overriding pragmas or declarations are in place.
+
+   function Contains_Subprogram (Blk : Entity_Id) return Boolean;
+   --  Check recursively whether a loop or block contains a subprogram that
+   --  may need an activation record.
+
+   function Convert_View
+     (Proc : Entity_Id;
+      Arg  : Node_Id;
+      Typ  : Entity_Id) return Node_Id;
+   --  Proc is one of the Initialize/Adjust/Finalize operations, Arg is the one
+   --  argument being passed to it, and Typ is its expected type. This function
+   --  will, if necessary, generate a conversion between the partial and full
+   --  views of Arg to match the type of the formal of Proc, or else force a
+   --  conversion to the class-wide type in the case where the operation is
+   --  abstract.
+
+   function Finalize_Address_For_Node (Node : Entity_Id) return Entity_Id
+     renames Einfo.Entities.Finalization_Master_Node;
+   --  Return the Finalize_Address primitive for the object that has been
+   --  attached to a finalization Master_Node.
+
+   function Make_Call
+     (Loc       : Source_Ptr;
+      Proc_Id   : Entity_Id;
+      Param     : Node_Id;
+      Skip_Self : Boolean := False) return Node_Id;
+   --  Subsidiary to Make_Adjust_Call and Make_Final_Call. Given the entity of
+   --  routine [Deep_]Adjust or [Deep_]Finalize and an object parameter, create
+   --  an adjust or finalization call. When flag Skip_Self is set, the related
+   --  action has an effect on the components only (if any).
+
    function Make_Deep_Proc
      (Prim  : Final_Primitives;
       Typ   : Entity_Id;
-      Stmts : List_Id) return Node_Id;
+      Stmts : List_Id) return Entity_Id;
    --  This function generates the tree for Deep_Initialize, Deep_Adjust or
-   --  Deep_Finalize procedures according to the first parameter, these
-   --  procedures operate on the type Typ. The Stmts parameter gives the body
-   --  of the procedure.
+   --  Deep_Finalize procedures according to the first parameter. These
+   --  procedures operate on the type Typ. The Stmts parameter gives the
+   --  body of the procedure.
 
    function Make_Deep_Array_Body
      (Prim : Final_Primitives;
@@ -206,180 +663,685 @@ package body Exp_Ch7 is
    --  the first parameter, these procedures operate on the array type Typ.
 
    function Make_Deep_Record_Body
-     (Prim : Final_Primitives;
-      Typ  : Entity_Id) return List_Id;
+     (Prim     : Final_Primitives;
+      Typ      : Entity_Id;
+      Is_Local : Boolean := False) return List_Id;
    --  This function generates the list of statements for implementing
    --  Deep_Initialize, Deep_Adjust or Deep_Finalize procedures according to
    --  the first parameter, these procedures operate on the record type Typ.
+   --  Flag Is_Local is used in conjunction with Deep_Finalize to designate
+   --  whether the inner logic should be dictated by state counters.
 
-   procedure Check_Visibly_Controlled
-     (Prim : Final_Primitives;
-      Typ  : Entity_Id;
-      E    : in out Entity_Id;
-      Cref : in out Node_Id);
-   --  The controlled operation declared for a derived type may not be
-   --  overriding, if the controlled operations of the parent type are
-   --  hidden, for example when the parent is a private type whose full
-   --  view is controlled. For other primitive operations we modify the
-   --  name of the operation to indicate that it is not overriding, but
-   --  this is not possible for Initialize, etc. because they have to be
-   --  retrievable by name. Before generating the proper call to one of
-   --  these operations we check whether Typ is known to be controlled at
-   --  the point of definition. If it is not then we must retrieve the
-   --  hidden operation of the parent and use it instead.  This is one
-   --  case that might be solved more cleanly once Overriding pragmas or
-   --  declarations are in place.
-
-   function Convert_View
-     (Proc : Entity_Id;
-      Arg  : Node_Id;
-      Ind  : Pos := 1) return Node_Id;
-   --  Proc is one of the Initialize/Adjust/Finalize operations, and
-   --  Arg is the argument being passed to it. Ind indicates which
-   --  formal of procedure Proc we are trying to match. This function
-   --  will, if necessary, generate an conversion between the partial
-   --  and full view of Arg to match the type of the formal of Proc,
-   --  or force a conversion to the class-wide type in the case where
-   --  the operation is abstract.
-
-   -----------------------------
-   -- Finalization Management --
-   -----------------------------
-
-   --  This part describe how Initialization/Adjustment/Finalization procedures
-   --  are generated and called. Two cases must be considered, types that are
-   --  Controlled (Is_Controlled flag set) and composite types that contain
-   --  controlled components (Has_Controlled_Component flag set). In the first
-   --  case the procedures to call are the user-defined primitive operations
-   --  Initialize/Adjust/Finalize. In the second case, GNAT generates
-   --  Deep_Initialize, Deep_Adjust and Deep_Finalize that are in charge
-   --  of calling the former procedures on the controlled components.
-
-   --  For records with Has_Controlled_Component set, a hidden "controller"
-   --  component is inserted. This controller component contains its own
-   --  finalization list on which all controlled components are attached
-   --  creating an indirection on the upper-level Finalization list. This
-   --  technique facilitates the management of objects whose number of
-   --  controlled components changes during execution. This controller
-   --  component is itself controlled and is attached to the upper-level
-   --  finalization chain. Its adjust primitive is in charge of calling adjust
-   --  on the components and adjusting the finalization pointer to match their
-   --  new location (see a-finali.adb).
-
-   --  It is not possible to use a similar technique for arrays that have
-   --  Has_Controlled_Component set. In this case, deep procedures are
-   --  generated that call initialize/adjust/finalize + attachment or
-   --  detachment on the finalization list for all component.
-
-   --  Initialize calls: they are generated for declarations or dynamic
-   --  allocations of Controlled objects with no initial value. They are always
-   --  followed by an attachment to the current Finalization Chain. For the
-   --  dynamic allocation case this the chain attached to the scope of the
-   --  access type definition otherwise, this is the chain of the current
-   --  scope.
-
-   --  Adjust Calls: They are generated on 2 occasions: (1) for
-   --  declarations or dynamic allocations of Controlled objects with an
-   --  initial value. (2) after an assignment. In the first case they are
-   --  followed by an attachment to the final chain, in the second case
-   --  they are not.
-
-   --  Finalization Calls: They are generated on (1) scope exit, (2)
-   --  assignments, (3) unchecked deallocations. In case (3) they have to
-   --  be detached from the final chain, in case (2) they must not and in
-   --  case (1) this is not important since we are exiting the scope anyway.
-
-   --  Other details:
-
-   --    Type extensions will have a new record controller at each derivation
-   --    level containing controlled components. The record controller for
-   --    the parent/ancestor is attached to the finalization list of the
-   --    extension's record controller (i.e. the parent is like a component
-   --    of the extension).
-
-   --    For types that are both Is_Controlled and Has_Controlled_Components,
-   --    the record controller and the object itself are handled separately.
-   --    It could seem simpler to attach the object at the end of its record
-   --    controller but this would not tackle view conversions properly.
-
-   --    A classwide type can always potentially have controlled components
-   --    but the record controller of the corresponding actual type may not
-   --    be known at compile time so the dispatch table contains a special
-   --    field that allows to compute the offset of the record controller
-   --    dynamically. See s-finimp.Deep_Tag_Attach and a-tags.RC_Offset.
-
-   --  Here is a simple example of the expansion of a controlled block :
-
-   --    declare
-   --       X : Controlled;
-   --       Y : Controlled := Init;
-   --
-   --       type R is record
-   --          C : Controlled;
-   --       end record;
-   --       W : R;
-   --       Z : R := (C => X);
-   --    begin
-   --       X := Y;
-   --       W := Z;
-   --    end;
-   --
-   --  is expanded into
+   function Make_Finalize_Address_Stmts (Typ : Entity_Id) return List_Id;
+   --  Subsidiary to Make_Finalize_Address_Body, Make_Deep_Array_Body and
+   --  Make_Deep_Record_Body. Generate the following statements:
    --
    --    declare
-   --       _L : System.FI.Finalizable_Ptr;
-
-   --       procedure _Clean is
-   --       begin
-   --          Abort_Defer;
-   --          System.FI.Finalize_List (_L);
-   --          Abort_Undefer;
-   --       end _Clean;
-
-   --       X : Controlled;
-   --       begin
-   --          Abort_Defer;
-   --          Initialize (X);
-   --          Attach_To_Final_List (_L, Finalizable (X), 1);
-   --       at end: Abort_Undefer;
-   --       Y : Controlled := Init;
-   --       Adjust (Y);
-   --       Attach_To_Final_List (_L, Finalizable (Y), 1);
-   --
-   --       type R is record
-   --         _C : Record_Controller;
-   --          C : Controlled;
-   --       end record;
-   --       W : R;
-   --       begin
-   --          Abort_Defer;
-   --          Deep_Initialize (W, _L, 1);
-   --       at end: Abort_Under;
-   --       Z : R := (C => X);
-   --       Deep_Adjust (Z, _L, 1);
-
+   --       type Acc_Typ is access all Typ;
+   --       for Acc_Typ'Storage_Size use 0;
    --    begin
-   --       _Assign (X, Y);
-   --       Deep_Finalize (W, False);
-   --       <save W's final pointers>
-   --       W := Z;
-   --       <restore W's final pointers>
-   --       Deep_Adjust (W, _L, 0);
-   --    at end
-   --       _Clean;
+   --       [Deep_]Finalize (Acc_Typ (V).all);
    --    end;
 
-   function Global_Flist_Ref (Flist_Ref : Node_Id) return Boolean;
-   --  Return True if Flist_Ref refers to a global final list, either the
-   --  object Global_Final_List which is used to attach standalone objects,
-   --  or any of the list controllers associated with library-level access
-   --  to controlled objects.
+   procedure Set_Finalize_Address_For_Node (Node, Fin_Id : Entity_Id)
+     renames Einfo.Entities.Set_Finalization_Master_Node;
+   --  Set the Finalize_Address primitive for the object that has been
+   --  attached to a finalization Master_Node.
 
-   procedure Clean_Simple_Protected_Objects (N : Node_Id);
-   --  Protected objects without entries are not controlled types, and the
-   --  locks have to be released explicitly when such an object goes out
-   --  of scope. Traverse declarations in scope to determine whether such
-   --  objects are present.
+   function Shift_Address_For_Descriptor
+     (Addr   : Node_Id;
+      Typ    : Entity_Id;
+      Op_Nam : Name_Id) return Node_Id
+     with Pre => Is_Array_Type (Typ)
+                   and then not Is_Constrained (Typ)
+                   and then Op_Nam in Name_Op_Add | Name_Op_Subtract;
+   --  Add to Addr, or subtract from Addr, the size of the descriptor of Typ
+
+   ----------------------------------
+   -- Attach_Object_To_Master_Node --
+   ----------------------------------
+
+   procedure Attach_Object_To_Master_Node
+     (Obj_Decl    : Node_Id;
+      Master_Node : Entity_Id)
+   is
+      Loc     : constant Source_Ptr := Sloc (Obj_Decl);
+      Obj_Id  : constant Entity_Id  := Defining_Entity (Obj_Decl);
+      Func_Id : constant Entity_Id  :=
+                  (if Is_Return_Object (Obj_Id)
+                   then Return_Applies_To (Scope (Obj_Id))
+                   else Empty);
+
+      function Build_BIP_Cleanup_Stmts
+        (Func_Id  : Entity_Id;
+         Obj_Addr : Node_Id) return Node_Id;
+      --  Func_Id denotes a build-in-place function. Generate the following
+      --  cleanup code:
+      --
+      --    if BIPallocform > Secondary_Stack'Pos
+      --      and then BIPcollection /= null
+      --    then
+      --       declare
+      --          type Ptr_Typ is access Fun_Typ;
+      --          for Ptr_Typ'Storage_Pool use BIPstoragepool.all;
+      --
+      --       begin
+      --          Free (Ptr_Typ (Obj_Addr));
+      --       end;
+      --    end if;
+      --
+      --  Fun_Typ is the return type of the Func_Id.
+
+      -----------------------------
+      -- Build_BIP_Cleanup_Stmts --
+      -----------------------------
+
+      function Build_BIP_Cleanup_Stmts
+        (Func_Id  : Entity_Id;
+         Obj_Addr : Node_Id) return Node_Id
+      is
+         Alloc_Id    : constant Entity_Id :=
+           Build_In_Place_Formal (Func_Id, BIP_Alloc_Form);
+         Decls       : constant List_Id := New_List;
+         Fin_Coll_Id : constant Entity_Id :=
+           Build_In_Place_Formal (Func_Id, BIP_Collection);
+         Func_Typ    : constant Entity_Id := Etype (Func_Id);
+
+         Cond      : Node_Id;
+         Free_Blk  : Node_Id;
+         Free_Stmt : Node_Id;
+         Pool_Id   : Entity_Id;
+         Ptr_Typ   : Entity_Id;
+
+      begin
+         --  Generate:
+         --    Pool_Id renames BIPstoragepool.all;
+
+         --  This formal is not added on ZFP as those targets do not
+         --  support pools.
+
+         if RTE_Available (RE_Root_Storage_Pool_Ptr) then
+            Pool_Id := Make_Temporary (Loc, 'P');
+
+            Append_To (Decls,
+              Make_Object_Renaming_Declaration (Loc,
+                Defining_Identifier => Pool_Id,
+                Subtype_Mark        =>
+                  New_Occurrence_Of (RTE (RE_Root_Storage_Pool), Loc),
+                Name                =>
+                  Make_Explicit_Dereference (Loc,
+                    New_Occurrence_Of
+                      (Build_In_Place_Formal
+                         (Func_Id, BIP_Storage_Pool), Loc))));
+
+            if Debug_Generated_Code then
+               Set_Debug_Info_Needed (Pool_Id);
+            end if;
+
+         else
+            Pool_Id := Empty;
+         end if;
+
+         --  Create an access type which uses the storage pool of the caller
+
+         --  Generate:
+         --    type Ptr_Typ is access Func_Typ;
+
+         Ptr_Typ := Make_Temporary (Loc, 'P');
+
+         Append_To (Decls,
+           Make_Full_Type_Declaration (Loc,
+             Defining_Identifier => Ptr_Typ,
+             Type_Definition     =>
+               Make_Access_To_Object_Definition (Loc,
+                 Subtype_Indication => New_Occurrence_Of (Func_Typ, Loc))));
+
+         --  Perform minor decoration in order to set the collection and the
+         --  storage pool attributes.
+
+         Mutate_Ekind (Ptr_Typ, E_Access_Type);
+         Set_Finalization_Collection (Ptr_Typ, Fin_Coll_Id);
+         Set_Associated_Storage_Pool (Ptr_Typ, Pool_Id);
+
+         --  Create an explicit free statement. Note that the free uses the
+         --  caller's pool expressed as a renaming.
+
+         Free_Stmt :=
+           Make_Free_Statement (Loc,
+             Expression =>
+               Unchecked_Convert_To (Ptr_Typ, Obj_Addr));
+
+         Set_Storage_Pool (Free_Stmt, Pool_Id);
+
+         --  Create a block to house the dummy type and the instantiation as
+         --  well as to perform the cleanup the temporary.
+
+         --  Generate:
+         --    declare
+         --       <Decls>
+         --    begin
+         --       Free (Ptr_Typ (Obj_Addr));
+         --    end;
+
+         Free_Blk :=
+           Make_Block_Statement (Loc,
+             Declarations               => Decls,
+             Handled_Statement_Sequence =>
+               Make_Handled_Sequence_Of_Statements (Loc,
+                 Statements => New_List (Free_Stmt)));
+
+         --  Generate:
+         --    if BIPallocform > Secondary_Stack'Pos
+         --      and then BIPcollection /= null
+         --    then
+
+         Cond :=
+           Make_And_Then (Loc,
+             Left_Opnd  =>
+               Make_Op_Gt (Loc,
+                 Left_Opnd  => New_Occurrence_Of (Alloc_Id, Loc),
+                 Right_Opnd =>
+                   Make_Integer_Literal (Loc,
+                     UI_From_Int (BIP_Allocation_Form'Pos (Secondary_Stack)))),
+             Right_Opnd =>
+               Make_Op_Ne (Loc,
+                 Left_Opnd  => New_Occurrence_Of (Fin_Coll_Id, Loc),
+                 Right_Opnd => Make_Null (Loc)));
+
+         --  Generate:
+         --    if <Cond> then
+         --       <Free_Blk>
+         --    end if;
+
+         return
+           Make_If_Statement (Loc,
+             Condition       => Cond,
+             Then_Statements => New_List (Free_Blk));
+      end Build_BIP_Cleanup_Stmts;
+
+      --  Local variables
+
+      Fin_Id             : Entity_Id;
+      Master_Node_Attach : Node_Id;
+      Master_Node_Ins    : Node_Id;
+      Obj_Ref            : Node_Id;
+      Obj_Typ            : Entity_Id;
+
+      --  Start of processing for Attach_Object_To_Master_Node
+
+   begin
+      --  Finalize_Address is not generated in CodePeer mode because the
+      --  body contains address arithmetic. So we don't want to generate
+      --  the attach in this case.
+
+      if CodePeer_Mode then
+         return;
+      end if;
+
+      --  When the object is initialized by an aggregate, the attachment must
+      --  occur after the last aggregate assignment takes place; only then is
+      --  the object considered initialized. Likewise if it is initialized by
+      --  a build-in-place call: we must attach only after the call.
+
+      if Ekind (Obj_Id) in E_Constant | E_Variable then
+         if Present (Last_Aggregate_Assignment (Obj_Id)) then
+            Master_Node_Ins := Last_Aggregate_Assignment (Obj_Id);
+         elsif Present (BIP_Initialization_Call (Obj_Id)) then
+            Master_Node_Ins := BIP_Initialization_Call (Obj_Id);
+         else
+            Master_Node_Ins := Obj_Decl;
+         end if;
+
+      else
+         Master_Node_Ins := Obj_Decl;
+      end if;
+
+      --  Handle the object type and the reference to the object
+
+      Obj_Ref := New_Occurrence_Of (Obj_Id, Loc);
+      Obj_Typ := Etype (Obj_Id);
+      if not Is_Class_Wide_Type (Obj_Typ) then
+         Obj_Typ := Base_Type (Obj_Typ);
+      end if;
+
+      if Is_Access_Type (Obj_Typ) then
+         Obj_Ref := Make_Explicit_Dereference (Loc, Obj_Ref);
+         Obj_Typ := Available_View (Designated_Type (Obj_Typ));
+      end if;
+
+      --  If we are dealing with a return object of a build-in-place function
+      --  and its allocation has been done in the function, we additionally
+      --  need to detach it from the caller's finalization collection in order
+      --  to prevent double finalization.
+
+      if Present (Func_Id)
+        and then Is_Build_In_Place_Function (Func_Id)
+        and then Needs_BIP_Collection (Func_Id)
+      then
+         declare
+            Ptr_Typ   : constant Node_Id   := Make_Temporary (Loc, 'P');
+            Param     : constant Entity_Id :=
+                          Make_Defining_Identifier (Loc, Name_V);
+
+            Fin_Body  : Node_Id;
+            Fin_Stmts : List_Id;
+
+         begin
+            Fin_Stmts := Make_Finalize_Address_Stmts (Obj_Typ);
+
+            Append_To (Fin_Stmts,
+              Build_BIP_Cleanup_Stmts
+                (Func_Id, New_Occurrence_Of (Param, Loc)));
+
+            Fin_Id :=
+              Make_Defining_Identifier (Loc,
+                Make_TSS_Name_Local
+                  (Obj_Typ, TSS_Finalize_Address));
+
+            Fin_Body :=
+              Make_Subprogram_Body (Loc,
+                Specification =>
+                  Make_Procedure_Specification (Loc,
+                    Defining_Unit_Name       => Fin_Id,
+                    Parameter_Specifications => New_List (
+                      Make_Parameter_Specification (Loc,
+                        Defining_Identifier => Param,
+                        Parameter_Type      =>
+                          New_Occurrence_Of (RTE (RE_Address), Loc)))),
+
+                Declarations => New_List (
+                  Make_Full_Type_Declaration (Loc,
+                    Defining_Identifier => Ptr_Typ,
+                    Type_Definition     =>
+                      Make_Access_To_Object_Definition (Loc,
+                        All_Present        => True,
+                        Subtype_Indication =>
+                          New_Occurrence_Of (Obj_Typ, Loc)))),
+
+                Handled_Statement_Sequence =>
+                  Make_Handled_Sequence_Of_Statements (Loc,
+                    Statements => Fin_Stmts));
+
+            Insert_After_And_Analyze
+              (Master_Node_Ins, Fin_Body, Suppress => All_Checks);
+
+            Master_Node_Ins := Fin_Body;
+         end;
+
+      else
+         Fin_Id := Finalize_Address (Obj_Typ);
+
+         if No (Fin_Id) and then Ekind (Obj_Typ) = E_Class_Wide_Subtype then
+            Fin_Id := TSS (Obj_Typ, TSS_Finalize_Address);
+         end if;
+      end if;
+
+      --  Now build the attachment call that will initialize the object's
+      --  Master_Node using the object's address and finalization procedure.
+
+      Master_Node_Attach :=
+        Make_Procedure_Call_Statement (Loc,
+          Name                   =>
+            New_Occurrence_Of (RTE (RE_Attach_Object_To_Node), Loc),
+          Parameter_Associations => New_List (
+            Make_Address_For_Finalize (Loc, Obj_Ref, Obj_Typ),
+            Make_Attribute_Reference (Loc,
+              Prefix         =>
+                New_Occurrence_Of (Fin_Id, Loc),
+              Attribute_Name => Name_Unrestricted_Access),
+            New_Occurrence_Of (Master_Node, Loc)));
+
+      Set_Finalize_Address_For_Node (Master_Node, Fin_Id);
+
+      --  Propagate the Ghost policy from the procedure to the node
+
+      Set_Is_Ignored_Ghost_Entity
+        (Master_Node, Is_Ignored_Ghost_Entity (Fin_Id));
+
+      Insert_After_And_Analyze
+        (Master_Node_Ins, Master_Node_Attach, Suppress => All_Checks);
+   end Attach_Object_To_Master_Node;
+
+   ------------------------------------
+   -- Allows_Finalization_Collection --
+   ------------------------------------
+
+   function Allows_Finalization_Collection (Typ : Entity_Id) return Boolean is
+      function In_Deallocation_Instance (E : Entity_Id) return Boolean;
+      --  Determine whether entity E is inside a wrapper package created for
+      --  an instance of Ada.Unchecked_Deallocation.
+
+      ------------------------------
+      -- In_Deallocation_Instance --
+      ------------------------------
+
+      function In_Deallocation_Instance (E : Entity_Id) return Boolean is
+         Pkg : constant Entity_Id := Scope (E);
+         Par : Node_Id := Empty;
+
+      begin
+         if Ekind (Pkg) = E_Package
+           and then Present (Related_Instance (Pkg))
+           and then Ekind (Related_Instance (Pkg)) = E_Procedure
+         then
+            Par := Generic_Parent (Parent (Related_Instance (Pkg)));
+
+            return
+              Present (Par)
+                and then Chars (Par) = Name_Unchecked_Deallocation
+                and then Chars (Scope (Par)) = Name_Ada
+                and then Scope (Scope (Par)) = Standard_Standard;
+         end if;
+
+         return False;
+      end In_Deallocation_Instance;
+
+      --  Local variables
+
+      Desig_Typ : constant Entity_Id := Designated_Type (Typ);
+      Ptr_Typ   : constant Entity_Id :=
+                    Root_Type_Of_Full_View (Base_Type (Typ));
+
+   --  Start of processing for Allows_Finalization_Collection
+
+   begin
+      --  Certain run-time configurations and targets do not provide support
+      --  for controlled types and therefore do not need collections.
+
+      if Restriction_Active (No_Finalization) then
+         return False;
+
+      --  Do not consider C and C++ types since it is assumed that the non-Ada
+      --  side will handle their cleanup.
+
+      elsif Convention (Desig_Typ) = Convention_C
+        or else Convention (Desig_Typ) = Convention_CPP
+      then
+         return False;
+
+      --  Do not consider controlled types with relaxed finalization
+
+      elsif Has_Relaxed_Finalization (Desig_Typ) then
+         return False;
+
+      --  Do not consider an access type that returns on the secondary stack
+
+      elsif Present (Associated_Storage_Pool (Ptr_Typ))
+        and then Is_RTE (Associated_Storage_Pool (Ptr_Typ), RE_SS_Pool)
+      then
+         return False;
+
+      --  Do not consider an access type that can never allocate an object
+
+      elsif No_Pool_Assigned (Ptr_Typ) then
+         return False;
+
+      --  Do not consider an access type coming from an Unchecked_Deallocation
+      --  instance. Even though the designated type may be controlled, the
+      --  access type will never participate in any allocations.
+
+      elsif In_Deallocation_Instance (Ptr_Typ) then
+         return False;
+
+      --  Do not consider a non-library access type when No_Nested_Finalization
+      --  is in effect, because finalization collections are controlled objects
+      --  and, if created, will violate the restriction.
+
+      elsif Restriction_Active (No_Nested_Finalization)
+        and then not Is_Library_Level_Entity (Ptr_Typ)
+      then
+         return False;
+
+      --  Do not consider an access type subject to pragma No_Heap_Finalization
+      --  because objects allocated through such a type are not to be finalized
+      --  when the access type goes out of scope.
+
+      elsif No_Heap_Finalization (Ptr_Typ) then
+         return False;
+
+      --  Do not create finalization collections in GNATprove mode because this
+      --  causes unwanted extra expansion. Compilation in this mode must always
+      --  keep the tree as close as possible to the original sources.
+
+      elsif GNATprove_Mode then
+         return False;
+
+      --  Otherwise the access type may use a finalization collection
+
+      else
+         return True;
+      end if;
+   end Allows_Finalization_Collection;
+
+   --------------------------------
+   -- Build_Anonymous_Collection --
+   --------------------------------
+
+   procedure Build_Anonymous_Collection (Ptr_Typ : Entity_Id) is
+      function Create_Anonymous_Collection
+        (Desig_Typ : Entity_Id;
+         Unit_Id   : Entity_Id;
+         Unit_Decl : Node_Id) return Entity_Id;
+      --  Create a new anonymous collection for access type Ptr_Typ with
+      --  designated type Desig_Typ. The declaration of the collection and
+      --  its initialization are inserted in the declarative part of unit
+      --  Unit_Decl. Unit_Id is the entity of Unit_Decl.
+
+      function Current_Anonymous_Collection
+        (Desig_Typ : Entity_Id;
+         Unit_Id   : Entity_Id) return Entity_Id;
+      --  Find an anonymous collection declared in unit Unit_Id which services
+      --  designated type Desig_Typ. If there is none, return Empty.
+
+      ---------------------------------
+      -- Create_Anonymous_Collection --
+      ---------------------------------
+
+      function Create_Anonymous_Collection
+        (Desig_Typ : Entity_Id;
+         Unit_Id   : Entity_Id;
+         Unit_Decl : Node_Id) return Entity_Id
+      is
+         Loc : constant Source_Ptr := Sloc (Unit_Id);
+
+         All_FCs   : Elist_Id;
+         Decls     : List_Id;
+         FC_Decl   : Node_Id;
+         FC_Id     : Entity_Id;
+         Unit_Spec : Node_Id;
+
+      begin
+         --  Generate:
+         --    <FC_Id> : Finalization_Collection;
+
+         FC_Id := Make_Temporary (Loc, 'A');
+
+         FC_Decl :=
+           Make_Object_Declaration (Loc,
+             Defining_Identifier => FC_Id,
+             Object_Definition   =>
+               New_Occurrence_Of (RTE (RE_Finalization_Collection), Loc));
+
+         --  Find the declarative list of the unit
+
+         if Nkind (Unit_Decl) = N_Package_Declaration then
+            Unit_Spec := Specification (Unit_Decl);
+            Decls     := Visible_Declarations (Unit_Spec);
+
+            if No (Decls) then
+               Decls := New_List;
+               Set_Visible_Declarations (Unit_Spec, Decls);
+            end if;
+
+         --  Package body or subprogram case
+
+         --  ??? A subprogram spec or body that acts as a compilation unit may
+         --  contain a formal parameter of an anonymous access-to-controlled
+         --  type initialized by an allocator.
+
+         --    procedure Comp_Unit_Proc (Param : access Ctrl := new Ctrl);
+
+         --  There is no suitable place to create the collection because the
+         --  subprogram is not in a declarative list.
+
+         else
+            Decls := Declarations (Unit_Decl);
+
+            if No (Decls) then
+               Decls := New_List;
+               Set_Declarations (Unit_Decl, Decls);
+            end if;
+         end if;
+
+         Prepend_To (Decls, FC_Decl);
+
+         --  Use the scope of the unit when analyzing the declaration of the
+         --  collection and its initialization actions.
+
+         Push_Scope (Unit_Id);
+         Analyze (FC_Decl);
+         Pop_Scope;
+
+         --  Mark the collection as servicing this specific designated type
+
+         Set_Anonymous_Designated_Type (FC_Id, Desig_Typ);
+
+         --  Include it in the list of existing anonymous collections which
+         --  appear in this unit. This effectively creates a mapping between
+         --  collections and designated types, which in turn allows for the
+         --  reuse of collections on a per-unit basis.
+
+         All_FCs := Anonymous_Collections (Unit_Id);
+
+         if No (All_FCs) then
+            All_FCs := New_Elmt_List;
+            Set_Anonymous_Collections (Unit_Id, All_FCs);
+         end if;
+
+         Prepend_Elmt (FC_Id, All_FCs);
+
+         return FC_Id;
+      end Create_Anonymous_Collection;
+
+      ----------------------------------
+      -- Current_Anonymous_Collection --
+      ----------------------------------
+
+      function Current_Anonymous_Collection
+        (Desig_Typ : Entity_Id;
+         Unit_Id   : Entity_Id) return Entity_Id
+      is
+         All_FCs : constant Elist_Id := Anonymous_Collections (Unit_Id);
+         FC_Elmt : Elmt_Id;
+         FC_Id   : Entity_Id;
+
+      begin
+         --  Inspect the list of anonymous collections declared within the unit
+         --  looking for an existing collection which services the designated
+         --  type.
+
+         if Present (All_FCs) then
+            FC_Elmt := First_Elmt (All_FCs);
+            while Present (FC_Elmt) loop
+               FC_Id := Node (FC_Elmt);
+
+               --  The current collection services the same designated type.
+               --  As a result, the collection can be reused and associated
+               --  with another anonymous access-to-controlled type.
+
+               if Anonymous_Designated_Type (FC_Id) = Desig_Typ then
+                  return FC_Id;
+               end if;
+
+               Next_Elmt (FC_Elmt);
+            end loop;
+         end if;
+
+         return Empty;
+      end Current_Anonymous_Collection;
+
+      --  Local variables
+
+      Desig_Typ : Entity_Id;
+      FC_Id     : Entity_Id;
+      Priv_View : Entity_Id;
+      Scop      : Entity_Id;
+      Unit_Decl : Node_Id;
+      Unit_Id   : Entity_Id;
+
+   --  Start of processing for Build_Anonymous_Collection
+
+   begin
+      --  Nothing to do if the circumstances do not allow for a finalization
+      --  collection.
+
+      if not Allows_Finalization_Collection (Ptr_Typ) then
+         return;
+      end if;
+
+      Unit_Decl := Unit (Cunit (Current_Sem_Unit));
+      Unit_Id   := Unique_Defining_Entity (Unit_Decl);
+
+      --  The compilation unit is a package instantiation. In this case the
+      --  anonymous collection is associated with the package spec, as both
+      --  the spec and body appear at the same level.
+
+      if Nkind (Unit_Decl) = N_Package_Body
+        and then Nkind (Original_Node (Unit_Decl)) = N_Package_Instantiation
+      then
+         Unit_Id   := Corresponding_Spec (Unit_Decl);
+         Unit_Decl := Unit_Declaration_Node (Unit_Id);
+      end if;
+
+      --  Use the initial declaration of the designated type when it denotes
+      --  the full view of an incomplete or private type. This ensures that
+      --  types with one and two views are treated the same.
+
+      Desig_Typ := Directly_Designated_Type (Ptr_Typ);
+      Priv_View := Incomplete_Or_Partial_View (Desig_Typ);
+
+      if Present (Priv_View) then
+         Desig_Typ := Priv_View;
+      end if;
+
+      --  For a designated type not declared at library level, we cannot create
+      --  a finalization collection attached to an outer unit since this would
+      --  generate dangling references to the dynamic scope through access-to-
+      --  procedure values designating the local Finalize_Address primitive.
+
+      Scop := Enclosing_Dynamic_Scope (Desig_Typ);
+      if Scop /= Standard_Standard
+        and then Scope_Depth (Scop) > Scope_Depth (Unit_Id)
+      then
+         return;
+      end if;
+
+      --  For the access result type of a function that is a library unit,
+      --  we cannot create a finalization collection attached to the unit as
+      --  this would cause premature finalization of objects created through
+      --  the access result type, which may be returned from the function.
+
+      if Is_Local_Anonymous_Access (Ptr_Typ)
+        and then Ekind (Unit_Id) = E_Function
+        and then Parent (Ptr_Typ) =
+                   Result_Definition (Subprogram_Specification (Unit_Id))
+      then
+         return;
+      end if;
+
+      --  Determine whether the current semantic unit already has an anonymous
+      --  collection which services the designated type.
+
+      FC_Id := Current_Anonymous_Collection (Desig_Typ, Unit_Id);
+
+      --  If this is not the case, create a new collection
+
+      if No (FC_Id) then
+         FC_Id := Create_Anonymous_Collection (Desig_Typ, Unit_Id, Unit_Decl);
+      end if;
+
+      Set_Finalization_Collection (Ptr_Typ, FC_Id);
+   end Build_Anonymous_Collection;
 
    ----------------------------
    -- Build_Array_Deep_Procs --
@@ -388,25 +1350,175 @@ package body Exp_Ch7 is
    procedure Build_Array_Deep_Procs (Typ : Entity_Id) is
    begin
       Set_TSS (Typ,
-        Make_Deep_Proc (
-          Prim  => Initialize_Case,
-          Typ   => Typ,
-          Stmts => Make_Deep_Array_Body (Initialize_Case, Typ)));
+        Make_Deep_Proc
+          (Prim  => Initialize_Case,
+           Typ   => Typ,
+           Stmts => Make_Deep_Array_Body (Initialize_Case, Typ)));
 
       if not Is_Inherently_Limited_Type (Typ) then
          Set_TSS (Typ,
-           Make_Deep_Proc (
-             Prim  => Adjust_Case,
-             Typ   => Typ,
-             Stmts => Make_Deep_Array_Body (Adjust_Case, Typ)));
+           Make_Deep_Proc
+             (Prim  => Adjust_Case,
+              Typ   => Typ,
+              Stmts => Make_Deep_Array_Body (Adjust_Case, Typ)));
       end if;
 
-      Set_TSS (Typ,
-        Make_Deep_Proc (
-          Prim  => Finalize_Case,
-          Typ   => Typ,
-          Stmts => Make_Deep_Array_Body (Finalize_Case, Typ)));
+      --  Do not generate Deep_Finalize and Finalize_Address if finalization is
+      --  suppressed since these routine will not be used.
+
+      if not Restriction_Active (No_Finalization) then
+         Set_TSS (Typ,
+           Make_Deep_Proc
+             (Prim  => Finalize_Case,
+              Typ   => Typ,
+              Stmts => Make_Deep_Array_Body (Finalize_Case, Typ)));
+
+         --  Create TSS primitive Finalize_Address (unless CodePeer_Mode)
+
+         if not CodePeer_Mode then
+            Set_TSS (Typ,
+              Make_Deep_Proc
+                (Prim  => Address_Case,
+                 Typ   => Typ,
+                 Stmts => Make_Deep_Array_Body (Address_Case, Typ)));
+         end if;
+      end if;
    end Build_Array_Deep_Procs;
+
+   ------------------------------
+   -- Build_Cleanup_Statements --
+   ------------------------------
+
+   function Build_Cleanup_Statements
+     (N                  : Node_Id;
+      Additional_Cleanup : List_Id) return List_Id
+   is
+      Is_Asynchronous_Call : constant Boolean :=
+        Nkind (N) = N_Block_Statement and then Is_Asynchronous_Call_Block (N);
+      Is_Master : constant Boolean :=
+        Nkind (N) /= N_Entry_Body and then Is_Task_Master (N);
+      Is_Protected_Subp_Body : constant Boolean :=
+        Nkind (N) = N_Subprogram_Body
+        and then Is_Protected_Subprogram_Body (N);
+      Is_Task_Allocation : constant Boolean :=
+        Nkind (N) = N_Block_Statement and then Is_Task_Allocation_Block (N);
+      Is_Task_Body : constant Boolean :=
+        Nkind (Original_Node (N)) = N_Task_Body;
+
+      Loc   : constant Source_Ptr := Sloc (N);
+      Stmts : constant List_Id    := New_List;
+
+   begin
+      if Is_Task_Body then
+         if Restricted_Profile then
+            Append_To (Stmts,
+              Build_Runtime_Call (Loc, RE_Complete_Restricted_Task));
+         else
+            Append_To (Stmts, Build_Runtime_Call (Loc, RE_Complete_Task));
+         end if;
+
+      elsif Is_Master then
+         if Restriction_Active (No_Task_Hierarchy) = False then
+            Append_To (Stmts, Build_Runtime_Call (Loc, RE_Complete_Master));
+         end if;
+
+      --  Add statements to undefer abort.
+
+      elsif Is_Protected_Subp_Body then
+         if Abort_Allowed then
+            Append_To (Stmts, Build_Runtime_Call (Loc, RE_Abort_Undefer));
+         end if;
+
+      --  Add a call to Expunge_Unactivated_Tasks for dynamically allocated
+      --  tasks. Other unactivated tasks are completed by Complete_Task or
+      --  Complete_Master.
+
+      --  NOTE: The generated code references _chain, a local object
+
+      elsif Is_Task_Allocation then
+
+         --  Generate:
+         --     Expunge_Unactivated_Tasks (_chain);
+
+         --  where _chain is the list of tasks created by the allocator but not
+         --  yet activated. This list will be empty unless the block completes
+         --  abnormally.
+
+         Append_To (Stmts,
+           Make_Procedure_Call_Statement (Loc,
+             Name =>
+               New_Occurrence_Of
+                 (RTE (RE_Expunge_Unactivated_Tasks), Loc),
+             Parameter_Associations => New_List (
+               New_Occurrence_Of (Activation_Chain_Entity (N), Loc))));
+
+      --  Attempt to cancel an asynchronous entry call whenever the block which
+      --  contains the abortable part is exited.
+
+      --  NOTE: The generated code references Cnn, a local object
+
+      elsif Is_Asynchronous_Call then
+         declare
+            Cancel_Param : constant Entity_Id :=
+                             Entry_Cancel_Parameter (Entity (Identifier (N)));
+
+         begin
+            --  If it is of type Communication_Block, this must be a protected
+            --  entry call. Generate:
+
+            --    if Enqueued (Cancel_Param) then
+            --       Cancel_Protected_Entry_Call (Cancel_Param);
+            --    end if;
+
+            if Is_RTE (Etype (Cancel_Param), RE_Communication_Block) then
+               Append_To (Stmts,
+                 Make_If_Statement (Loc,
+                   Condition =>
+                     Make_Function_Call (Loc,
+                       Name                   =>
+                         New_Occurrence_Of (RTE (RE_Enqueued), Loc),
+                       Parameter_Associations => New_List (
+                         New_Occurrence_Of (Cancel_Param, Loc))),
+
+                   Then_Statements => New_List (
+                     Make_Procedure_Call_Statement (Loc,
+                       Name =>
+                         New_Occurrence_Of
+                           (RTE (RE_Cancel_Protected_Entry_Call), Loc),
+                         Parameter_Associations => New_List (
+                           New_Occurrence_Of (Cancel_Param, Loc))))));
+
+            --  Asynchronous delay, generate:
+            --    Cancel_Async_Delay (Cancel_Param);
+
+            elsif Is_RTE (Etype (Cancel_Param), RE_Delay_Block) then
+               Append_To (Stmts,
+                 Make_Procedure_Call_Statement (Loc,
+                   Name                   =>
+                     New_Occurrence_Of (RTE (RE_Cancel_Async_Delay), Loc),
+                   Parameter_Associations => New_List (
+                     Make_Attribute_Reference (Loc,
+                       Prefix         =>
+                         New_Occurrence_Of (Cancel_Param, Loc),
+                       Attribute_Name => Name_Unchecked_Access))));
+
+            --  Task entry call, generate:
+            --    Cancel_Task_Entry_Call (Cancel_Param);
+
+            else
+               Append_To (Stmts,
+                 Make_Procedure_Call_Statement (Loc,
+                   Name                   =>
+                     New_Occurrence_Of (RTE (RE_Cancel_Task_Entry_Call), Loc),
+                   Parameter_Associations => New_List (
+                     New_Occurrence_Of (Cancel_Param, Loc))));
+            end if;
+         end;
+      end if;
+
+      Append_List_To (Stmts, Additional_Cleanup);
+      return Stmts;
+   end Build_Cleanup_Statements;
 
    -----------------------------
    -- Build_Controlling_Procs --
@@ -416,63 +1528,1769 @@ package body Exp_Ch7 is
    begin
       if Is_Array_Type (Typ) then
          Build_Array_Deep_Procs (Typ);
-
       else pragma Assert (Is_Record_Type (Typ));
          Build_Record_Deep_Procs (Typ);
       end if;
    end Build_Controlling_Procs;
 
-   ----------------------
-   -- Build_Final_List --
-   ----------------------
+   -----------------------------
+   -- Build_Exception_Handler --
+   -----------------------------
 
-   procedure Build_Final_List (N : Node_Id; Typ : Entity_Id) is
-      Loc  : constant Source_Ptr := Sloc (N);
-      Decl : Node_Id;
+   function Build_Exception_Handler
+     (Data        : Finalization_Exception_Data;
+      For_Library : Boolean := False) return Node_Id
+   is
+      Actuals      : List_Id;
+      Proc_To_Call : Entity_Id;
+      Except       : Node_Id;
+      Stmts        : List_Id;
 
    begin
-      Set_Associated_Final_Chain (Typ,
-        Make_Defining_Identifier (Loc,
-          New_External_Name (Chars (Typ), 'L')));
+      pragma Assert (Present (Data.Raised_Id));
 
-      Decl :=
-        Make_Object_Declaration (Loc,
-          Defining_Identifier =>
-             Associated_Final_Chain (Typ),
-          Object_Definition   =>
-            New_Reference_To
-              (RTE (RE_List_Controller), Loc));
-
-      --  If the type is declared in a package declaration and designates a
-      --  Taft amendment type that requires finalization, place declaration
-      --  of finalization list in the body, because no client of the package
-      --  can create objects of the type and thus make use of this list. This
-      --  ensures the tree for the spec is identical whenever it is compiled.
-
-      if Has_Completion_In_Body (Directly_Designated_Type (Typ))
-        and then In_Package_Body (Current_Scope)
-        and then Nkind (Unit (Cunit (Current_Sem_Unit))) = N_Package_Body
-        and then
-          Nkind (Parent (Declaration_Node (Typ))) = N_Package_Specification
+      if Exception_Extra_Info
+        or else (For_Library and not Restricted_Profile)
       then
-         Insert_Action (Parent (Designated_Type (Typ)), Decl);
+         if Exception_Extra_Info then
 
-      --  The type may have been frozen already, and this is a late freezing
-      --  action, in which case the declaration must be elaborated at once.
-      --  If the call is for an allocator, the chain must also be created now,
-      --  because the freezing of the type does not build one. Otherwise, the
-      --  declaration is one of the freezing actions for a user-defined type.
+            --  Generate:
 
-      elsif Is_Frozen (Typ)
-        or else (Nkind (N) = N_Allocator
-                  and then Ekind (Etype (N)) = E_Anonymous_Access_Type)
-      then
-         Insert_Action (N, Decl);
+            --    Get_Current_Excep.all
+
+            Except :=
+              Make_Function_Call (Data.Loc,
+                Name =>
+                  Make_Explicit_Dereference (Data.Loc,
+                    Prefix =>
+                      New_Occurrence_Of
+                        (RTE (RE_Get_Current_Excep), Data.Loc)));
+
+         else
+            --  Generate:
+
+            --    null
+
+            Except := Make_Null (Data.Loc);
+         end if;
+
+         if For_Library and then not Restricted_Profile then
+            Proc_To_Call := RTE (RE_Save_Library_Occurrence);
+            Actuals := New_List (Except);
+
+         else
+            Proc_To_Call := RTE (RE_Save_Occurrence);
+
+            --  The dereference occurs only when Exception_Extra_Info is true,
+            --  and therefore Except is not null.
+
+            Actuals :=
+              New_List (
+                New_Occurrence_Of (Data.E_Id, Data.Loc),
+                Make_Explicit_Dereference (Data.Loc, Except));
+         end if;
+
+         --  Generate:
+
+         --    when others =>
+         --       if not Raised_Id then
+         --          Raised_Id := True;
+
+         --          Save_Occurrence (E_Id, Get_Current_Excep.all.all);
+         --            or
+         --          Save_Library_Occurrence (Get_Current_Excep.all);
+         --       end if;
+
+         Stmts :=
+           New_List (
+             Make_If_Statement (Data.Loc,
+               Condition       =>
+                 Make_Op_Not (Data.Loc,
+                   Right_Opnd => New_Occurrence_Of (Data.Raised_Id, Data.Loc)),
+
+               Then_Statements => New_List (
+                 Make_Assignment_Statement (Data.Loc,
+                   Name       => New_Occurrence_Of (Data.Raised_Id, Data.Loc),
+                   Expression => New_Occurrence_Of (Standard_True, Data.Loc)),
+
+                 Make_Procedure_Call_Statement (Data.Loc,
+                   Name                   =>
+                     New_Occurrence_Of (Proc_To_Call, Data.Loc),
+                   Parameter_Associations => Actuals))));
 
       else
-         Append_Freeze_Action (Typ, Decl);
+         --  Generate:
+
+         --    Raised_Id := True;
+
+         Stmts := New_List (
+           Make_Assignment_Statement (Data.Loc,
+             Name       => New_Occurrence_Of (Data.Raised_Id, Data.Loc),
+             Expression => New_Occurrence_Of (Standard_True, Data.Loc)));
       end if;
-   end Build_Final_List;
+
+      --  Generate:
+
+      --    when others =>
+
+      return
+        Make_Exception_Handler (Data.Loc,
+          Exception_Choices => New_List (Make_Others_Choice (Data.Loc)),
+          Statements        => Stmts);
+   end Build_Exception_Handler;
+
+   -----------------------------------
+   -- Build_Finalization_Collection --
+   -----------------------------------
+
+   procedure Build_Finalization_Collection
+     (Typ            : Entity_Id;
+      For_Lib_Level  : Boolean   := False;
+      For_Private    : Boolean   := False;
+      Context_Scope  : Entity_Id := Empty;
+      Insertion_Node : Node_Id   := Empty)
+   is
+      Ptr_Typ : constant Entity_Id := Root_Type_Of_Full_View (Base_Type (Typ));
+      --  Finalization collections built for named access types are associated
+      --  with the full view (if applicable) as a consequence of freezing. The
+      --  full view criteria does not apply to anonymous access types because
+      --  those cannot have a private and a full view.
+
+   --  Start of processing for Build_Finalization_Collection
+
+   begin
+      --  Nothing to do if the circumstances do not allow for a finalization
+      --  collection.
+
+      if not Allows_Finalization_Collection (Typ) then
+         return;
+
+      --  Various machinery such as freezing may have already created a
+      --  finalization collection.
+
+      elsif Present (Finalization_Collection (Ptr_Typ)) then
+         return;
+      end if;
+
+      declare
+         Actions : constant List_Id    := New_List;
+         Loc     : constant Source_Ptr := Sloc (Ptr_Typ);
+
+         Fin_Coll_Id : Entity_Id;
+         Pool_Id     : Entity_Id;
+
+      begin
+         --  Source access types use fixed names since the collection will be
+         --  inserted in the same source unit only once. The only exception to
+         --  this are instances using the same access type as generic actual.
+
+         if Comes_From_Source (Ptr_Typ) and then not Inside_A_Generic then
+            Fin_Coll_Id :=
+              Make_Defining_Identifier (Loc,
+                Chars => New_External_Name (Chars (Ptr_Typ), "FC"));
+
+         --  Internally generated access types use temporaries as their names
+         --  due to possible collision with identical names coming from other
+         --  packages.
+
+         else
+            Fin_Coll_Id := Make_Temporary (Loc, 'F');
+         end if;
+
+         Set_Finalization_Collection (Ptr_Typ, Fin_Coll_Id);
+
+         --  Generate:
+         --    <Ptr_Typ>FC : aliased Finalization_Collection;
+
+         Append_To (Actions,
+           Make_Object_Declaration (Loc,
+             Defining_Identifier => Fin_Coll_Id,
+             Aliased_Present     => True,
+             Object_Definition   =>
+               New_Occurrence_Of (RTE (RE_Finalization_Collection), Loc)));
+
+         if Debug_Generated_Code then
+            Set_Debug_Info_Needed (Fin_Coll_Id);
+         end if;
+
+         --  Set the associated pool and primitive Finalize_Address of the new
+         --  finalization collection.
+
+         --  The access type has a user-defined storage pool, use it
+
+         if Present (Associated_Storage_Pool (Ptr_Typ)) then
+            Pool_Id := Associated_Storage_Pool (Ptr_Typ);
+
+         --  Otherwise the default choice is the global storage pool
+
+         else
+            Pool_Id := RTE (RE_Global_Pool_Object);
+            Set_Associated_Storage_Pool (Ptr_Typ, Pool_Id);
+         end if;
+
+         --  A finalization collection created for an access designating a type
+         --  with private components is inserted before a context-dependent
+         --  node.
+
+         if For_Private then
+
+            --  At this point both the scope of the context and the insertion
+            --  mode must be known.
+
+            pragma Assert (Present (Context_Scope));
+            pragma Assert (Present (Insertion_Node));
+
+            Push_Scope (Context_Scope);
+
+            --  Treat use clauses as declarations and insert directly in front
+            --  of them.
+
+            if Nkind (Insertion_Node) in
+                 N_Use_Package_Clause | N_Use_Type_Clause
+            then
+               Insert_List_Before_And_Analyze (Insertion_Node, Actions);
+            else
+               Insert_Actions (Insertion_Node, Actions);
+            end if;
+
+            Pop_Scope;
+
+         --  The finalization collection belongs to an access type related
+         --  to a build-in-place function call used to initialize a library
+         --  level object. The collection must be inserted in front of the
+         --  access type declaration denoted by Insertion_Node.
+
+         elsif For_Lib_Level then
+            pragma Assert (Present (Insertion_Node));
+            Insert_Actions (Insertion_Node, Actions);
+
+         --  Otherwise the finalization collection and its initialization
+         --  become a part of the freeze node.
+
+         else
+            Append_Freeze_Actions (Ptr_Typ, Actions);
+         end if;
+
+         Analyze_List (Actions);
+
+         --  When the type the finalization collection is being generated for
+         --  was created to store a 'Old object, then mark it as such so its
+         --  finalization can be delayed until after postconditions have been
+         --  checked.
+
+         if Stores_Attribute_Old_Prefix (Ptr_Typ) then
+            Set_Stores_Attribute_Old_Prefix (Fin_Coll_Id);
+         end if;
+      end;
+   end Build_Finalization_Collection;
+
+   ---------------------
+   -- Build_Finalizer --
+   ---------------------
+
+   procedure Build_Finalizer
+     (N                 : Node_Id;
+      Clean_Stmts       : List_Id;
+      Mark_Id           : Entity_Id;
+      Defer_Abort       : Boolean;
+      Fin_Id            : out Entity_Id)
+   is
+      Acts_As_Clean    : constant Boolean :=
+                           Present (Mark_Id)
+                             or else
+                               (Present (Clean_Stmts)
+                                 and then Is_Non_Empty_List (Clean_Stmts));
+
+      For_Package_Body : constant Boolean := Nkind (N) = N_Package_Body;
+      For_Package_Spec : constant Boolean := Nkind (N) = N_Package_Declaration;
+      For_Package      : constant Boolean :=
+                           For_Package_Body or else For_Package_Spec;
+      Loc              : constant Source_Ptr := Sloc (N);
+
+      --  NOTE: Local variable declarations are conservative and do not create
+      --  structures right from the start. Entities and lists are created once
+      --  it has been established that N has at least one controlled object.
+
+      Count : Nat := 0;
+      --  Holds the number of controlled objects encountered so far
+
+      Decls : List_Id := No_List;
+      --  Declarative region of N (if available). If N is a package declaration
+      --  Decls denotes the visible declarations.
+
+      Finalizer_Data : Finalization_Exception_Data;
+      --  Data for the exception
+
+      Finalizer_Decls : List_Id := No_List;
+      --  Local variable declarations
+
+      Finalization_Master : Entity_Id;
+      --  The Finalization Master object
+
+      Finalizer_Stmts : List_Id := No_List;
+      --  The statement list of the finalizer body
+
+      Has_Strict_Ctrl_Objs : Boolean := False;
+      --  A general flag which indicates whether N has at least one controlled
+      --  object with strict semantics for finalization.
+
+      Has_Tagged_Types : Boolean := False;
+      --  A general flag which indicates whether N has at least one library-
+      --  level tagged type declaration.
+
+      HSS : Node_Id := Empty;
+      --  The sequence of statements of N (if available)
+
+      Prev_At_End : Entity_Id := Empty;
+      --  The previous at end procedure of the handled statements block of N
+
+      Priv_Decls : List_Id := No_List;
+      --  The private declarations of N if N is a package declaration
+
+      Spec_Id    : Entity_Id := Empty;
+      Stmts      : List_Id   := No_List;
+
+      Tagged_Type_Stmts : List_Id := No_List;
+      --  Contains calls to Ada.Tags.Unregister_Tag for all library-level
+      --  tagged types found in N.
+
+      -----------------------
+      -- Local subprograms --
+      -----------------------
+
+      procedure Build_Components;
+      --  Create all entites and initialize all lists used in the creation of
+      --  the finalizer.
+
+      procedure Create_Finalizer;
+      --  Create the spec and body of the finalizer and insert them in the
+      --  proper place in the tree depending on the context.
+
+      function Has_Ctrl_Objs return Boolean is (Count > 0);
+      --  Return true if N contains a least one controlled object
+
+      function New_Finalizer_Name
+        (Spec_Id : Node_Id; For_Spec : Boolean) return Name_Id;
+      --  Create a fully qualified name of a package spec or body finalizer.
+      --  The generated name is of the form: xx__yy__finalize_[spec|body].
+
+      procedure Process_Declarations
+        (Decls      : List_Id;
+         Preprocess : Boolean := False);
+      --  Inspect a list of declarations or statements which may contain
+      --  objects that need finalization. When flag Preprocess is set, the
+      --  routine will simply count the total number of controlled objects in
+      --  Decls and set Count accordingly.
+
+      procedure Process_Object_Declaration
+        (Decl         : Node_Id;
+         Is_Protected : Boolean := False);
+      --  Generate all the machinery associated with the finalization of a
+      --  single object. Flag Is_Protected is set when Decl denotes a simple
+      --  protected object.
+
+      procedure Process_Tagged_Type_Declaration (Decl : Node_Id);
+      --  Generate all the code necessary to unregister the external tag of a
+      --  tagged type.
+
+      ----------------------
+      -- Build_Components --
+      ----------------------
+
+      procedure Build_Components is
+         Constraints : List_Id;
+         Master_Decl : Node_Id;
+         Master_Name : Name_Id;
+
+      begin
+         pragma Assert (Present (Decls));
+
+         --  If the context contains controlled objects with strict semantics
+         --  for finalization, then we create the finalization master, unless
+         --  there is a single such object: in this common case, we'll directly
+         --  finalize the object.
+
+         if Has_Strict_Ctrl_Objs then
+            if Count > 1 then
+               if For_Package_Spec then
+                  Master_Name :=
+                    New_External_Name (Name_uMaster, Suffix => "_spec");
+               elsif For_Package_Body then
+                  Master_Name :=
+                    New_External_Name (Name_uMaster, Suffix => "_body");
+               else
+                  Master_Name := New_Internal_Name ('M');
+               end if;
+
+               Finalization_Master :=
+                 Make_Defining_Identifier (Loc, Master_Name);
+
+               --  The master is statically parameterized by the context
+
+               Constraints := New_List;
+               Append_To (Constraints,
+                 New_Occurrence_Of (Boolean_Literals (Exceptions_OK), Loc));
+               Append_To (Constraints,
+                 New_Occurrence_Of
+                  (Boolean_Literals (Exception_Extra_Info), Loc));
+               Append_To (Constraints,
+                 New_Occurrence_Of (Boolean_Literals (For_Package), Loc));
+
+               Master_Decl :=
+                 Make_Object_Declaration (Loc,
+                   Defining_Identifier => Finalization_Master,
+                   Object_Definition   =>
+                     Make_Subtype_Indication (Loc,
+                       Subtype_Mark =>
+                         New_Occurrence_Of
+                           (RTE (RE_Finalization_Master), Loc),
+                       Constraint  =>
+                         Make_Index_Or_Discriminant_Constraint (Loc,
+                           Constraints => Constraints)));
+
+               Prepend_To (Decls, Master_Decl);
+               Analyze (Master_Decl, Suppress => All_Checks);
+            end if;
+
+            if Exceptions_OK then
+               Finalizer_Decls := New_List;
+               Build_Object_Declarations
+                 (Finalizer_Data, Finalizer_Decls, Loc, For_Package);
+            end if;
+         end if;
+
+         --  If the context requires additional cleanup, the finalization
+         --  machinery is added after the cleanup code.
+
+         if Acts_As_Clean then
+            Finalizer_Stmts := Clean_Stmts;
+         else
+            Finalizer_Stmts := New_List;
+         end if;
+
+         if Has_Tagged_Types then
+            Tagged_Type_Stmts := New_List;
+         end if;
+      end Build_Components;
+
+      ----------------------
+      -- Create_Finalizer --
+      ----------------------
+
+      procedure Create_Finalizer is
+         Body_Id    : Entity_Id;
+         Fin_Body   : Node_Id;
+         Fin_Call   : Node_Id;
+         Fin_Spec   : Node_Id;
+
+      begin
+         --  Step 1: Creation of the finalizer name
+
+         --  Packages must use a distinct name for their finalizers since the
+         --  binder will have to generate calls to them by name. The name is
+         --  of the following form:
+
+         --    xx__yy__finalize_[spec|body]
+
+         if For_Package then
+            Fin_Id := Make_Defining_Identifier
+                        (Loc, New_Finalizer_Name (Spec_Id, For_Package_Spec));
+            Set_Has_Qualified_Name       (Fin_Id);
+            Set_Has_Fully_Qualified_Name (Fin_Id);
+
+         --  The default name is _finalizer
+
+         else
+            Fin_Id :=
+              Make_Defining_Identifier (Loc,
+                Chars => New_External_Name (Name_uFinalizer));
+            Set_Is_Finalizer (Fin_Id);
+
+            --  The visibility semantics of At_End handlers force a strange
+            --  separation of spec and body for stack-related finalizers:
+
+            --     declare : Enclosing_Scope
+            --        procedure _finalizer;
+            --     begin
+            --        <controlled objects>
+            --        procedure _finalizer is
+            --           ...
+            --     at end
+            --        _finalizer;
+            --     end;
+
+            --  Both spec and body are within the same construct and scope, but
+            --  the body is part of the handled sequence of statements. This
+            --  placement confuses the elaboration mechanism on targets where
+            --  At_End handlers are expanded into "when all others" handlers:
+
+            --     exception
+            --        when all others =>
+            --           _finalizer;  --  appears to require elab checks
+            --     at end
+            --        _finalizer;
+            --     end;
+
+            --  Since the compiler guarantees that the body of a _finalizer is
+            --  always inserted in the same construct where the At_End handler
+            --  resides, there is no need for elaboration checks.
+
+            Set_Kill_Elaboration_Checks (Fin_Id);
+
+            --  Inlining the finalizer produces a substantial speedup at -O2.
+            --  It is inlined by default at -O3. Either way, it is called
+            --  exactly twice (once on the normal path, and once for
+            --  exceptions/abort), so this won't bloat the code too much.
+
+            Set_Is_Inlined (Fin_Id);
+         end if;
+
+         if Debug_Generated_Code then
+            Set_Debug_Info_Needed (Fin_Id);
+         end if;
+
+         --  Step 2: Creation of the finalizer specification
+
+         --  Generate:
+         --    procedure Fin_Id;
+
+         Fin_Spec :=
+           Make_Subprogram_Declaration (Loc,
+             Specification =>
+               Make_Procedure_Specification (Loc,
+                 Defining_Unit_Name => Fin_Id));
+
+         if For_Package then
+            Set_Is_Exported (Fin_Id);
+            Set_Interface_Name (Fin_Id,
+              Make_String_Literal (Loc,
+                Strval => Get_Name_String (Chars (Fin_Id))));
+         end if;
+
+         --  Step 3: Creation of the finalizer body
+
+         --  Add the library-level tagged type unregistration machinery before
+         --  the finalization circuitry. This ensures that external tags will
+         --  be removed even if a finalization exception occurs at some point.
+
+         if Has_Tagged_Types then
+            Prepend_List_To (Finalizer_Stmts, Tagged_Type_Stmts);
+         end if;
+
+         --  Add a call to the previous At_End handler if it exists. The call
+         --  must always precede the finalization circuitry.
+
+         if Present (Prev_At_End) then
+            Prepend_To (Finalizer_Stmts,
+              Make_Procedure_Call_Statement (Loc, Prev_At_End));
+
+            --  Clear the At_End handler since we have already generated the
+            --  proper replacement call for it.
+
+            Set_At_End_Proc (HSS, Empty);
+         end if;
+
+         --   If there are no controlled objects to be finalized, generate;
+
+         --    procedure Fin_Id is
+         --    begin
+         --       Abort_Defer;               --  Added if abort is allowed
+         --       <call to Prev_At_End>      --  Added if exists
+         --       <tag unregistration>       --  Added if Has_Tagged_Types
+         --       <cleanup statements>       --  Added if Acts_As_Clean
+         --       <stack release>            --  Added if Mark_Id exists
+         --       Abort_Undefer;             --  Added if abort is allowed
+         --    end Fin_Id;
+
+         --  If there are strict controlled objects to be finalized, generate:
+
+         --    procedure Fin_Id is
+         --       Abort  : constant Boolean := Triggered_By_Abort;
+         --       E      : Exception_Occurrence;
+         --       Raised : Boolean := False;
+         --    begin
+         --       Abort_Defer;               --  Added if abort is allowed
+         --       <call to Prev_At_End>      --  Added if exists
+         --       <tag unregistration>       --  Added if Has_Tagged_Types
+         --       <cleanup statements>       --  Added if Acts_As_Clean
+         --       <finalization statements>
+         --       <stack release>            --  Added if Mark_Id exists
+         --       Abort_Undefer;             --  Added if abort is allowed
+         --       <exception propagation>
+         --    end Fin_Id;
+
+         --  If there are only controlled objects with relaxed semantics for
+         --  finalization, only the <finalization statements> are generated.
+
+         if Has_Strict_Ctrl_Objs and then Count > 1 then
+            Fin_Call :=
+              Make_Procedure_Call_Statement (Loc,
+               Name                   =>
+                 New_Occurrence_Of (RTE (RE_Finalize_Master), Loc),
+                 Parameter_Associations =>
+                   New_List (New_Occurrence_Of (Finalization_Master, Loc)));
+
+            --  For CodePeer, the exception handlers normally generated here
+            --  generate complex flowgraphs which result in capacity problems.
+            --  Omitting these handlers for CodePeer is justified as follows:
+
+            --    If a handler is dead, then omitting it is surely ok
+
+            --    If a handler is live, then CodePeer should flag the
+            --      potentially-exception-raising construct that causes it
+            --      to be live. That is what we are interested in, not what
+            --      happens after the exception is raised.
+
+            if Exceptions_OK and not CodePeer_Mode then
+               Fin_Call :=
+                 Make_Block_Statement (Loc,
+                   Handled_Statement_Sequence =>
+                     Make_Handled_Sequence_Of_Statements (Loc,
+                       Statements => New_List (Fin_Call),
+
+                    Exception_Handlers => New_List (
+                      Build_Exception_Handler
+                        (Finalizer_Data, For_Package))));
+            end if;
+
+            Append_To (Finalizer_Stmts, Fin_Call);
+         end if;
+
+         --  Release the secondary stack
+
+         if Present (Mark_Id) then
+            declare
+               Release : Node_Id := Build_SS_Release_Call (Loc, Mark_Id);
+
+            begin
+               --  If the context is a build-in-place function, the secondary
+               --  stack must be released, unless the build-in-place function
+               --  itself is returning on the secondary stack. Generate:
+               --
+               --    if BIP_Alloc_Form /= Secondary_Stack then
+               --       SS_Release (Mark_Id);
+               --    end if;
+               --
+               --  Note that if the function returns on the secondary stack,
+               --  then the responsibility of reclaiming the space is always
+               --  left to the caller (recursively if needed).
+
+               if Nkind (N) = N_Subprogram_Body then
+                  declare
+                     Spec_Id : constant Entity_Id :=
+                                 Unique_Defining_Entity (N);
+                     BIP_SS  : constant Boolean :=
+                                 Is_Build_In_Place_Function (Spec_Id)
+                                   and then Needs_BIP_Alloc_Form (Spec_Id);
+                  begin
+                     if BIP_SS then
+                        Release :=
+                          Make_If_Statement (Loc,
+                            Condition       =>
+                              Make_Op_Ne (Loc,
+                                Left_Opnd  =>
+                                  New_Occurrence_Of
+                                    (Build_In_Place_Formal
+                                      (Spec_Id, BIP_Alloc_Form), Loc),
+                                Right_Opnd =>
+                                  Make_Integer_Literal (Loc,
+                                    UI_From_Int
+                                      (BIP_Allocation_Form'Pos
+                                        (Secondary_Stack)))),
+
+                            Then_Statements => New_List (Release));
+                     end if;
+                  end;
+               end if;
+
+               Append_To (Finalizer_Stmts, Release);
+            end;
+         end if;
+
+         --  Protect the statements with abort defer/undefer. This is only when
+         --  aborts are allowed and the cleanup statements require deferral or
+         --  there are controlled objects to be finalized. Note that the abort
+         --  defer/undefer pair does not require an extra block because the
+         --  finalization exception is caught in its corresponding finalization
+         --  block. As a result, the call to Abort_Defer always takes place.
+
+         if Abort_Allowed and then (Defer_Abort or Has_Ctrl_Objs) then
+            Prepend_To (Finalizer_Stmts,
+              Build_Runtime_Call (Loc, RE_Abort_Defer));
+
+            Append_To (Finalizer_Stmts,
+              Build_Runtime_Call (Loc, RE_Abort_Undefer));
+         end if;
+
+         --  The local exception does not need to be reraised for library-level
+         --  finalizers. Note that this action must be carried out after object
+         --  cleanup, secondary stack release, and abort undeferral. Generate:
+
+         --    if Raised and then not Abort then
+         --       Raise_From_Controlled_Operation (E);
+         --    end if;
+
+         if Has_Strict_Ctrl_Objs and Exceptions_OK and not For_Package then
+            Append_To (Finalizer_Stmts,
+              Build_Raise_Statement (Finalizer_Data));
+         end if;
+
+         --  Create the body of the finalizer
+
+         Body_Id := Make_Defining_Identifier (Loc, Chars (Fin_Id));
+
+         if Debug_Generated_Code then
+            Set_Debug_Info_Needed (Body_Id);
+         end if;
+
+         if For_Package then
+            Set_Has_Qualified_Name       (Body_Id);
+            Set_Has_Fully_Qualified_Name (Body_Id);
+         end if;
+
+         Fin_Body :=
+           Make_Subprogram_Body (Loc,
+             Specification              =>
+               Make_Procedure_Specification (Loc,
+                 Defining_Unit_Name => Body_Id),
+             Declarations               => Finalizer_Decls,
+             Handled_Statement_Sequence =>
+               Make_Handled_Sequence_Of_Statements (Loc,
+                 Statements => Finalizer_Stmts));
+
+         --  Step 4: Spec and body insertion, analysis
+
+         if For_Package then
+
+            --  If a package spec has private declarations, both the finalizer
+            --  spec and body are inserted at the end of this list.
+
+            if For_Package_Spec and then Present (Priv_Decls) then
+               Append_To (Priv_Decls, Fin_Spec);
+               Append_To (Priv_Decls, Fin_Body);
+
+            --  Otherwise, and for a package body, both the finalizer spec and
+            --  body are inserted at the end of the package declarations.
+
+            else
+               Append_To (Decls, Fin_Spec);
+               Append_To (Decls, Fin_Body);
+            end if;
+
+         --  Non-package case
+
+         else
+            --  Insert the spec for the finalizer. The At_End handler must be
+            --  able to call the body which resides in a nested structure.
+
+            --    declare
+            --       procedure Fin_Id;                  --  Spec
+            --    begin
+            --       <objects and possibly statements>
+            --       procedure Fin_Id is ...            --  Body
+            --       <statements>
+            --    at end
+            --       Fin_Id;                            --  At_End handler
+            --    end;
+
+            pragma Assert (Present (Decls));
+
+            Append_To (Decls, Fin_Spec);
+
+            --  Manually freeze the spec. This is somewhat of a hack because a
+            --  subprogram is frozen when its body is seen and the freeze node
+            --  appears right before the body. However, in this case, the spec
+            --  must be frozen earlier since the At_End handler must be able to
+            --  call it.
+            --
+            --    declare
+            --       procedure Fin_Id;               --  Spec
+            --       [Fin_Id]                        --  Freeze node
+            --    begin
+            --       ...
+            --    at end
+            --       Fin_Id;                         --  At_End handler
+            --    end;
+
+            Ensure_Freeze_Node (Fin_Id);
+            Insert_After (Fin_Spec, Freeze_Node (Fin_Id));
+            Mutate_Ekind (Fin_Id, E_Procedure);
+            Freeze_Extra_Formals (Fin_Id);
+            Set_Is_Frozen (Fin_Id);
+
+            pragma Assert (Present (Stmts));
+
+            Append_To (Stmts, Fin_Body);
+         end if;
+
+         Analyze (Fin_Spec, Suppress => All_Checks);
+         Analyze (Fin_Body, Suppress => All_Checks);
+
+         --  Never consider that the finalizer procedure is enabled Ghost, even
+         --  when the corresponding unit is Ghost, as this would lead to an
+         --  an external name with a ___ghost_ prefix that the binder cannot
+         --  generate, as it has no knowledge of the Ghost status of units.
+
+         Set_Is_Checked_Ghost_Entity (Fin_Id, False);
+      end Create_Finalizer;
+
+      ------------------------
+      -- New_Finalizer_Name --
+      ------------------------
+
+      function New_Finalizer_Name
+        (Spec_Id : Node_Id; For_Spec : Boolean) return Name_Id
+      is
+         procedure New_Finalizer_Name (Id : Entity_Id);
+         --  Place "__<name-of-Id>" in the name buffer. If the identifier
+         --  has a non-standard scope, process the scope first.
+
+         ------------------------
+         -- New_Finalizer_Name --
+         ------------------------
+
+         procedure New_Finalizer_Name (Id : Entity_Id) is
+         begin
+            if Scope (Id) = Standard_Standard then
+               Get_Name_String (Chars (Id));
+
+            else
+               New_Finalizer_Name (Scope (Id));
+               Add_Str_To_Name_Buffer ("__");
+               Get_Name_String_And_Append (Chars (Id));
+            end if;
+         end New_Finalizer_Name;
+
+      --  Start of processing for New_Finalizer_Name
+
+      begin
+         --  Create the fully qualified name of the enclosing scope
+
+         New_Finalizer_Name (Spec_Id);
+
+         --  Generate:
+         --    __finalize_[spec|body]
+
+         Add_Str_To_Name_Buffer ("__finalize_");
+
+         if For_Spec then
+            Add_Str_To_Name_Buffer ("spec");
+         else
+            Add_Str_To_Name_Buffer ("body");
+         end if;
+
+         return Name_Find;
+      end New_Finalizer_Name;
+
+      --------------------------
+      -- Process_Declarations --
+      --------------------------
+
+      procedure Process_Declarations
+        (Decls      : List_Id;
+         Preprocess : Boolean := False)
+      is
+         procedure Process_Package_Body (Decl : Node_Id);
+         --  Process an N_Package_Body node
+
+         procedure Processing_Actions
+           (Decl         : Node_Id;
+            Is_Protected : Boolean := False;
+            Strict       : Boolean := False);
+         --  Depending on the mode of operation of Process_Declarations, either
+         --  increment the controlled object count or process the declaration.
+         --  The Flag Is_Protected is set when the declaration denotes a simple
+         --  protected object. The flag Strict is true when the declaration is
+         --  for a controlled object with strict semantics for finalization.
+
+         --------------------------
+         -- Process_Package_Body --
+         --------------------------
+
+         procedure Process_Package_Body (Decl : Node_Id) is
+         begin
+            --  Do not inspect an ignored Ghost package body because all
+            --  code found within will not appear in the final tree.
+
+            if Is_Ignored_Ghost_Entity_In_Codegen (Defining_Entity (Decl)) then
+               null;
+
+            elsif Ekind (Corresponding_Spec (Decl)) /= E_Generic_Package then
+               Process_Declarations (Declarations (Decl), Preprocess);
+            end if;
+         end Process_Package_Body;
+
+         ------------------------
+         -- Processing_Actions --
+         ------------------------
+
+         procedure Processing_Actions
+           (Decl         : Node_Id;
+            Is_Protected : Boolean := False;
+            Strict       : Boolean := False)
+         is
+         begin
+            --  Library-level tagged type
+
+            if Nkind (Decl) = N_Full_Type_Declaration then
+               if Preprocess then
+                  Has_Tagged_Types := True;
+
+               --  Unregister tagged type, unless No_Tagged_Type_Registration
+               --  is active.
+
+               elsif not Restriction_Active (No_Tagged_Type_Registration) then
+                  Process_Tagged_Type_Declaration (Decl);
+               end if;
+
+            --  Controlled object declaration
+
+            else
+               if Preprocess then
+                  Count := Count + 1;
+                  if Strict then
+                     Has_Strict_Ctrl_Objs := True;
+                  end if;
+
+               else
+                  Process_Object_Declaration (Decl, Is_Protected);
+               end if;
+            end if;
+         end Processing_Actions;
+
+         --  Local variables
+
+         Decl    : Node_Id;
+         Obj_Id  : Entity_Id;
+         Obj_Typ : Entity_Id;
+         Pack_Id : Entity_Id;
+         Prev    : Node_Id;
+         Spec    : Node_Id;
+         Typ     : Entity_Id;
+
+      --  Start of processing for Process_Declarations
+
+      begin
+         if Is_Empty_List (Decls) then
+            return;
+         end if;
+
+         --  Process all declarations in reverse order and be prepared for them
+         --  to be moved during the processing.
+
+         Decl := Last_Non_Pragma (Decls);
+         while Present (Decl) loop
+            Prev := Prev_Non_Pragma (Decl);
+
+            --  Library-level tagged types
+
+            if Nkind (Decl) = N_Full_Type_Declaration then
+               Typ := Defining_Identifier (Decl);
+
+               --  Ignored Ghost types do not need any cleanup actions because
+               --  they will not appear in the final tree.
+
+               if Is_Ignored_Ghost_Entity_In_Codegen (Typ) then
+                  null;
+
+               elsif Is_Tagged_Type (Typ)
+                 and then Is_Library_Level_Entity (Typ)
+                 and then Convention (Typ) = Convention_Ada
+                 and then Present (Access_Disp_Table (Typ))
+                 and then not Is_Abstract_Type (Typ)
+                 and then not No_Run_Time_Mode
+                 and then not Restriction_Active (No_Tagged_Type_Registration)
+                 and then RTE_Available (RE_Register_Tag)
+               then
+                  Processing_Actions (Decl);
+               end if;
+
+            --  Regular object declarations
+
+            elsif Nkind (Decl) = N_Object_Declaration then
+               Obj_Id  := Defining_Identifier (Decl);
+               Obj_Typ := Base_Type (Etype (Obj_Id));
+
+               --  Bypass any form of processing for objects which have their
+               --  finalization disabled. This applies only to objects at the
+               --  library level.
+
+               if For_Package and then Finalize_Storage_Only (Obj_Typ) then
+                  null;
+
+               --  Finalization of transient objects is treated separately in
+               --  order to handle sensitive cases. These include:
+
+               --    * Conditional expressions
+               --    * Expressions with actions
+               --    * Transient scopes
+
+               elsif Is_Finalized_Transient (Obj_Id) then
+                  null;
+
+               --  Finalization of specific objects is also treated separately
+
+               elsif Is_Ignored_For_Finalization (Obj_Id) then
+                  null;
+
+               --  Ignored Ghost objects do not need any cleanup actions
+               --  because they will not appear in the final tree.
+
+               elsif Is_Ignored_Ghost_Entity_In_Codegen (Obj_Id) then
+                  null;
+
+               --  Conversely, if one of the above cases created a Master_Node,
+               --  finalization actions are required for the associated object.
+
+               elsif Ekind (Obj_Id) = E_Variable
+                 and then Is_RTE (Obj_Typ, RE_Master_Node)
+               then
+                  Processing_Actions
+                    (Decl, Strict => not Is_Independent (Obj_Id));
+
+               --  The object is of the form:
+               --    Obj : [constant] Typ [:= Expr];
+
+               --  Do not process the incomplete view of a deferred constant.
+               --  Note that an object initialized by means of a BIP function
+               --  call may appear as a deferred constant after expansion
+               --  activities. These kinds of objects must be finalized.
+
+               elsif not Is_Imported (Obj_Id)
+                 and then Needs_Finalization (Obj_Typ)
+                 and then not (Ekind (Obj_Id) = E_Constant
+                                and then not Has_Completion (Obj_Id)
+                                and then No (BIP_Initialization_Call (Obj_Id)))
+               then
+                  Processing_Actions
+                    (Decl, Strict => not Has_Relaxed_Finalization (Obj_Typ));
+
+               --  The object is an access-to-controlled that must be finalized
+
+               elsif Is_Access_Type (Obj_Typ)
+                 and then Is_Finalizable_Access (Decl)
+               then
+                  Processing_Actions
+                    (Decl,
+                     Strict => not Has_Relaxed_Finalization
+                                 (Available_View (Designated_Type (Obj_Typ))));
+
+               --  Simple protected objects which use the type System.Tasking.
+               --  Protected_Objects.Protection to manage their locks should
+               --  be treated as controlled since they require manual cleanup.
+               --  but not for restricted run-time libraries (Ravenscar), see
+               --  also Cleanup_Protected_Object.
+
+               --  The only exception is illustrated in the following example:
+
+               --     package Pkg is
+               --        type Ctrl is new Controlled ...
+               --        procedure Finalize (Obj : in out Ctrl);
+               --        Lib_Obj : Ctrl;
+               --     end Pkg;
+
+               --     package body Pkg is
+               --        protected Prot is
+               --           procedure Do_Something (Obj : in out Ctrl);
+               --        end Prot;
+
+               --        protected body Prot is
+               --           procedure Do_Something (Obj : in out Ctrl) is ...
+               --        end Prot;
+
+               --        procedure Finalize (Obj : in out Ctrl) is
+               --        begin
+               --           Prot.Do_Something (Obj);
+               --        end Finalize;
+               --     end Pkg;
+
+               --  Since for the most part entities in package bodies depend on
+               --  those in package specs, Prot's lock should be cleaned up
+               --  first. The subsequent cleanup of the spec finalizes Lib_Obj.
+               --  This act however attempts to invoke Do_Something and fails
+               --  because the lock has disappeared.
+
+               elsif Ekind (Obj_Id) = E_Variable
+                 and then not In_Library_Level_Package_Body (Obj_Id)
+                 and then Has_Simple_Protected_Object (Obj_Typ)
+                 and then not Restricted_Profile
+               then
+                  Processing_Actions
+                    (Decl, Is_Protected => True, Strict => True);
+               end if;
+
+            --  Inspect the freeze node of an access-to-controlled type and
+            --  look for a delayed finalization collection. This case arises
+            --  when the freeze actions are inserted at a later time than the
+            --  expansion of the context. Since Build_Finalizer is never called
+            --  on a single construct twice, the collection would be ultimately
+            --  left out and never finalized. This is also needed for freeze
+            --  actions of designated types themselves, since in some cases the
+            --  finalization collection is associated with a designated type's
+            --  freeze node rather than that of the access type (see handling
+            --  for freeze actions in Build_Finalization_Collection).
+
+            elsif Nkind (Decl) = N_Freeze_Entity
+              and then Present (Actions (Decl))
+            then
+               Typ := Entity (Decl);
+
+               --  Freeze nodes for ignored Ghost types do not need cleanup
+               --  actions because they will never appear in the final tree.
+
+               if Is_Ignored_Ghost_Entity_In_Codegen (Typ) then
+                  null;
+
+               elsif (Is_Access_Object_Type (Typ)
+                        and then Needs_Finalization
+                                   (Available_View (Designated_Type (Typ))))
+                      or else (Is_Type (Typ) and then Needs_Finalization (Typ))
+               then
+                  --  Freeze nodes are considered to be identical to packages
+                  --  and blocks in terms of nesting. The difference is that
+                  --  a finalization collection created inside the freeze node
+                  --  is at the same nesting level as the node itself.
+
+                  Process_Declarations (Actions (Decl), Preprocess);
+               end if;
+
+            --  Nested package declarations, avoid generics
+
+            elsif Nkind (Decl) = N_Package_Declaration then
+               Pack_Id := Defining_Entity (Decl);
+               Spec    := Specification   (Decl);
+
+               --  Do not inspect an ignored Ghost package because all code
+               --  found within will not appear in the final tree.
+
+               if Is_Ignored_Ghost_Entity_In_Codegen (Pack_Id) then
+                  null;
+
+               elsif Ekind (Pack_Id) /= E_Generic_Package then
+                  Process_Declarations
+                    (Private_Declarations (Spec), Preprocess);
+                  Process_Declarations
+                    (Visible_Declarations (Spec), Preprocess);
+               end if;
+
+            --  Nested package bodies, avoid generics
+
+            elsif Nkind (Decl) = N_Package_Body then
+               Process_Package_Body (Decl);
+
+            elsif Nkind (Decl) = N_Package_Body_Stub
+              and then Present (Stub_Subunit (Decl))
+            then
+               Process_Package_Body
+                 (Proper_Body (Unit (Stub_Subunit (Decl))));
+            end if;
+
+            Decl := Prev;
+         end loop;
+      end Process_Declarations;
+
+      --------------------------------
+      -- Process_Object_Declaration --
+      --------------------------------
+
+      procedure Process_Object_Declaration
+        (Decl         : Node_Id;
+         Is_Protected : Boolean := False)
+      is
+         Obj_Id : constant Entity_Id := Defining_Identifier (Decl);
+         Loc    : constant Source_Ptr := Sloc (Decl);
+
+         Fin_Call           : Node_Id;
+         Fin_Id             : Entity_Id;
+         Master_Node_Attach : Node_Id;
+         Master_Node_Decl   : Node_Id;
+         Master_Node_Id     : Entity_Id;
+         Master_Node_Ins    : Node_Id;
+         Master_Node_Loc    : Source_Ptr;
+         Obj_Ref            : Node_Id;
+         Obj_Typ            : Entity_Id;
+
+      begin
+         --  Handle the object type and the reference to the object. Note
+         --  that objects having simple protected components or of a CW type
+         --  must retain their original type for the processing below to work.
+
+         Obj_Ref := New_Occurrence_Of (Obj_Id, Loc);
+         Obj_Typ := Etype (Obj_Id);
+         if not Is_Protected and then not Is_Class_Wide_Type (Obj_Typ) then
+            Obj_Typ := Base_Type (Obj_Typ);
+         end if;
+
+         if Is_Access_Type (Obj_Typ) then
+            Obj_Ref := Make_Explicit_Dereference (Loc, Obj_Ref);
+            Obj_Typ := Available_View (Designated_Type (Obj_Typ));
+         end if;
+
+         --  If the object is a Master_Node, then nothing to do, unless there
+         --  is no or a single controlled object with strict semantics, in
+         --  which case we move its declaration, call marker (if any) and
+         --  initialization call, and also mark it to avoid double processing.
+
+         if Is_RTE (Obj_Typ, RE_Master_Node) then
+            Master_Node_Id := Obj_Id;
+
+            if not Has_Strict_Ctrl_Objs or else Count = 1 then
+               if Nkind (Next (Decl)) = N_Call_Marker then
+                  Prepend_To (Decls, Remove_Next (Next (Decl)));
+               end if;
+               Prepend_To (Decls, Remove_Next (Decl));
+               Remove (Decl);
+               Prepend_To (Decls, Decl);
+               Set_Is_Ignored_For_Finalization (Obj_Id);
+            end if;
+
+         --  Create the declaration of the Master_Node for the object and
+         --  insert it before the declaration of the object itself, unless
+         --  there is no or a single controlled object with strict semantics,
+         --  because it will effectively play the role of a degenerated master
+         --  and therefore needs to be inserted at the same place the master
+         --  would have been.
+
+         else pragma Assert (No (Finalization_Master_Node (Obj_Id)));
+            --  In the latter case, use the Sloc the master would have had
+
+            if not Has_Strict_Ctrl_Objs or else Count = 1 then
+               Master_Node_Loc := Sloc (N);
+            else
+               Master_Node_Loc := Loc;
+            end if;
+
+            Master_Node_Id :=
+              Make_Defining_Identifier (Master_Node_Loc,
+                Chars => New_External_Name (Chars (Obj_Id), Suffix => "MN"));
+
+            Master_Node_Decl :=
+              Make_Master_Node_Declaration (Master_Node_Loc,
+                Master_Node_Id, Obj_Id);
+
+            Push_Scope (Scope (Obj_Id));
+
+            if not Has_Strict_Ctrl_Objs or else Count = 1 then
+               Prepend_To (Decls, Master_Node_Decl);
+            else
+               Insert_Before (Decl, Master_Node_Decl);
+            end if;
+
+            Analyze (Master_Node_Decl);
+            Pop_Scope;
+
+            --  Mark the Master_Node to avoid double processing
+
+            Set_Is_Ignored_For_Finalization (Master_Node_Id);
+         end if;
+
+         --  Attach the Master_Node after all initialization has been done. The
+         --  place of insertion depends on the context.
+
+         if Ekind (Obj_Id) in E_Constant | E_Variable then
+
+            --  The object has delayed freezing. The Master_Node insertion
+            --  point is after the freeze node.
+
+            if Has_Delayed_Freeze (Obj_Id) then
+               Master_Node_Ins := Freeze_Node (Obj_Id);
+
+            --  The object is initialized by an aggregate. The Master_Node
+            --  insertion point is after the last aggregate assignment.
+
+            elsif Present (Last_Aggregate_Assignment (Obj_Id)) then
+               Master_Node_Ins := Last_Aggregate_Assignment (Obj_Id);
+
+            --  The object is initialized by a build-in-place function call.
+            --  The Master_Node insertion point is after the function call.
+
+            elsif Present (BIP_Initialization_Call (Obj_Id)) then
+               Master_Node_Ins := BIP_Initialization_Call (Obj_Id);
+
+            --  In other cases the Master_Node is inserted after the last call
+            --  to either [Deep_]Initialize or the type-specific init proc.
+
+            else
+               Master_Node_Ins := Find_Last_Init (Decl);
+            end if;
+
+         --  In all other cases the Master_Node is inserted after the last call
+         --  to either [Deep_]Initialize or the type-specific init proc.
+
+         else
+            Master_Node_Ins := Find_Last_Init (Decl);
+         end if;
+
+         --  If the Initialize function is null or trivial, the call will have
+         --  been replaced with a null statement and we place the attachment
+         --  of the Master_Node after the declaration of the object itself.
+
+         if No (Master_Node_Ins) then
+            Master_Node_Ins := Decl;
+         end if;
+
+         --  Processing for simple protected objects. Such objects require
+         --  manual finalization of their lock managers. Generate:
+
+         --    procedure obj_typ_nnFD (v : system__address) is
+         --       type Ptr_Typ is access all Obj_Typ;
+         --       Rnn : Obj_Typ renames Ptr_Typ!(v).all;
+         --    begin
+         --       $system__tasking__protected_objects__finalize_protection
+         --          (Obj_TypV!(Rnn)._object);
+         --    exception
+         --       when others =>
+         --          null;
+         --    end obj_typ_nnFD;
+
+         if Is_Protected
+           or else (Has_Simple_Protected_Object (Obj_Typ)
+                     and then No (Finalize_Address (Obj_Typ)))
+         then
+            declare
+               Param   : constant Entity_Id :=
+                           Make_Defining_Identifier (Loc, Name_V);
+               Ptr_Typ : constant Entity_Id := Make_Temporary (Loc, 'P');
+               Ren_Id  : constant Entity_Id := Make_Temporary (Loc, 'R');
+               Ren_Ref : constant Node_Id   := New_Occurrence_Of (Ren_Id, Loc);
+
+               Fin_Body  : Node_Id;
+               Fin_Call  : Node_Id;
+               Fin_Stmts : List_Id := No_List;
+               HSS       : Node_Id;
+
+            begin
+               Set_Etype (Ren_Ref, Obj_Typ);
+
+               if Is_Simple_Protected_Type (Obj_Typ) then
+                  Fin_Call := Cleanup_Protected_Object (Decl, Ren_Ref);
+
+                  if Present (Fin_Call) then
+                     Fin_Stmts := New_List (Fin_Call);
+                  end if;
+
+               elsif Is_Array_Type (Obj_Typ) then
+                  Fin_Stmts := Cleanup_Array (Decl, Ren_Ref, Obj_Typ);
+
+               else
+                  Fin_Stmts := Cleanup_Record (Decl, Ren_Ref, Obj_Typ);
+               end if;
+
+               if No (Fin_Stmts) then
+                  return;
+               end if;
+
+               HSS :=
+                 Make_Handled_Sequence_Of_Statements (Loc,
+                   Statements => Fin_Stmts);
+
+               if Exceptions_OK then
+                  Set_Exception_Handlers (HSS, New_List (
+                    Make_Exception_Handler (Loc,
+                      Exception_Choices => New_List (
+                        Make_Others_Choice (Loc)),
+                      Statements        => New_List (
+                        Make_Null_Statement (Loc)))));
+               end if;
+
+               Fin_Id :=
+                 Make_Defining_Identifier (Loc,
+                   Make_TSS_Name_Local (Obj_Typ, TSS_Finalize_Address));
+
+               Fin_Body :=
+                 Make_Subprogram_Body (Loc,
+                   Specification =>
+                     Make_Procedure_Specification (Loc,
+                       Defining_Unit_Name => Fin_Id,
+
+                       Parameter_Specifications => New_List (
+                         Make_Parameter_Specification (Loc,
+                           Defining_Identifier => Param,
+                           Parameter_Type =>
+                             New_Occurrence_Of (RTE (RE_Address), Loc)))),
+
+                   Declarations => New_List (
+                     Make_Full_Type_Declaration (Loc,
+                       Defining_Identifier => Ptr_Typ,
+                       Type_Definition     =>
+                         Make_Access_To_Object_Definition (Loc,
+                           All_Present        => True,
+                           Subtype_Indication =>
+                             New_Occurrence_Of (Obj_Typ, Loc))),
+
+                     Make_Object_Renaming_Declaration (Loc,
+                       Defining_Identifier => Ren_Id,
+                       Subtype_Mark        =>
+                         New_Occurrence_Of (Obj_Typ, Loc),
+                         Name              =>
+                         Make_Explicit_Dereference (Loc,
+                           Prefix =>
+                             Unchecked_Convert_To
+                               (Ptr_Typ, New_Occurrence_Of (Param, Loc))))),
+
+                   Handled_Statement_Sequence => HSS);
+
+               Push_Scope (Scope (Obj_Id));
+               Insert_After_And_Analyze
+                 (Master_Node_Ins, Fin_Body, Suppress => All_Checks);
+               Pop_Scope;
+
+               Master_Node_Ins := Fin_Body;
+            end;
+
+         --  If the object's subtype is an array that has a constrained first
+         --  subtype and is not this first subtype, we need to build a special
+         --  Finalize_Address primitive for the object's subtype because the
+         --  Finalize_Address primitive of the base type has been tailored to
+         --  the first subtype (see Make_Finalize_Address_Stmts). Generate:
+
+         --    procedure obj_typ_nnFD (v : system__address) is
+         --       type Ptr_Typ is access all Obj_Typ;
+         --    begin
+         --       obj_typBDF (Ptr_Typ!(v).all, f => true);
+         --    end obj_typ_nnFD;
+
+         elsif Is_Array_Type (Etype (Obj_Id))
+           and then Is_Constrained (First_Subtype (Etype (Obj_Id)))
+           and then Etype (Obj_Id) /= First_Subtype (Etype (Obj_Id))
+         then
+            declare
+               Ptr_Typ   : constant Node_Id   := Make_Temporary (Loc, 'P');
+               Param     : constant Entity_Id :=
+                             Make_Defining_Identifier (Loc, Name_V);
+
+               Fin_Body  : Node_Id;
+
+            begin
+               Obj_Typ := Etype (Obj_Id);
+
+               Fin_Id :=
+                 Make_Defining_Identifier (Loc,
+                   Make_TSS_Name_Local
+                     (Obj_Typ, TSS_Finalize_Address));
+
+               Fin_Body :=
+                 Make_Subprogram_Body (Loc,
+                   Specification =>
+                     Make_Procedure_Specification (Loc,
+                       Defining_Unit_Name       => Fin_Id,
+                       Parameter_Specifications => New_List (
+                         Make_Parameter_Specification (Loc,
+                           Defining_Identifier => Param,
+                           Parameter_Type      =>
+                             New_Occurrence_Of (RTE (RE_Address), Loc)))),
+
+                   Declarations => New_List (
+                     Make_Full_Type_Declaration (Loc,
+                       Defining_Identifier => Ptr_Typ,
+                       Type_Definition     =>
+                         Make_Access_To_Object_Definition (Loc,
+                           All_Present        => True,
+                           Subtype_Indication =>
+                             New_Occurrence_Of (Obj_Typ, Loc)))),
+
+                   Handled_Statement_Sequence =>
+                     Make_Handled_Sequence_Of_Statements (Loc,
+                       Statements => New_List (
+                         Make_Final_Call (
+                           Obj_Ref =>
+                             Make_Explicit_Dereference (Loc,
+                               Prefix =>
+                                 Unchecked_Convert_To (Ptr_Typ,
+                                   Make_Identifier (Loc, Name_V))),
+                           Typ     => Obj_Typ))));
+
+               Push_Scope (Scope (Obj_Id));
+               Insert_After_And_Analyze
+                 (Master_Node_Ins, Fin_Body, Suppress => All_Checks);
+               Pop_Scope;
+
+               Master_Node_Ins := Fin_Body;
+            end;
+
+         else
+            Fin_Id := Finalize_Address (Obj_Typ);
+
+            if No (Fin_Id) and then Ekind (Obj_Typ) = E_Class_Wide_Subtype then
+               Fin_Id := TSS (Obj_Typ, TSS_Finalize_Address);
+            end if;
+         end if;
+
+         --  Now build the attachment call that will initialize the object's
+         --  Master_Node using the object's address and type's finalization
+         --  procedure and then attach the Master_Node to the master, unless
+         --  there is no or a single controlled object with strict semantics.
+
+         if not Has_Strict_Ctrl_Objs or else Count = 1 then
+            --  Finalize_Address is not generated in CodePeer mode because the
+            --  body contains address arithmetic. So we don't want to generate
+            --  the attach in this case. Ditto if the object is a Master_Node.
+
+            if CodePeer_Mode or else Obj_Id = Master_Node_Id then
+               Master_Node_Attach := Make_Null_Statement (Loc);
+
+            else
+               Master_Node_Attach :=
+                 Make_Procedure_Call_Statement (Loc,
+                   Name                   =>
+                     New_Occurrence_Of (RTE (RE_Attach_Object_To_Node), Loc),
+                   Parameter_Associations => New_List (
+                     Make_Address_For_Finalize (Loc, Obj_Ref, Obj_Typ),
+                     Make_Attribute_Reference (Loc,
+                       Prefix         => New_Occurrence_Of (Fin_Id, Loc),
+                       Attribute_Name => Name_Unrestricted_Access),
+                     New_Occurrence_Of (Master_Node_Id, Loc)));
+
+               Set_Finalize_Address_For_Node (Master_Node_Id, Fin_Id);
+            end if;
+
+            --  We also generate the direct finalization call here
+
+            Fin_Call := Make_Finalize_Call_For_Node (Loc, Master_Node_Id);
+
+            --  For CodePeer, the exception handlers normally generated here
+            --  generate complex flowgraphs which result in capacity problems.
+            --  Omitting these handlers for CodePeer is justified as follows:
+
+            --    If a handler is dead, then omitting it is surely ok
+
+            --    If a handler is live, then CodePeer should flag the
+            --      potentially-exception-raising construct that causes it
+            --      to be live. That is what we are interested in, not what
+            --      happens after the exception is raised.
+
+            if Has_Strict_Ctrl_Objs
+              and then Exceptions_OK
+              and then not CodePeer_Mode
+            then
+               Fin_Call :=
+                 Make_Block_Statement (Loc,
+                   Handled_Statement_Sequence =>
+                     Make_Handled_Sequence_Of_Statements (Loc,
+                       Statements => New_List (Fin_Call),
+
+                    Exception_Handlers => New_List (
+                      Build_Exception_Handler
+                        (Finalizer_Data, For_Package))));
+            end if;
+
+            Append_To (Finalizer_Stmts, Fin_Call);
+
+         else
+            --  If the object is a Master_Node, we just need to chain it
+
+            if Obj_Id = Master_Node_Id then
+               Master_Node_Attach :=
+                 Make_Procedure_Call_Statement (Loc,
+                   Name                   =>
+                     New_Occurrence_Of (RTE (RE_Chain_Node_To_Master), Loc),
+                     Parameter_Associations => New_List (
+                     Make_Attribute_Reference (Loc,
+                       Prefix         => New_Occurrence_Of (Obj_Id, Loc),
+                       Attribute_Name => Name_Unrestricted_Access),
+                     New_Occurrence_Of (Finalization_Master, Loc)));
+
+            --  Finalize_Address is not generated in CodePeer mode because the
+            --  body contains address arithmetic. So we don't want to generate
+            --  the attach in this case.
+
+            elsif CodePeer_Mode then
+               Master_Node_Attach := Make_Null_Statement (Loc);
+
+            else
+               Master_Node_Attach :=
+                 Make_Procedure_Call_Statement (Loc,
+                   Name                   =>
+                     New_Occurrence_Of (RTE (RE_Attach_Object_To_Master), Loc),
+                   Parameter_Associations => New_List (
+                     Make_Address_For_Finalize (Loc, Obj_Ref, Obj_Typ),
+                     Make_Attribute_Reference (Loc,
+                       Prefix         => New_Occurrence_Of (Fin_Id, Loc),
+                       Attribute_Name => Name_Unrestricted_Access),
+                     Make_Attribute_Reference (Loc,
+                       Prefix         =>
+                         New_Occurrence_Of (Master_Node_Id, Loc),
+                       Attribute_Name => Name_Unrestricted_Access),
+                     New_Occurrence_Of (Finalization_Master, Loc)));
+            end if;
+         end if;
+
+         Insert_After_And_Analyze
+           (Master_Node_Ins, Master_Node_Attach, Suppress => All_Checks);
+      end Process_Object_Declaration;
+
+      -------------------------------------
+      -- Process_Tagged_Type_Declaration --
+      -------------------------------------
+
+      procedure Process_Tagged_Type_Declaration (Decl : Node_Id) is
+         Typ    : constant Entity_Id := Defining_Identifier (Decl);
+         DT_Ptr : constant Entity_Id :=
+                    Node (First_Elmt (Access_Disp_Table (Typ)));
+      begin
+         --  Generate:
+         --    Ada.Tags.Unregister_Tag (<Typ>P);
+
+         Append_To (Tagged_Type_Stmts,
+           Make_Procedure_Call_Statement (Loc,
+             Name                   =>
+               New_Occurrence_Of (RTE (RE_Unregister_Tag), Loc),
+             Parameter_Associations => New_List (
+               New_Occurrence_Of (DT_Ptr, Loc))));
+      end Process_Tagged_Type_Declaration;
+
+   --  Start of processing for Build_Finalizer
+
+   begin
+      Fin_Id := Empty;
+
+      --  Do not perform this expansion in SPARK mode because it is not
+      --  necessary.
+
+      if GNATprove_Mode then
+         return;
+      end if;
+
+      --  Step 1: Extract all lists which may contain controlled objects or
+      --  library-level tagged types.
+
+      if For_Package_Spec then
+         Decls      := Visible_Declarations (Specification (N));
+         Priv_Decls := Private_Declarations (Specification (N));
+
+         --  Retrieve the package spec id
+
+         Spec_Id := Defining_Unit_Name (Specification (N));
+
+         if Nkind (Spec_Id) = N_Defining_Program_Unit_Name then
+            Spec_Id := Defining_Identifier (Spec_Id);
+         end if;
+
+      --  Block, entry body, package body, subprogram body or task body
+
+      else
+         Decls := Declarations (N);
+         HSS   := Handled_Statement_Sequence (N);
+
+         if Present (HSS) then
+            if Present (Statements (HSS)) then
+               Stmts := Statements (HSS);
+            end if;
+
+            if Present (At_End_Proc (HSS)) then
+               Prev_At_End := At_End_Proc (HSS);
+            end if;
+         end if;
+
+         --  Retrieve the package spec id for package bodies
+
+         if For_Package_Body then
+            Spec_Id := Corresponding_Spec (N);
+         end if;
+      end if;
+
+      --  We do not need to process nested packages since they are handled by
+      --  the finalizer of the enclosing scope, including at library level.
+      --  And we do not build two finalizers for an instance without body that
+      --  is a library unit (see Analyze_Package_Instantiation).
+
+      if For_Package
+        and then (not Is_Compilation_Unit (Spec_Id)
+                   or else (Is_Generic_Instance (Spec_Id)
+                             and then Package_Instantiation (Spec_Id) = N))
+      then
+         return;
+      end if;
+
+      --  Step 2: Object [pre]processing
+
+      if For_Package then
+         --  For package specs and bodies, we are invoked from the Standard
+         --  scope, so we need to push the specs onto the scope stack first.
+
+         Push_Scope (Spec_Id);
+
+         --  Preprocess the visible declarations now in order to obtain the
+         --  correct number of controlled object by the time the private
+         --  declarations are processed.
+
+         Process_Declarations (Decls, Preprocess => True);
+
+         --  From all the possible contexts, only package specifications may
+         --  have private declarations.
+
+         if For_Package_Spec then
+            Process_Declarations (Priv_Decls, Preprocess => True);
+         end if;
+
+         --  The current context may lack controlled objects, but require some
+         --  other form of completion (task termination for instance). In such
+         --  cases, the finalizer must be created and carry the additional
+         --  statements.
+
+         if Acts_As_Clean or else Has_Ctrl_Objs or else Has_Tagged_Types then
+            Build_Components;
+         end if;
+
+         --  The preprocessing has determined that the context has controlled
+         --  objects or library-level tagged types.
+
+         if Has_Ctrl_Objs or else Has_Tagged_Types then
+
+            --  Private declarations are processed first in order to preserve
+            --  possible dependencies between public and private objects.
+
+            if For_Package_Spec then
+               Process_Declarations (Priv_Decls);
+            end if;
+
+            Process_Declarations (Decls);
+         end if;
+
+      --  Non-package case
+
+      else
+         --  Preprocess both declarations and statements
+
+         Process_Declarations (Decls, Preprocess => True);
+         Process_Declarations (Stmts, Preprocess => True);
+
+         --  At this point it is known that N has controlled objects. Ensure
+         --  that N has a declarative list since the finalizer spec will be
+         --  attached to it.
+
+         if Has_Ctrl_Objs and then No (Decls) then
+            Set_Declarations (N, New_List);
+            Decls := Declarations (N);
+         end if;
+
+         --  The current context may lack controlled objects, but require some
+         --  other form of completion (task termination for instance). In such
+         --  cases, the finalizer must be created and carry the additional
+         --  statements.
+
+         if Acts_As_Clean or else Has_Ctrl_Objs or else Has_Tagged_Types then
+            Build_Components;
+         end if;
+
+         if Has_Ctrl_Objs or else Has_Tagged_Types then
+            Process_Declarations (Stmts);
+            Process_Declarations (Decls);
+         end if;
+      end if;
+
+      --  Step 3: Finalizer creation
+
+      if Acts_As_Clean or else Has_Ctrl_Objs or else Has_Tagged_Types then
+         Create_Finalizer;
+      end if;
+
+      --  Pop the scope that was pushed above for package specs and bodies
+
+      if For_Package then
+         Pop_Scope;
+      end if;
+   end Build_Finalizer;
 
    ---------------------
    -- Build_Late_Proc --
@@ -483,13 +3301,185 @@ package body Exp_Ch7 is
       for Final_Prim in Name_Of'Range loop
          if Name_Of (Final_Prim) = Nam then
             Set_TSS (Typ,
-              Make_Deep_Proc (
-                Prim  => Final_Prim,
-                Typ   => Typ,
-                Stmts => Make_Deep_Record_Body (Final_Prim, Typ)));
+              Make_Deep_Proc
+                (Prim  => Final_Prim,
+                 Typ   => Typ,
+                 Stmts => Make_Deep_Record_Body (Final_Prim, Typ)));
          end if;
       end loop;
    end Build_Late_Proc;
+
+   -------------------------------
+   -- Build_Object_Declarations --
+   -------------------------------
+
+   procedure Build_Object_Declarations
+     (Data        : out Finalization_Exception_Data;
+      Decls       : List_Id;
+      Loc         : Source_Ptr;
+      For_Package : Boolean := False)
+   is
+      Decl : Node_Id;
+
+      Dummy : Entity_Id;
+      --  This variable captures an unused dummy internal entity, see the
+      --  comment associated with its use.
+
+   begin
+      pragma Assert (Decls /= No_List);
+
+      --  Always set the proper location as it may be needed even when
+      --  exception propagation is forbidden.
+
+      Data.Loc := Loc;
+
+      if Restriction_Active (No_Exception_Propagation) then
+         Data.Abort_Id  := Empty;
+         Data.E_Id      := Empty;
+         Data.Raised_Id := Empty;
+         return;
+      end if;
+
+      Data.Raised_Id := Make_Temporary (Loc, 'R');
+
+      --  In certain scenarios, finalization can be triggered by an abort. If
+      --  the finalization itself fails and raises an exception, the resulting
+      --  Program_Error must be supressed and replaced by an abort signal. In
+      --  order to detect this scenario, save the state of entry into the
+      --  finalization code.
+
+      --  This is not needed for library-level finalizers as they are called by
+      --  the environment task and cannot be aborted.
+
+      if not For_Package then
+         if Abort_Allowed then
+            Data.Abort_Id := Make_Temporary (Loc, 'A');
+
+            --  Generate:
+            --    Abort_Id : constant Boolean := <A_Expr>;
+
+            Append_To (Decls,
+              Make_Object_Declaration (Loc,
+                Defining_Identifier => Data.Abort_Id,
+                Constant_Present    => True,
+                Object_Definition   =>
+                  New_Occurrence_Of (Standard_Boolean, Loc),
+                Expression          =>
+                  New_Occurrence_Of (RTE (RE_Triggered_By_Abort), Loc)));
+
+         --  Abort is not required
+
+         else
+            --  Generate a dummy entity to ensure that the internal symbols are
+            --  in sync when a unit is compiled with and without aborts.
+
+            Dummy := Make_Temporary (Loc, 'A');
+            Data.Abort_Id := Empty;
+         end if;
+
+      --  Library-level finalizers
+
+      else
+         Data.Abort_Id := Empty;
+      end if;
+
+      if Exception_Extra_Info then
+         Data.E_Id := Make_Temporary (Loc, 'E');
+
+         --  Generate:
+         --    E_Id : Exception_Occurrence;
+
+         Decl :=
+           Make_Object_Declaration (Loc,
+             Defining_Identifier => Data.E_Id,
+             Object_Definition   =>
+               New_Occurrence_Of (RTE (RE_Exception_Occurrence), Loc));
+         Set_No_Initialization (Decl);
+
+         Append_To (Decls, Decl);
+
+      else
+         Data.E_Id := Empty;
+      end if;
+
+      --  Generate:
+      --    Raised_Id : Boolean := False;
+
+      Append_To (Decls,
+        Make_Object_Declaration (Loc,
+          Defining_Identifier => Data.Raised_Id,
+          Object_Definition   => New_Occurrence_Of (Standard_Boolean, Loc),
+          Expression          => New_Occurrence_Of (Standard_False, Loc)));
+
+      if Debug_Generated_Code then
+         Set_Debug_Info_Needed (Data.Raised_Id);
+      end if;
+   end Build_Object_Declarations;
+
+   ---------------------------
+   -- Build_Raise_Statement --
+   ---------------------------
+
+   function Build_Raise_Statement
+     (Data : Finalization_Exception_Data) return Node_Id
+   is
+      Stmt : Node_Id;
+      Expr : Node_Id;
+
+   begin
+      --  Standard run-time use the specialized routine
+      --  Raise_From_Controlled_Operation.
+
+      if Exception_Extra_Info
+        and then RTE_Available (RE_Raise_From_Controlled_Operation)
+      then
+         Stmt :=
+           Make_Procedure_Call_Statement (Data.Loc,
+              Name                   =>
+                New_Occurrence_Of
+                  (RTE (RE_Raise_From_Controlled_Operation), Data.Loc),
+              Parameter_Associations =>
+                New_List (New_Occurrence_Of (Data.E_Id, Data.Loc)));
+
+      --  Restricted run-time: exception messages are not supported and hence
+      --  Raise_From_Controlled_Operation is not supported. Raise Program_Error
+      --  instead.
+
+      else
+         Stmt :=
+           Make_Raise_Program_Error (Data.Loc,
+             Reason => PE_Finalize_Raised_Exception);
+      end if;
+
+      --  Generate:
+
+      --    Raised_Id and then not Abort_Id
+      --      <or>
+      --    Raised_Id
+
+      Expr := New_Occurrence_Of (Data.Raised_Id, Data.Loc);
+
+      if Present (Data.Abort_Id) then
+         Expr := Make_And_Then (Data.Loc,
+           Left_Opnd  => Expr,
+           Right_Opnd =>
+             Make_Op_Not (Data.Loc,
+               Right_Opnd => New_Occurrence_Of (Data.Abort_Id, Data.Loc)));
+      end if;
+
+      --  Generate:
+
+      --    if Raised_Id and then not Abort_Id then
+      --       Raise_From_Controlled_Operation (E_Id);
+      --         <or>
+      --       raise Program_Error;  --  restricted runtime
+      --    end if;
+
+      return
+        Make_If_Statement (Data.Loc,
+          Condition       => Expr,
+          Then_Statements => New_List (Stmt));
+   end Build_Raise_Statement;
 
    -----------------------------
    -- Build_Record_Deep_Procs --
@@ -497,25 +3487,44 @@ package body Exp_Ch7 is
 
    procedure Build_Record_Deep_Procs (Typ : Entity_Id) is
    begin
-      Set_TSS (Typ,
-        Make_Deep_Proc (
-          Prim  => Initialize_Case,
-          Typ   => Typ,
-          Stmts => Make_Deep_Record_Body (Initialize_Case, Typ)));
+      if Has_Controlled_Component (Typ) then
+         Set_TSS
+           (Typ,
+            Make_Deep_Proc
+              (Prim  => Initialize_Case,
+               Typ   => Typ,
+               Stmts => Make_Deep_Record_Body (Initialize_Case, Typ)));
 
-      if not Is_Inherently_Limited_Type (Typ) then
-         Set_TSS (Typ,
-           Make_Deep_Proc (
-             Prim  => Adjust_Case,
-             Typ   => Typ,
-             Stmts => Make_Deep_Record_Body (Adjust_Case, Typ)));
+         if not Is_Inherently_Limited_Type (Typ) then
+            Set_TSS
+              (Typ,
+               Make_Deep_Proc
+                 (Prim  => Adjust_Case,
+                  Typ   => Typ,
+                  Stmts => Make_Deep_Record_Body (Adjust_Case, Typ)));
+         end if;
       end if;
 
-      Set_TSS (Typ,
-        Make_Deep_Proc (
-          Prim  => Finalize_Case,
-          Typ   => Typ,
-          Stmts => Make_Deep_Record_Body (Finalize_Case, Typ)));
+      --  Do not generate Deep_Finalize and Finalize_Address if finalization is
+      --  suppressed since these routine will not be used.
+
+      if not Restriction_Active (No_Finalization) then
+         Set_TSS (Typ,
+           Make_Deep_Proc
+             (Prim  => Finalize_Case,
+              Typ   => Typ,
+              Stmts => Make_Deep_Record_Body (Finalize_Case, Typ)));
+
+         --  Create TSS primitive Finalize_Address (unless CodePeer_Mode)
+
+         if not CodePeer_Mode then
+            Set_TSS (Typ,
+              Make_Deep_Proc
+                (Prim  => Address_Case,
+                 Typ   => Typ,
+                 Stmts => Make_Deep_Record_Body (Address_Case, Typ)));
+         end if;
+      end if;
    end Build_Record_Deep_Procs;
 
    -------------------
@@ -577,7 +3586,7 @@ package body Exp_Ch7 is
       ------------------------
 
       function Free_One_Dimension (Dim : Int) return List_Id is
-         Index      : Entity_Id;
+         Index : Entity_Id;
 
       begin
          if Dim > Number_Dimensions (Typ) then
@@ -586,26 +3595,24 @@ package body Exp_Ch7 is
          --  Here we generate the required loop
 
          else
-            Index :=
-              Make_Defining_Identifier (Loc, New_Internal_Name ('J'));
-
-            Append (New_Reference_To (Index, Loc), Index_List);
+            Index := Make_Temporary (Loc, 'J');
+            Append (New_Occurrence_Of (Index, Loc), Index_List);
 
             return New_List (
               Make_Implicit_Loop_Statement (N,
-                Identifier => Empty,
+                Identifier       => Empty,
                 Iteration_Scheme =>
                   Make_Iteration_Scheme (Loc,
                     Loop_Parameter_Specification =>
                       Make_Loop_Parameter_Specification (Loc,
-                        Defining_Identifier => Index,
+                        Defining_Identifier         => Index,
                         Discrete_Subtype_Definition =>
                           Make_Attribute_Reference (Loc,
-                            Prefix => Duplicate_Subexpr (Obj),
+                            Prefix          => Duplicate_Subexpr (Obj),
                             Attribute_Name  => Name_Range,
-                            Expressions => New_List (
+                            Expressions     => New_List (
                               Make_Integer_Literal (Loc, Dim))))),
-                Statements =>  Free_One_Dimension (Dim + 1)));
+                Statements       => Free_One_Dimension (Dim + 1)));
          end if;
       end Free_One_Dimension;
 
@@ -625,39 +3632,37 @@ package body Exp_Ch7 is
       Typ  : Entity_Id) return List_Id
    is
       Loc   : constant Source_Ptr := Sloc (N);
-      Tsk   : Node_Id;
-      Comp  : Entity_Id;
       Stmts : constant List_Id    := New_List;
       U_Typ : constant Entity_Id  := Underlying_Type (Typ);
+
+      Comp : Entity_Id;
+      Tsk  : Node_Id;
 
    begin
       if Has_Discriminants (U_Typ)
         and then Nkind (Parent (U_Typ)) = N_Full_Type_Declaration
-        and then
-          Nkind (Type_Definition (Parent (U_Typ))) = N_Record_Definition
+        and then Nkind (Type_Definition (Parent (U_Typ))) = N_Record_Definition
         and then
           Present
-            (Variant_Part
-              (Component_List (Type_Definition (Parent (U_Typ)))))
+            (Variant_Part (Component_List (Type_Definition (Parent (U_Typ)))))
       then
-         --  For now, do not attempt to free a component that may appear in
-         --  a variant, and instead issue a warning. Doing this "properly"
-         --  would require building a case statement and would be quite a
-         --  mess. Note that the RM only requires that free "work" for the
-         --  case of a task access value, so already we go way beyond this
-         --  in that we deal with the array case and non-discriminated
-         --  record cases.
+         --  For now, do not attempt to free a component that may appear in a
+         --  variant, and instead issue a warning. Doing this "properly" would
+         --  require building a case statement and would be quite a mess. Note
+         --  that the RM only requires that free "work" for the case of a task
+         --  access value, so already we go way beyond this in that we deal
+         --  with the array case and non-discriminated record cases.
 
          Error_Msg_N
-           ("task/protected object in variant record will not be freed?", N);
+           ("task/protected object in variant record will not be freed??", N);
          return New_List (Make_Null_Statement (Loc));
       end if;
 
-      Comp := First_Component (Typ);
-
+      Comp := First_Component (U_Typ);
       while Present (Comp) loop
-         if Has_Task (Etype (Comp))
-           or else Has_Simple_Protected_Object (Etype (Comp))
+         if Chars (Comp) /= Name_uParent
+           and then (Has_Task (Etype (Comp))
+             or else Has_Simple_Protected_Object (Etype (Comp)))
          then
             Tsk :=
               Make_Selected_Component (Loc,
@@ -673,15 +3678,13 @@ package body Exp_Ch7 is
 
             elsif Is_Record_Type (Etype (Comp)) then
 
-               --  Recurse, by generating the prefix of the argument to
-               --  the eventual cleanup call.
+               --  Recurse, by generating the prefix of the argument to the
+               --  eventual cleanup call.
 
-               Append_List_To
-                 (Stmts, Cleanup_Record (N, Tsk, Etype (Comp)));
+               Append_List_To (Stmts, Cleanup_Record (N, Tsk, Etype (Comp)));
 
             elsif Is_Array_Type (Etype (Comp)) then
-               Append_List_To
-                 (Stmts, Cleanup_Array (N, Tsk, Etype (Comp)));
+               Append_List_To (Stmts, Cleanup_Array (N, Tsk, Etype (Comp)));
             end if;
          end if;
 
@@ -702,64 +3705,21 @@ package body Exp_Ch7 is
       Loc : constant Source_Ptr := Sloc (N);
 
    begin
-      return
-        Make_Procedure_Call_Statement (Loc,
-          Name => New_Reference_To (RTE (RE_Finalize_Protection), Loc),
-          Parameter_Associations => New_List (
-            Concurrent_Ref (Ref)));
-   end Cleanup_Protected_Object;
+      --  For restricted run-time libraries (Ravenscar), tasks are
+      --  non-terminating, and protected objects can only appear at library
+      --  level, so we do not want finalization of protected objects.
 
-   ------------------------------------
-   -- Clean_Simple_Protected_Objects --
-   ------------------------------------
+      if Restricted_Profile then
+         return Empty;
 
-   procedure Clean_Simple_Protected_Objects (N : Node_Id) is
-      Stmts : constant List_Id := Statements (Handled_Statement_Sequence (N));
-      Stmt  : Node_Id          := Last (Stmts);
-      E     : Entity_Id;
-
-   begin
-      E := First_Entity (Current_Scope);
-      while Present (E) loop
-         if (Ekind (E) = E_Variable
-              or else Ekind (E) = E_Constant)
-           and then Has_Simple_Protected_Object (Etype (E))
-           and then not Has_Task (Etype (E))
-           and then Nkind (Parent (E)) /= N_Object_Renaming_Declaration
-         then
-            declare
-               Typ : constant Entity_Id := Etype (E);
-               Ref : constant Node_Id := New_Occurrence_Of (E, Sloc (Stmt));
-
-            begin
-               if Is_Simple_Protected_Type (Typ) then
-                  Append_To (Stmts, Cleanup_Protected_Object (N, Ref));
-
-               elsif Has_Simple_Protected_Object (Typ) then
-                  if Is_Record_Type (Typ) then
-                     Append_List_To (Stmts, Cleanup_Record (N, Ref, Typ));
-
-                  elsif Is_Array_Type (Typ) then
-                     Append_List_To (Stmts, Cleanup_Array (N, Ref, Typ));
-                  end if;
-               end if;
-            end;
-         end if;
-
-         Next_Entity (E);
-      end loop;
-
-      --   Analyze inserted cleanup statements
-
-      if Present (Stmt) then
-         Stmt := Next (Stmt);
-
-         while Present (Stmt) loop
-            Analyze (Stmt);
-            Next (Stmt);
-         end loop;
+      else
+         return
+           Make_Procedure_Call_Statement (Loc,
+             Name                   =>
+               New_Occurrence_Of (RTE (RE_Finalize_Protection), Loc),
+             Parameter_Associations => New_List (Concurrent_Ref (Ref)));
       end if;
-   end Clean_Simple_Protected_Objects;
+   end Cleanup_Protected_Object;
 
    ------------------
    -- Cleanup_Task --
@@ -769,55 +3729,307 @@ package body Exp_Ch7 is
      (N   : Node_Id;
       Ref : Node_Id) return Node_Id
    is
-      Loc  : constant Source_Ptr := Sloc (N);
-   begin
-      return
-        Make_Procedure_Call_Statement (Loc,
-          Name => New_Reference_To (RTE (RE_Free_Task), Loc),
-          Parameter_Associations =>
-            New_List (Concurrent_Ref (Ref)));
-   end Cleanup_Task;
-
-   ---------------------------------
-   -- Has_Simple_Protected_Object --
-   ---------------------------------
-
-   function Has_Simple_Protected_Object (T : Entity_Id) return Boolean is
-      Comp : Entity_Id;
+      Loc : constant Source_Ptr := Sloc (N);
 
    begin
-      if Is_Simple_Protected_Type (T) then
-         return True;
+      --  For restricted run-time libraries (Ravenscar), tasks are
+      --  non-terminating and they can only appear at library level,
+      --  so we do not want finalization of task objects.
 
-      elsif Is_Array_Type (T) then
-         return Has_Simple_Protected_Object (Component_Type (T));
-
-      elsif Is_Record_Type (T) then
-         Comp := First_Component (T);
-
-         while Present (Comp) loop
-            if Has_Simple_Protected_Object (Etype (Comp)) then
-               return True;
-            end if;
-
-            Next_Component (Comp);
-         end loop;
-
-         return False;
+      if Restricted_Profile then
+         return Empty;
 
       else
-         return False;
+         return
+           Make_Procedure_Call_Statement (Loc,
+             Name                   =>
+               New_Occurrence_Of (RTE (RE_Free_Task), Loc),
+             Parameter_Associations => New_List (Concurrent_Ref (Ref)));
       end if;
-   end Has_Simple_Protected_Object;
+   end Cleanup_Task;
 
-   ------------------------------
-   -- Is_Simple_Protected_Type --
-   ------------------------------
+   --------------------------------------
+   -- Check_Unnesting_Elaboration_Code --
+   --------------------------------------
 
-   function Is_Simple_Protected_Type (T : Entity_Id) return Boolean is
+   procedure Check_Unnesting_Elaboration_Code (N : Node_Id) is
+      Loc             : constant Source_Ptr := Sloc (N);
+      Block_Elab_Proc : Entity_Id           := Empty;
+
+      procedure Set_Block_Elab_Proc;
+      --  Create a defining identifier for a procedure that will replace
+      --  a block with nested subprograms (unless it has already been created,
+      --  in which case this is a no-op).
+
+      procedure Set_Block_Elab_Proc is
+      begin
+         if No (Block_Elab_Proc) then
+            Block_Elab_Proc := Make_Temporary (Loc, 'I');
+         end if;
+      end Set_Block_Elab_Proc;
+
+      procedure Reset_Scopes_To_Block_Elab_Proc (L : List_Id);
+      --  Find entities in the elaboration code of a library package body that
+      --  contain or represent a subprogram body. A body can appear within a
+      --  block or a loop or can appear by itself if generated for an object
+      --  declaration that involves controlled actions. The first such entity
+      --  forces creation of a new procedure entity (via Set_Block_Elab_Proc)
+      --  that will be used to reset the scopes of all entities that become
+      --  local to the new elaboration procedure. This is needed for subsequent
+      --  unnesting actions, which depend on proper setting of the Scope links
+      --  to determine the nesting level of each subprogram.
+
+      --------------------------------------
+      --  Reset_Scopes_To_Block_Elab_Proc --
+      --------------------------------------
+      Maybe_Reset_Scopes_For_Decl : constant Elist_Id := New_Elmt_List;
+
+      procedure Reset_Scopes_To_Block_Elab_Proc (L : List_Id) is
+         Id   : Entity_Id;
+         Stat : Node_Id;
+         Node : Node_Id;
+
+      begin
+         Stat := First (L);
+         while Present (Stat) loop
+            case Nkind (Stat) is
+               when N_Block_Statement =>
+                  if Present (Identifier (Stat)) then
+                     Id := Entity (Identifier (Stat));
+
+                     --  The Scope of this block needs to be reset to the new
+                     --  procedure if the block contains nested subprograms.
+
+                     if Present (Id) and then Contains_Subprogram (Id) then
+                        Set_Block_Elab_Proc;
+                        Set_Scope (Id, Block_Elab_Proc);
+                     end if;
+                  end if;
+
+               when N_Loop_Statement =>
+                  Id := Entity (Identifier (Stat));
+
+                  if Present (Id) and then Contains_Subprogram (Id) then
+                     if Scope (Id) = Current_Scope then
+                        Set_Block_Elab_Proc;
+                        Set_Scope (Id, Block_Elab_Proc);
+                     end if;
+                  end if;
+
+                  --  We traverse the loop's statements as well, which may
+                  --  include other block (etc.) statements that need to have
+                  --  their Scope set to Block_Elab_Proc. (Is this really the
+                  --  case, or do such nested blocks refer to the loop scope
+                  --  rather than the loop's enclosing scope???.)
+
+                  Reset_Scopes_To_Block_Elab_Proc (Statements (Stat));
+
+               when N_If_Statement =>
+                  Reset_Scopes_To_Block_Elab_Proc (Then_Statements (Stat));
+                  Reset_Scopes_To_Block_Elab_Proc (Else_Statements (Stat));
+
+                  Node := First (Elsif_Parts (Stat));
+                  while Present (Node) loop
+                     Reset_Scopes_To_Block_Elab_Proc (Then_Statements (Node));
+                     Next (Node);
+                  end loop;
+
+               when N_Case_Statement =>
+                  Node := First (Alternatives (Stat));
+                  while Present (Node) loop
+                     Reset_Scopes_To_Block_Elab_Proc (Statements (Node));
+                     Next (Node);
+                  end loop;
+
+               --  Reset the Scope of a subprogram and object declaration
+               --  occurring at the top level
+
+               when N_Subprogram_Body =>
+                  Id := Defining_Entity (Stat);
+
+                  Set_Block_Elab_Proc;
+                  Set_Scope (Id, Block_Elab_Proc);
+
+               when N_Object_Declaration
+                  | N_Object_Renaming_Declaration
+               =>
+                  Id := Defining_Entity (Stat);
+                  if No (Block_Elab_Proc) then
+                     Append_Elmt (Id, Maybe_Reset_Scopes_For_Decl);
+                  else
+                     Set_Scope (Id, Block_Elab_Proc);
+                  end if;
+
+               when others =>
+                  null;
+            end case;
+
+            Next (Stat);
+         end loop;
+
+         --  If we are creating an Elab procedure, move all the gathered
+         --  declarations in its scope.
+
+         if Present (Block_Elab_Proc) then
+            while not Is_Empty_Elmt_List (Maybe_Reset_Scopes_For_Decl) loop
+               Set_Scope
+                 (Elists.Node
+                   (Last_Elmt (Maybe_Reset_Scopes_For_Decl)), Block_Elab_Proc);
+               Remove_Last_Elmt (Maybe_Reset_Scopes_For_Decl);
+            end loop;
+         end if;
+      end Reset_Scopes_To_Block_Elab_Proc;
+
+      --  Local variables
+
+      H_Seq     : constant Node_Id := Handled_Statement_Sequence (N);
+      Elab_Body : Node_Id;
+      Elab_Call : Node_Id;
+
+   --  Start of processing for Check_Unnesting_Elaboration_Code
+
    begin
-      return Is_Protected_Type (T) and then not Has_Entries (T);
-   end Is_Simple_Protected_Type;
+      if Present (H_Seq) then
+         Reset_Scopes_To_Block_Elab_Proc (Statements (H_Seq));
+
+         --  There may be subprograms declared in the exception handlers
+         --  of the current body.
+
+         if Present (Exception_Handlers (H_Seq)) then
+            declare
+               Handler : Node_Id := First (Exception_Handlers (H_Seq));
+            begin
+               while Present (Handler) loop
+                  Reset_Scopes_To_Block_Elab_Proc (Statements (Handler));
+
+                  Next (Handler);
+               end loop;
+            end;
+         end if;
+
+         if Present (Block_Elab_Proc) then
+            Elab_Body :=
+              Make_Subprogram_Body (Loc,
+                Specification              =>
+                  Make_Procedure_Specification (Loc,
+                    Defining_Unit_Name => Block_Elab_Proc),
+                Declarations               => New_List,
+                Handled_Statement_Sequence =>
+                  Relocate_Node (Handled_Statement_Sequence (N)));
+
+            Elab_Call :=
+              Make_Procedure_Call_Statement (Loc,
+                Name => New_Occurrence_Of (Block_Elab_Proc, Loc));
+
+            Append_To (Declarations (N), Elab_Body);
+            Analyze (Elab_Body);
+            Set_Has_Nested_Subprogram (Block_Elab_Proc);
+
+            Set_Handled_Statement_Sequence (N,
+              Make_Handled_Sequence_Of_Statements (Loc,
+                Statements => New_List (Elab_Call)));
+
+            Analyze (Elab_Call);
+
+            --  Could we reset the scopes of entities associated with the new
+            --  procedure here via a loop over entities rather than doing it in
+            --  the recursive Reset_Scopes_To_Elab_Proc procedure???
+         end if;
+      end if;
+   end Check_Unnesting_Elaboration_Code;
+
+   ---------------------------------------
+   -- Check_Unnesting_In_Decls_Or_Stmts --
+   ---------------------------------------
+
+   procedure Check_Unnesting_In_Decls_Or_Stmts (Decls_Or_Stmts : List_Id) is
+      Decl_Or_Stmt : Node_Id;
+
+   begin
+      if Unnest_Subprogram_Mode
+        and then Present (Decls_Or_Stmts)
+      then
+         Decl_Or_Stmt := First (Decls_Or_Stmts);
+         while Present (Decl_Or_Stmt) loop
+            if Nkind (Decl_Or_Stmt) = N_Block_Statement
+              and then Contains_Subprogram (Entity (Identifier (Decl_Or_Stmt)))
+            then
+               Unnest_Block (Decl_Or_Stmt);
+
+            --  If-statements may contain subprogram bodies at the outer level
+            --  of their statement lists, and the subprograms may make up-level
+            --  references (such as to objects declared in the same statement
+            --  list). Unlike block and loop cases, however, we don't have an
+            --  entity on which to test the Contains_Subprogram flag, so
+            --  Unnest_If_Statement must traverse the statement lists to
+            --  determine whether there are nested subprograms present.
+
+            elsif Nkind (Decl_Or_Stmt) = N_If_Statement then
+               Unnest_If_Statement (Decl_Or_Stmt);
+
+            elsif Nkind (Decl_Or_Stmt) = N_Loop_Statement then
+               declare
+                  Id : constant Entity_Id :=
+                         Entity (Identifier (Decl_Or_Stmt));
+
+               begin
+                  --  When a top-level loop within declarations of a library
+                  --  package spec or body contains nested subprograms, we wrap
+                  --  it in a procedure to handle possible up-level references
+                  --  to entities associated with the loop (such as loop
+                  --  parameters).
+
+                  if Present (Id) and then Contains_Subprogram (Id) then
+                     Unnest_Loop (Decl_Or_Stmt);
+                  end if;
+               end;
+
+            elsif Nkind (Decl_Or_Stmt) = N_Package_Declaration then
+               Check_Unnesting_In_Decls_Or_Stmts
+                 (Visible_Declarations (Specification (Decl_Or_Stmt)));
+               Check_Unnesting_In_Decls_Or_Stmts
+                 (Private_Declarations (Specification (Decl_Or_Stmt)));
+
+            elsif Nkind (Decl_Or_Stmt) = N_Package_Body then
+               Check_Unnesting_In_Decls_Or_Stmts (Declarations (Decl_Or_Stmt));
+               if Present (Statements
+                    (Handled_Statement_Sequence (Decl_Or_Stmt)))
+               then
+                  Check_Unnesting_In_Decls_Or_Stmts (Statements
+                    (Handled_Statement_Sequence (Decl_Or_Stmt)));
+                  Check_Unnesting_In_Handlers (Decl_Or_Stmt);
+               end if;
+            end if;
+
+            Next (Decl_Or_Stmt);
+         end loop;
+      end if;
+   end Check_Unnesting_In_Decls_Or_Stmts;
+
+   ---------------------------------
+   -- Check_Unnesting_In_Handlers --
+   ---------------------------------
+
+   procedure Check_Unnesting_In_Handlers (N : Node_Id) is
+      Stmt_Seq : constant Node_Id := Handled_Statement_Sequence (N);
+
+   begin
+      if Present (Stmt_Seq)
+        and then Present (Exception_Handlers (Stmt_Seq))
+      then
+         declare
+            Handler : Node_Id := First (Exception_Handlers (Stmt_Seq));
+         begin
+            while Present (Handler) loop
+               if Present (Statements (Handler)) then
+                  Check_Unnesting_In_Decls_Or_Stmts (Statements (Handler));
+               end if;
+
+               Next (Handler);
+            end loop;
+         end;
+      end if;
+   end Check_Unnesting_In_Handlers;
 
    ------------------------------
    -- Check_Visibly_Controlled --
@@ -835,14 +4047,14 @@ package body Exp_Ch7 is
    begin
       if Is_Derived_Type (Typ)
         and then Comes_From_Source (E)
-        and then not Is_Overriding_Operation (E)
+        and then No (Overridden_Operation (E))
       then
          --  We know that the explicit operation on the type does not override
          --  the inherited operation of the parent, and that the derivation
          --  is from a private type that is not visibly controlled.
 
          Parent_Type := Etype (Typ);
-         Op := Find_Prim_Op (Parent_Type, Name_Of (Prim));
+         Op := Find_Controlled_Prim_Op (Parent_Type, Name_Of (Prim));
 
          if Present (Op) then
             E := Op;
@@ -860,63 +4072,57 @@ package body Exp_Ch7 is
       end if;
    end Check_Visibly_Controlled;
 
-   -------------------------------
-   -- CW_Or_Has_Controlled_Part --
-   -------------------------------
-
-   function CW_Or_Has_Controlled_Part (T : Entity_Id) return Boolean is
-   begin
-      return Is_Class_Wide_Type (T) or else Needs_Finalization (T);
-   end CW_Or_Has_Controlled_Part;
-
    --------------------------
-   -- Controller_Component --
+   --  Contains_Subprogram --
    --------------------------
 
-   function Controller_Component (Typ : Entity_Id) return Entity_Id is
-      T         : Entity_Id := Base_Type (Typ);
-      Comp      : Entity_Id;
-      Comp_Scop : Entity_Id;
-      Res       : Entity_Id := Empty;
-      Res_Scop  : Entity_Id := Empty;
+   function Contains_Subprogram (Blk : Entity_Id) return Boolean is
+      E : Entity_Id;
 
    begin
-      if Is_Class_Wide_Type (T) then
-         T := Root_Type (T);
+      E := First_Entity (Blk);
+
+      --  The compiler may generate loops with a declare block containing
+      --  nested procedures used for finalization. Recursively search for
+      --  subprograms in such constructs.
+
+      if Ekind (Blk) = E_Loop
+        and then Parent_Kind (Blk) = N_Loop_Statement
+      then
+         declare
+            Stmt : Node_Id := First (Statements (Parent (Blk)));
+         begin
+            while Present (Stmt) loop
+               if Nkind (Stmt) = N_Block_Statement then
+                  declare
+                     Id : constant Entity_Id :=
+                              Entity (Identifier (Stmt));
+                  begin
+                     if Contains_Subprogram (Id) then
+                        return True;
+                     end if;
+                  end;
+               end if;
+               Next (Stmt);
+            end loop;
+         end;
       end if;
 
-      if Is_Private_Type (T) then
-         T := Underlying_Type (T);
-      end if;
+      while Present (E) loop
+         if Is_Subprogram (E) then
+            return True;
 
-      --  Fetch the outermost controller
-
-      Comp := First_Entity (T);
-      while Present (Comp) loop
-         if Chars (Comp) = Name_uController then
-            Comp_Scop := Scope (Original_Record_Component (Comp));
-
-            --  If this controller is at the outermost level, no need to
-            --  look for another one
-
-            if Comp_Scop = T then
-               return Comp;
-
-            --  Otherwise record the outermost one and continue looking
-
-            elsif Res = Empty or else Is_Ancestor (Res_Scop, Comp_Scop) then
-               Res      := Comp;
-               Res_Scop := Comp_Scop;
-            end if;
+         elsif Ekind (E) in E_Block | E_Loop
+           and then Contains_Subprogram (E)
+         then
+            return True;
          end if;
 
-         Next_Entity (Comp);
+         Next_Entity (E);
       end loop;
 
-      --  If we fall through the loop, there is no controller component
-
-      return Res;
-   end Controller_Component;
+      return False;
+   end Contains_Subprogram;
 
    ------------------
    -- Convert_View --
@@ -925,35 +4131,31 @@ package body Exp_Ch7 is
    function Convert_View
      (Proc : Entity_Id;
       Arg  : Node_Id;
-      Ind  : Pos := 1) return Node_Id
+      Typ  : Entity_Id) return Node_Id
    is
-      Fent : Entity_Id := First_Entity (Proc);
-      Ftyp : Entity_Id;
+      Ftyp : constant Entity_Id := Etype (First_Formal (Proc));
+
       Atyp : Entity_Id;
 
    begin
-      for J in 2 .. Ind loop
-         Next_Entity (Fent);
-      end loop;
-
-      Ftyp := Etype (Fent);
-
-      if Nkind_In (Arg, N_Type_Conversion, N_Unchecked_Type_Conversion) then
+      if Nkind (Arg) in N_Type_Conversion | N_Unchecked_Type_Conversion then
          Atyp := Entity (Subtype_Mark (Arg));
-      else
+      elsif Present (Etype (Arg)) then
          Atyp := Etype (Arg);
+      else
+         Atyp := Typ;
       end if;
 
       if Is_Abstract_Subprogram (Proc) and then Is_Tagged_Type (Ftyp) then
          return Unchecked_Convert_To (Class_Wide_Type (Ftyp), Arg);
 
-      elsif Ftyp /= Atyp
-        and then Present (Atyp)
-        and then
-          (Is_Private_Type (Ftyp) or else Is_Private_Type (Atyp))
-        and then
-           Base_Type (Underlying_Type (Atyp)) =
-             Base_Type (Underlying_Type (Ftyp))
+      elsif Present (Atyp)
+        and then Atyp /= Ftyp
+        and then (Is_Private_Type (Ftyp)
+                   or else Is_Private_Type (Atyp)
+                   or else Is_Private_Type (Base_Type (Atyp)))
+        and then Implementation_Base_Type (Atyp) =
+                 Implementation_Base_Type (Ftyp)
       then
          return Unchecked_Convert_To (Ftyp, Arg);
 
@@ -961,12 +4163,21 @@ package body Exp_Ch7 is
       --  Make_Init_Call, set the target type to the type of the formal
       --  directly, to avoid spurious typing problems.
 
-      elsif Nkind_In (Arg, N_Unchecked_Type_Conversion, N_Type_Conversion)
+      elsif Nkind (Arg) in N_Unchecked_Type_Conversion | N_Type_Conversion
         and then not Is_Class_Wide_Type (Atyp)
       then
          Set_Subtype_Mark (Arg, New_Occurrence_Of (Ftyp, Sloc (Arg)));
          Set_Etype (Arg, Ftyp);
          return Arg;
+
+      --  Otherwise, introduce a conversion when the designated object
+      --  has a type derived from the formal of the controlled routine.
+
+      elsif Is_Private_Type (Ftyp)
+        and then Present (Atyp)
+        and then Is_Derived_Type (Underlying_Type (Base_Type (Atyp)))
+      then
+         return Unchecked_Convert_To (Ftyp, Arg);
 
       else
          return Arg;
@@ -977,71 +4188,439 @@ package body Exp_Ch7 is
    -- Establish_Transient_Scope --
    -------------------------------
 
-   --  This procedure is called each time a transient block has to be inserted
-   --  that is to say for each call to a function with unconstrained or tagged
-   --  result. It creates a new scope on the stack scope in order to enclose
-   --  all transient variables generated
+   --  This procedure is called when a transient scope has to be inserted in
+   --  the tree to manage the lifetime of temporaries created for a construct,
+   --  most notably for calls to functions with a controlled or unconstrained
+   --  result. It creates a new scope on the scope stack in order to enclose
+   --  all transient variables generated.
 
-   procedure Establish_Transient_Scope (N : Node_Id; Sec_Stack : Boolean) is
-      Loc       : constant Source_Ptr := Sloc (N);
-      Wrap_Node : Node_Id;
+   procedure Establish_Transient_Scope
+     (N                : Node_Id;
+      Manage_Sec_Stack : Boolean)
+   is
+      function Is_Package_Or_Subprogram (Id : Entity_Id) return Boolean;
+      --  Determine whether arbitrary Id denotes a package or subprogram [body]
 
-   begin
-      --  Nothing to do for virtual machines where memory is GCed
+      function Find_Enclosing_Transient_Scope return Int;
+      --  Examine the scope stack looking for the nearest enclosing transient
+      --  scope within the innermost enclosing package or subprogram. Return
+      --  its index in the table or else -1 if no such scope exists.
 
-      if VM_Target /= No_VM then
-         return;
-      end if;
+      function Find_Transient_Context (N : Node_Id) return Node_Id;
+      --  Locate a suitable context for arbitrary node N which may need to be
+      --  serviced by a transient scope. Return Empty if no suitable context
+      --  is available.
 
-      --  Do not create a transient scope if we are already inside one
+      procedure Delegate_Sec_Stack_Management;
+      --  Move the management of the secondary stack to the nearest enclosing
+      --  suitable scope.
 
-      for S in reverse Scope_Stack.First .. Scope_Stack.Last loop
-         if Scope_Stack.Table (S).Is_Transient then
-            if Sec_Stack then
-               Set_Uses_Sec_Stack (Scope_Stack.Table (S).Entity);
-            end if;
+      procedure Create_Transient_Scope (Context : Node_Id);
+      --  Place a new scope on the scope stack in order to service construct
+      --  Context. Context is the node found by Find_Transient_Context. The
+      --  new scope may also manage the secondary stack.
 
-            return;
+      ----------------------------
+      -- Create_Transient_Scope --
+      ----------------------------
 
-         --  If we have encountered Standard there are no enclosing
-         --  transient scopes.
+      procedure Create_Transient_Scope (Context : Node_Id) is
+         Loc : constant Source_Ptr := Sloc (N);
 
-         elsif Scope_Stack.Table (S).Entity = Standard_Standard then
-            exit;
+         Iter_Loop  : Entity_Id;
+         Trans_Scop : constant Entity_Id :=
+           New_Internal_Entity (E_Block, Current_Scope, Loc, 'B');
 
-         end if;
-      end loop;
+      begin
+         Set_Etype (Trans_Scop, Standard_Void_Type);
 
-      Wrap_Node := Find_Node_To_Be_Wrapped (N);
+         --  Push a new scope, and set its Node_To_Be_Wrapped and Is_Transient
+         --  fields.
 
-      --  Case of no wrap node, false alert, no transient scope needed
+         Push_Scope (Trans_Scop);
+         Scope_Stack.Table (Scope_Stack.Last).Node_To_Be_Wrapped := Context;
+         Scope_Stack.Table (Scope_Stack.Last).Is_Transient := True;
 
-      if No (Wrap_Node) then
-         null;
+         --  The transient scope must also manage the secondary stack
 
-      --  If the node to wrap is an iteration_scheme, the expression is
-      --  one of the bounds, and the expansion will make an explicit
-      --  declaration for it (see Analyze_Iteration_Scheme, sem_ch5.adb),
-      --  so do not apply any transformations here.
-
-      elsif Nkind (Wrap_Node) = N_Iteration_Scheme then
-         null;
-
-      else
-         Push_Scope (New_Internal_Entity (E_Block, Current_Scope, Loc, 'B'));
-         Set_Scope_Is_Transient;
-
-         if Sec_Stack then
-            Set_Uses_Sec_Stack (Current_Scope);
+         if Manage_Sec_Stack then
+            Set_Uses_Sec_Stack (Trans_Scop);
             Check_Restriction (No_Secondary_Stack, N);
-         end if;
 
-         Set_Etype (Current_Scope, Standard_Void_Type);
-         Set_Node_To_Be_Wrapped (Wrap_Node);
+            --  The expansion of iterator loops generates references to objects
+            --  in order to extract elements from a container:
+
+            --    Ref : Reference_Type_Ptr := Reference (Container, Cursor);
+            --    Obj : <object type> renames Ref.all.Element.all;
+
+            --  These references are controlled and returned on the secondary
+            --  stack. A new reference is created at each iteration of the loop
+            --  and as a result it must be finalized and the space occupied by
+            --  it on the secondary stack reclaimed at the end of the current
+            --  iteration.
+
+            --  When the context that requires a transient scope is a call to
+            --  routine Reference, the node to be wrapped is the source object:
+
+            --    for Obj of Container loop
+
+            --  Routine Wrap_Transient_Declaration however does not generate
+            --  a physical block as wrapping a declaration will kill it too
+            --  early. To handle this peculiar case, mark the related iterator
+            --  loop as requiring the secondary stack. This signals the
+            --  finalization machinery to manage the secondary stack (see
+            --  routine Process_Statements_For_Controlled_Objects).
+
+            Iter_Loop := Find_Enclosing_Iterator_Loop (Trans_Scop);
+
+            if Present (Iter_Loop) then
+               Set_Uses_Sec_Stack (Iter_Loop);
+            end if;
+         end if;
 
          if Debug_Flag_W then
             Write_Str ("    <Transient>");
             Write_Eol;
+         end if;
+      end Create_Transient_Scope;
+
+      -----------------------------------
+      -- Delegate_Sec_Stack_Management --
+      -----------------------------------
+
+      procedure Delegate_Sec_Stack_Management is
+      begin
+         for Index in reverse Scope_Stack.First .. Scope_Stack.Last loop
+            declare
+               Scope : Scope_Stack_Entry renames Scope_Stack.Table (Index);
+            begin
+               --  Prevent the search from going too far or within the scope
+               --  space of another unit.
+
+               if Scope.Entity = Standard_Standard then
+                  return;
+
+               --  No transient scope should be encountered during the
+               --  traversal because Establish_Transient_Scope should have
+               --  already handled this case.
+
+               elsif Scope.Is_Transient then
+                  raise Program_Error;
+
+               --  The construct that requires secondary stack management is
+               --  always enclosed by a package or subprogram scope.
+
+               elsif Is_Package_Or_Subprogram (Scope.Entity) then
+                  Set_Uses_Sec_Stack (Scope.Entity);
+                  Check_Restriction (No_Secondary_Stack, N);
+
+                  return;
+               end if;
+            end;
+         end loop;
+
+         --  At this point no suitable scope was found. This should never occur
+         --  because a construct is always enclosed by a compilation unit which
+         --  has a scope.
+
+         pragma Assert (False);
+      end Delegate_Sec_Stack_Management;
+
+      ------------------------------------
+      -- Find_Enclosing_Transient_Scope --
+      ------------------------------------
+
+      function Find_Enclosing_Transient_Scope return Int is
+      begin
+         for Index in reverse Scope_Stack.First .. Scope_Stack.Last loop
+            declare
+               Scope : Scope_Stack_Entry renames Scope_Stack.Table (Index);
+            begin
+               --  Prevent the search from going too far or within the scope
+               --  space of another unit.
+
+               if Scope.Entity = Standard_Standard
+                 or else Is_Package_Or_Subprogram (Scope.Entity)
+               then
+                  exit;
+
+               elsif Scope.Is_Transient then
+                  return Index;
+               end if;
+            end;
+         end loop;
+
+         return -1;
+      end Find_Enclosing_Transient_Scope;
+
+      ----------------------------
+      -- Find_Transient_Context --
+      ----------------------------
+
+      function Find_Transient_Context (N : Node_Id) return Node_Id is
+         Curr : Node_Id := N;
+         Prev : Node_Id := Empty;
+
+      begin
+         while Present (Curr) loop
+            case Nkind (Curr) is
+
+               --  Declarations
+
+               --  Declarations act as a boundary for a transient scope even if
+               --  they are not wrapped, see Wrap_Transient_Declaration.
+
+               when N_Object_Declaration
+                  | N_Object_Renaming_Declaration
+                  | N_Subtype_Declaration
+               =>
+                  return Curr;
+
+               --  Statements
+
+               --  Statements and statement-like constructs act as a boundary
+               --  for a transient scope.
+
+               when N_Accept_Alternative
+                  | N_Attribute_Definition_Clause
+                  | N_Case_Statement
+                  | N_Case_Statement_Alternative
+                  | N_Code_Statement
+                  | N_Delay_Alternative
+                  | N_Delay_Until_Statement
+                  | N_Delay_Relative_Statement
+                  | N_Discriminant_Association
+                  | N_Elsif_Part
+                  | N_Entry_Body_Formal_Part
+                  | N_Exit_Statement
+                  | N_If_Statement
+                  | N_Iteration_Scheme
+                  | N_Terminate_Alternative
+               =>
+                  pragma Assert (Present (Prev));
+                  return Prev;
+
+               when N_Assignment_Statement =>
+                  return Curr;
+
+               when N_Entry_Call_Statement
+                  | N_Procedure_Call_Statement
+               =>
+                  --  When an entry or procedure call acts as the alternative
+                  --  of a conditional or timed entry call, the proper context
+                  --  is that of the alternative.
+
+                  if Nkind (Parent (Curr)) = N_Entry_Call_Alternative
+                    and then Nkind (Parent (Parent (Curr))) in
+                               N_Conditional_Entry_Call | N_Timed_Entry_Call
+                  then
+                     return Parent (Parent (Curr));
+
+                  --  General case for entry or procedure calls
+
+                  else
+                     return Curr;
+                  end if;
+
+               when N_Pragma =>
+
+                  --  Pragma Check is not a valid transient context in
+                  --  GNATprove mode because the pragma must remain unchanged.
+
+                  if GNATprove_Mode
+                    and then Get_Pragma_Id (Curr) = Pragma_Check
+                  then
+                     return Empty;
+
+                  --  General case for pragmas
+
+                  else
+                     return Curr;
+                  end if;
+
+               when N_Raise_Statement =>
+                  return Curr;
+
+               when N_Simple_Return_Statement =>
+                  declare
+                     Fun_Id : constant Entity_Id :=
+                       Return_Applies_To (Return_Statement_Entity (Curr));
+
+                  begin
+                     --  A transient context that must manage the secondary
+                     --  stack cannot be a return statement of a function that
+                     --  itself requires secondary stack management, because
+                     --  the function's result would be reclaimed too early.
+                     --  And returns of thunks never require transient scopes.
+
+                     if (Manage_Sec_Stack
+                          and then Needs_Secondary_Stack (Etype (Fun_Id)))
+                       or else Is_Thunk (Fun_Id)
+                     then
+                        return Empty;
+
+                     --  General case for return statements
+
+                     else
+                        return Curr;
+                     end if;
+                  end;
+
+               --  Special
+
+               when N_Attribute_Reference =>
+                  if Is_Procedure_Attribute_Name (Attribute_Name (Curr)) then
+                     return Curr;
+                  end if;
+
+               --  An Ada 2012 iterator specification is not a valid context
+               --  because Analyze_Iterator_Specification already employs
+               --  special processing for it.
+
+               when N_Iterator_Specification =>
+                  return Empty;
+
+               when N_Loop_Parameter_Specification =>
+
+                  --  An iteration scheme is not a valid context because
+                  --  routine Analyze_Iteration_Scheme already employs
+                  --  special processing.
+
+                  if Nkind (Parent (Curr)) = N_Iteration_Scheme then
+                     return Empty;
+                  else
+                     return Parent (Curr);
+                  end if;
+
+               --  Termination
+
+               --  The following nodes represent "dummy contexts" which do not
+               --  need to be wrapped.
+
+               when N_Component_Declaration
+                  | N_Discriminant_Specification
+                  | N_Parameter_Specification
+               =>
+                  return Empty;
+
+               --  If the traversal leaves a scope without having been able to
+               --  find a construct to wrap, something is going wrong, but this
+               --  can happen in error situations that are not detected yet
+               --  (such as a dynamic string in a pragma Export).
+
+               when N_Block_Statement
+                  | N_Entry_Body
+                  | N_Package_Body
+                  | N_Package_Declaration
+                  | N_Protected_Body
+                  | N_Subprogram_Body
+                  | N_Task_Body
+               =>
+                  return Empty;
+
+               --  Default
+
+               when others =>
+                  null;
+            end case;
+
+            Prev := Curr;
+            Curr := Parent (Curr);
+         end loop;
+
+         return Empty;
+      end Find_Transient_Context;
+
+      ------------------------------
+      -- Is_Package_Or_Subprogram --
+      ------------------------------
+
+      function Is_Package_Or_Subprogram (Id : Entity_Id) return Boolean is
+      begin
+         return Ekind (Id) in E_Entry
+                            | E_Entry_Family
+                            | E_Function
+                            | E_Package
+                            | E_Procedure
+                            | E_Subprogram_Body;
+      end Is_Package_Or_Subprogram;
+
+      --  Local variables
+
+      Trans_Idx : constant Int := Find_Enclosing_Transient_Scope;
+      Context   : Node_Id;
+
+   --  Start of processing for Establish_Transient_Scope
+
+   begin
+      --  Do not create a new transient scope if there is already an enclosing
+      --  transient scope within the innermost enclosing package or subprogram.
+
+      if Trans_Idx >= 0 then
+
+         --  If the transient scope was requested for purposes of managing the
+         --  secondary stack, then the existing scope must perform this task,
+         --  unless the node to be wrapped is a return statement of a function
+         --  that requires secondary stack management, because the function's
+         --  result would be reclaimed too early (see Find_Transient_Context).
+
+         if Manage_Sec_Stack then
+            declare
+               SE : Scope_Stack_Entry renames Scope_Stack.Table (Trans_Idx);
+
+            begin
+               if Nkind (SE.Node_To_Be_Wrapped) /= N_Simple_Return_Statement
+                 or else not
+                   Needs_Secondary_Stack
+                     (Etype
+                       (Return_Applies_To
+                         (Return_Statement_Entity (SE.Node_To_Be_Wrapped))))
+               then
+                  Set_Uses_Sec_Stack (SE.Entity);
+               end if;
+            end;
+         end if;
+
+         return;
+      end if;
+
+      --  Find the construct that must be serviced by a new transient scope, if
+      --  it exists.
+
+      Context := Find_Transient_Context (N);
+
+      if Present (Context) then
+         if Nkind (Context) = N_Assignment_Statement then
+
+            --  An assignment statement with suppressed controlled semantics
+            --  does not need a transient scope because finalization is not
+            --  desirable at this point. Note that No_Ctrl_Actions is also
+            --  set for non-controlled assignments to suppress dispatching
+            --  _assign.
+
+            if No_Ctrl_Actions (Context)
+              and then Needs_Finalization (Etype (Name (Context)))
+            then
+               --  When a controlled component is initialized by a function
+               --  call, the result on the secondary stack is always assigned
+               --  to the component. Signal the nearest suitable scope that it
+               --  is safe to manage the secondary stack.
+
+               if Manage_Sec_Stack and then Inside_Init_Proc then
+                  Delegate_Sec_Stack_Management;
+               end if;
+
+            --  Otherwise the assignment is a normal transient context and thus
+            --  requires a transient scope.
+
+            else
+               Create_Transient_Scope (Context);
+            end if;
+
+         --  General case
+
+         else
+            Create_Transient_Scope (Context);
          end if;
       end if;
    end Establish_Transient_Scope;
@@ -1051,474 +4630,195 @@ package body Exp_Ch7 is
    ----------------------------
 
    procedure Expand_Cleanup_Actions (N : Node_Id) is
-      S       : constant Entity_Id  := Current_Scope;
-      Flist   : constant Entity_Id := Finalization_Chain_Entity (S);
-      Is_Task : constant Boolean := Nkind (Original_Node (N)) = N_Task_Body;
+      pragma Assert
+        (Nkind (N) in N_Block_Statement
+                    | N_Subprogram_Body
+                    | N_Task_Body
+                    | N_Entry_Body
+                    | N_Extended_Return_Statement);
 
-      Is_Master            : constant Boolean :=
-                               Nkind (N) /= N_Entry_Body
-                                 and then Is_Task_Master (N);
-      Is_Protected         : constant Boolean :=
-                               Nkind (N) = N_Subprogram_Body
-                                 and then Is_Protected_Subprogram_Body (N);
-      Is_Task_Allocation   : constant Boolean :=
-                               Nkind (N) = N_Block_Statement
-                                 and then Is_Task_Allocation_Block (N);
-      Is_Asynchronous_Call : constant Boolean :=
-                               Nkind (N) = N_Block_Statement
-                                 and then Is_Asynchronous_Call_Block (N);
+      Scop : constant Entity_Id := Current_Scope;
 
-      Previous_At_End_Proc : constant Node_Id :=
-                               At_End_Proc (Handled_Statement_Sequence (N));
+      Is_Asynchronous_Call   : constant Boolean :=
+                                 Nkind (N) = N_Block_Statement
+                                   and then Is_Asynchronous_Call_Block (N);
+      Is_Master              : constant Boolean :=
+                                 Nkind (N) /= N_Extended_Return_Statement
+                                   and then Nkind (N) /= N_Entry_Body
+                                   and then Is_Task_Master (N);
+      Is_Protected_Subp_Body : constant Boolean :=
+                                 Nkind (N) = N_Subprogram_Body
+                                   and then Is_Protected_Subprogram_Body (N);
+      Is_Task_Allocation     : constant Boolean :=
+                                 Nkind (N) = N_Block_Statement
+                                   and then Is_Task_Allocation_Block (N);
+      Is_Task_Body           : constant Boolean :=
+                                 Nkind (Original_Node (N)) = N_Task_Body;
 
-      Clean     : Entity_Id;
-      Loc       : Source_Ptr;
-      Mark      : Entity_Id := Empty;
-      New_Decls : constant List_Id := New_List;
-      Blok      : Node_Id;
-      End_Lab   : Node_Id;
-      Wrapped   : Boolean;
-      Chain     : Entity_Id := Empty;
-      Decl      : Node_Id;
-      Old_Poll  : Boolean;
+      --  We mark the secondary stack if it is used in this construct, and
+      --  we're not returning a function result on the secondary stack, except
+      --  that a build-in-place function that only conditionally returns on
+      --  the secondary stack will also need a mark. A run-time test for doing
+      --  the release call is needed in the case where the build-in-place
+      --  function has a BIP_Alloc_Form parameter (see Create_Finalizer).
+
+      Needs_Sec_Stack_Mark   : constant Boolean :=
+                                 Uses_Sec_Stack (Scop)
+                                   and then
+                                 (not Sec_Stack_Needed_For_Return (Scop)
+                                   or else
+                                     (Is_Build_In_Place_Function (Scop)
+                                       and then Needs_BIP_Alloc_Form (Scop)));
+
+      Needs_Custom_Cleanup   : constant Boolean :=
+                                 Nkind (N) = N_Block_Statement
+                                   and then Present (Cleanup_Actions (N));
+
+      Actions_Required       : constant Boolean :=
+                                 Requires_Cleanup_Actions (N, True)
+                                   or else Is_Asynchronous_Call
+                                   or else Is_Master
+                                   or else Is_Protected_Subp_Body
+                                   or else Is_Task_Allocation
+                                   or else Is_Task_Body
+                                   or else Needs_Sec_Stack_Mark
+                                   or else Needs_Custom_Cleanup;
+
+      Loc : Source_Ptr;
+      Cln : List_Id;
+
+   --  Start of processing for Expand_Cleanup_Actions
 
    begin
-      --  If we are generating expanded code for debugging purposes, use
-      --  the Sloc of the point of insertion for the cleanup code. The Sloc
-      --  will be updated subsequently to reference the proper line in the
-      --  .dg file.  If we are not debugging generated code, use instead
-      --  No_Location, so that no debug information is generated for the
-      --  cleanup code. This makes the behavior of the NEXT command in GDB
-      --  monotonic, and makes the placement of breakpoints more accurate.
+      --  The current construct does not need any form of servicing
 
-      if Debug_Generated_Code then
-         Loc := Sloc (S);
+      if not Actions_Required then
+         return;
+      end if;
+
+      --  If an extended return statement contains something like
+      --
+      --     X := F (...);
+      --
+      --  where F is a build-in-place function call returning a controlled
+      --  type, then a temporary object will be implicitly declared as part
+      --  of the statement list, and this will need cleanup. In such cases,
+      --  we transform:
+      --
+      --    return Result : T := ... do
+      --       <statements> -- possibly with handlers
+      --    end return;
+      --
+      --  into:
+      --
+      --    return Result : T := ... do
+      --       declare -- no declarations
+      --       begin
+      --          <statements> -- possibly with handlers
+      --       end; -- no handlers
+      --    end return;
+      --
+      --  So Expand_Cleanup_Actions will end up being called recursively on the
+      --  block statement.
+
+      if Nkind (N) = N_Extended_Return_Statement then
+         declare
+            Block : constant Node_Id :=
+                      Make_Block_Statement (Sloc (N),
+                        Declarations               => Empty_List,
+                        Handled_Statement_Sequence =>
+                          Handled_Statement_Sequence (N));
+         begin
+            Set_Handled_Statement_Sequence (N,
+              Make_Handled_Sequence_Of_Statements (Sloc (N),
+                Statements => New_List (Block)));
+
+            Analyze (Block);
+         end;
+
+         --  Analysis of the block did all the work
+
+         return;
+      end if;
+
+      if Needs_Custom_Cleanup then
+         Cln := Cleanup_Actions (N);
       else
-         Loc := No_Location;
+         Cln := No_List;
       end if;
-
-      --  There are cleanup actions only if the secondary stack needs
-      --  releasing or some finalizations are needed or in the context
-      --  of tasking
-
-      if Uses_Sec_Stack  (Current_Scope)
-        and then not Sec_Stack_Needed_For_Return (Current_Scope)
-      then
-         null;
-      elsif No (Flist)
-        and then not Is_Master
-        and then not Is_Task
-        and then not Is_Protected
-        and then not Is_Task_Allocation
-        and then not Is_Asynchronous_Call
-      then
-         Clean_Simple_Protected_Objects (N);
-         return;
-      end if;
-
-      --  If the current scope is the subprogram body that is the rewriting
-      --  of a task body, and the descriptors have not been delayed (due to
-      --  some nested instantiations) do not generate redundant cleanup
-      --  actions: the cleanup procedure already exists for this body.
-
-      if Nkind (N) = N_Subprogram_Body
-        and then Nkind (Original_Node (N)) = N_Task_Body
-        and then not Delay_Subprogram_Descriptors (Corresponding_Spec (N))
-      then
-         return;
-      end if;
-
-      --  Set polling off, since we don't need to poll during cleanup
-      --  actions, and indeed for the cleanup routine, which is executed
-      --  with aborts deferred, we don't want polling.
-
-      Old_Poll := Polling_Required;
-      Polling_Required := False;
-
-      --  Make sure we have a declaration list, since we will add to it
 
       if No (Declarations (N)) then
          Set_Declarations (N, New_List);
       end if;
 
-      --  The task activation call has already been built for task
-      --  allocation blocks.
-
-      if not Is_Task_Allocation then
-         Build_Task_Activation_Call (N);
-      end if;
-
-      if Is_Master then
-         Establish_Task_Master (N);
-      end if;
-
-      --  If secondary stack is in use, expand:
-      --    _Mxx : constant Mark_Id := SS_Mark;
-
-      --  Suppress calls to SS_Mark and SS_Release if VM_Target,
-      --  since we never use the secondary stack on the VM.
-
-      if Uses_Sec_Stack (Current_Scope)
-        and then not Sec_Stack_Needed_For_Return (Current_Scope)
-        and then VM_Target = No_VM
-      then
-         Mark := Make_Defining_Identifier (Loc, New_Internal_Name ('M'));
-         Append_To (New_Decls,
-           Make_Object_Declaration (Loc,
-             Defining_Identifier => Mark,
-             Object_Definition   => New_Reference_To (RTE (RE_Mark_Id), Loc),
-             Expression =>
-               Make_Function_Call (Loc,
-                 Name => New_Reference_To (RTE (RE_SS_Mark), Loc))));
-
-         Set_Uses_Sec_Stack (Current_Scope, False);
-      end if;
-
-      --  If finalization list is present then expand:
-      --   Local_Final_List : System.FI.Finalizable_Ptr;
-
-      if Present (Flist) then
-         Append_To (New_Decls,
-           Make_Object_Declaration (Loc,
-             Defining_Identifier => Flist,
-             Object_Definition   =>
-               New_Reference_To (RTE (RE_Finalizable_Ptr), Loc)));
-      end if;
-
-      --  Clean-up procedure definition
-
-      Clean := Make_Defining_Identifier (Loc, Name_uClean);
-      Set_Suppress_Elaboration_Warnings (Clean);
-      Append_To (New_Decls,
-        Make_Clean (N, Clean, Mark, Flist,
-          Is_Task,
-          Is_Master,
-          Is_Protected,
-          Is_Task_Allocation,
-          Is_Asynchronous_Call,
-          Previous_At_End_Proc));
-
-      --  The previous AT END procedure, if any, has been captured in Clean:
-      --  reset it to Empty now because we check further on that we never
-      --  overwrite an existing AT END call.
-
-      Set_At_End_Proc (Handled_Statement_Sequence (N), Empty);
-
-      --  If exception handlers are present, wrap the Sequence of statements in
-      --  a block because it is not possible to get exception handlers and an
-      --  AT END call in the same scope.
-
-      if Present (Exception_Handlers (Handled_Statement_Sequence (N))) then
-
-         --  Preserve end label to provide proper cross-reference information
-
-         End_Lab := End_Label (Handled_Statement_Sequence (N));
-         Blok :=
-           Make_Block_Statement (Loc,
-             Handled_Statement_Sequence => Handled_Statement_Sequence (N));
-         Set_Handled_Statement_Sequence (N,
-           Make_Handled_Sequence_Of_Statements (Loc, New_List (Blok)));
-         Set_End_Label (Handled_Statement_Sequence (N), End_Lab);
-         Wrapped := True;
-
-         --  Comment needed here, see RH for 1.306 ???
-
-         if Nkind (N) = N_Subprogram_Body then
-            Set_Has_Nested_Block_With_Handler (Current_Scope);
-         end if;
-
-      --  Otherwise we do not wrap
-
-      else
-         Wrapped := False;
-         Blok    := Empty;
-      end if;
-
-      --  Don't move the _chain Activation_Chain declaration in task
-      --  allocation blocks. Task allocation blocks use this object
-      --  in their cleanup handlers, and gigi complains if it is declared
-      --  in the sequence of statements of the scope that declares the
-      --  handler.
-
-      if Is_Task_Allocation then
-         Chain := Activation_Chain_Entity (N);
-
-         Decl := First (Declarations (N));
-         while Nkind (Decl) /= N_Object_Declaration
-           or else Defining_Identifier (Decl) /= Chain
-         loop
-            Next (Decl);
-            pragma Assert (Present (Decl));
-         end loop;
-
-         Remove (Decl);
-         Prepend_To (New_Decls, Decl);
-      end if;
-
-      --  Now we move the declarations into the Sequence of statements
-      --  in order to get them protected by the AT END call. It may seem
-      --  weird to put declarations in the sequence of statement but in
-      --  fact nothing forbids that at the tree level. We also set the
-      --  First_Real_Statement field so that we remember where the real
-      --  statements (i.e. original statements) begin. Note that if we
-      --  wrapped the statements, the first real statement is inside the
-      --  inner block. If the First_Real_Statement is already set (as is
-      --  the case for subprogram bodies that are expansions of task bodies)
-      --  then do not reset it, because its declarative part would migrate
-      --  to the statement part.
-
-      if not Wrapped then
-         if No (First_Real_Statement (Handled_Statement_Sequence (N))) then
-            Set_First_Real_Statement (Handled_Statement_Sequence (N),
-              First (Statements (Handled_Statement_Sequence (N))));
-         end if;
-
-      else
-         Set_First_Real_Statement (Handled_Statement_Sequence (N), Blok);
-      end if;
-
-      Append_List_To (Declarations (N),
-        Statements (Handled_Statement_Sequence (N)));
-      Set_Statements (Handled_Statement_Sequence (N), Declarations (N));
-
-      --  We need to reset the Sloc of the handled statement sequence to
-      --  properly reflect the new initial "statement" in the sequence.
-
-      Set_Sloc
-        (Handled_Statement_Sequence (N), Sloc (First (Declarations (N))));
-
-      --  The declarations of the _Clean procedure and finalization chain
-      --  replace the old declarations that have been moved inward.
-
-      Set_Declarations (N, New_Decls);
-      Analyze_Declarations (New_Decls);
-
-      --  The At_End call is attached to the sequence of statements
-
       declare
-         HSS : Node_Id;
+         Fin_Id : Entity_Id;
+         Mark   : Entity_Id := Empty;
 
       begin
-         --  If the construct is a protected subprogram, then the call to
-         --  the corresponding unprotected subprogram appears in a block which
-         --  is the last statement in the body, and it is this block that must
-         --  be covered by the At_End handler.
+         --  If we are generating expanded code for debugging purposes, use the
+         --  Sloc of the point of insertion for the cleanup code. The Sloc will
+         --  be updated subsequently to reference the proper line in .dg files.
+         --  If we are not debugging generated code, use No_Location instead,
+         --  so that no debug information is generated for the cleanup code.
+         --  This makes the behavior of the NEXT command in GDB monotonic, and
+         --  makes the placement of breakpoints more accurate.
 
-         if Is_Protected then
-            HSS := Handled_Statement_Sequence
-              (Last (Statements (Handled_Statement_Sequence (N))));
+         if Debug_Generated_Code then
+            Loc := Sloc (Scop);
          else
-            HSS := Handled_Statement_Sequence (N);
+            Loc := No_Location;
          end if;
 
-         --  Never overwrite an existing AT END call
+         --  A task activation call has already been built for a task
+         --  allocation block.
 
-         pragma Assert (No (At_End_Proc (HSS)));
+         if not Is_Task_Allocation then
+            Build_Task_Activation_Call (N);
+         end if;
 
-         Set_At_End_Proc (HSS, New_Occurrence_Of (Clean, Loc));
-         Expand_At_End_Handler (HSS, Empty);
+         if Is_Master then
+            Establish_Task_Master (N);
+         end if;
+
+         --  If secondary stack is in use, generate:
+         --
+         --    Mnn : constant Mark_Id := SS_Mark;
+
+         if Needs_Sec_Stack_Mark then
+            Set_Uses_Sec_Stack (Scop, False); -- avoid duplicate SS marks
+            Mark := Make_Temporary (Loc, 'M');
+
+            declare
+               Mark_Call : constant Node_Id := Build_SS_Mark_Call (Loc, Mark);
+            begin
+               Prepend_To (Declarations (N), Mark_Call);
+               Analyze (Mark_Call);
+            end;
+         end if;
+
+         --  Generate finalization calls for all controlled objects appearing
+         --  in the statements of N. Add context specific cleanup for various
+         --  constructs.
+
+         Build_Finalizer
+           (N           => N,
+            Clean_Stmts => Build_Cleanup_Statements (N, Cln),
+            Mark_Id     => Mark,
+            Defer_Abort => Nkind (Original_Node (N)) = N_Task_Body
+                             or else Is_Master,
+            Fin_Id      => Fin_Id);
+
+         if Present (Fin_Id) then
+            pragma Assert (No (At_End_Proc (N)));
+            Set_At_End_Proc (N, New_Occurrence_Of (Fin_Id, Sloc (N)));
+            --  Attach reference to finalizer to tree for LLVM
+            Set_Parent (At_End_Proc (N), N);
+            Analyze (At_End_Proc (N));
+            Expand_At_End_Handler (N, Empty);
+         end if;
       end;
-
-      --  Restore saved polling mode
-
-      Polling_Required := Old_Poll;
    end Expand_Cleanup_Actions;
-
-   -------------------------------
-   -- Expand_Ctrl_Function_Call --
-   -------------------------------
-
-   procedure Expand_Ctrl_Function_Call (N : Node_Id) is
-      Loc     : constant Source_Ptr := Sloc (N);
-      Rtype   : constant Entity_Id  := Etype (N);
-      Utype   : constant Entity_Id  := Underlying_Type (Rtype);
-      Ref     : Node_Id;
-      Action  : Node_Id;
-      Action2 : Node_Id := Empty;
-
-      Attach_Level : Uint    := Uint_1;
-      Len_Ref      : Node_Id := Empty;
-
-      function Last_Array_Component
-        (Ref : Node_Id;
-         Typ : Entity_Id) return Node_Id;
-      --  Creates a reference to the last component of the array object
-      --  designated by Ref whose type is Typ.
-
-      --------------------------
-      -- Last_Array_Component --
-      --------------------------
-
-      function Last_Array_Component
-        (Ref : Node_Id;
-         Typ : Entity_Id) return Node_Id
-      is
-         Index_List : constant List_Id := New_List;
-
-      begin
-         for N in 1 .. Number_Dimensions (Typ) loop
-            Append_To (Index_List,
-              Make_Attribute_Reference (Loc,
-                Prefix         => Duplicate_Subexpr_No_Checks (Ref),
-                Attribute_Name => Name_Last,
-                Expressions    => New_List (
-                  Make_Integer_Literal (Loc, N))));
-         end loop;
-
-         return
-           Make_Indexed_Component (Loc,
-             Prefix      => Duplicate_Subexpr (Ref),
-             Expressions => Index_List);
-      end Last_Array_Component;
-
-   --  Start of processing for Expand_Ctrl_Function_Call
-
-   begin
-      --  Optimization, if the returned value (which is on the sec-stack) is
-      --  returned again, no need to copy/readjust/finalize, we can just pass
-      --  the value thru (see Expand_N_Simple_Return_Statement), and thus no
-      --  attachment is needed
-
-      if Nkind (Parent (N)) = N_Simple_Return_Statement then
-         return;
-      end if;
-
-      --  Resolution is now finished, make sure we don't start analysis again
-      --  because of the duplication.
-
-      Set_Analyzed (N);
-      Ref := Duplicate_Subexpr_No_Checks (N);
-
-      --  Now we can generate the Attach Call. Note that this value is always
-      --  on the (secondary) stack and thus is attached to a singly linked
-      --  final list:
-
-      --    Resx := F (X)'reference;
-      --    Attach_To_Final_List (_Lx, Resx.all, 1);
-
-      --  or when there are controlled components:
-
-      --    Attach_To_Final_List (_Lx, Resx._controller, 1);
-
-      --  or when it is both Is_Controlled and Has_Controlled_Components:
-
-      --    Attach_To_Final_List (_Lx, Resx._controller, 1);
-      --    Attach_To_Final_List (_Lx, Resx, 1);
-
-      --  or if it is an array with Is_Controlled (and Has_Controlled)
-
-      --    Attach_To_Final_List (_Lx, Resx (Resx'last), 3);
-
-      --    An attach level of 3 means that a whole array is to be attached to
-      --    the finalization list (including the controlled components).
-
-      --  or if it is an array with Has_Controlled_Components but not
-      --  Is_Controlled:
-
-      --    Attach_To_Final_List (_Lx, Resx (Resx'last)._controller, 3);
-
-      --  Case where type has controlled components
-
-      if Has_Controlled_Component (Rtype) then
-         declare
-            T1 : Entity_Id := Rtype;
-            T2 : Entity_Id := Utype;
-
-         begin
-            if Is_Array_Type (T2) then
-               Len_Ref :=
-                 Make_Attribute_Reference (Loc,
-                   Prefix =>
-                     Duplicate_Subexpr_Move_Checks
-                       (Unchecked_Convert_To (T2, Ref)),
-                   Attribute_Name => Name_Length);
-            end if;
-
-            while Is_Array_Type (T2) loop
-               if T1 /= T2 then
-                  Ref := Unchecked_Convert_To (T2, Ref);
-               end if;
-
-               Ref := Last_Array_Component (Ref, T2);
-               Attach_Level := Uint_3;
-               T1 := Component_Type (T2);
-               T2 := Underlying_Type (T1);
-            end loop;
-
-            --  If the type has controlled components, go to the controller
-            --  except in the case of arrays of controlled objects since in
-            --  this case objects and their components are already chained
-            --  and the head of the chain is the last array element.
-
-            if Is_Array_Type (Rtype) and then Is_Controlled (T2) then
-               null;
-
-            elsif Has_Controlled_Component (T2) then
-               if T1 /= T2 then
-                  Ref := Unchecked_Convert_To (T2, Ref);
-               end if;
-
-               Ref :=
-                 Make_Selected_Component (Loc,
-                   Prefix        => Ref,
-                   Selector_Name => Make_Identifier (Loc, Name_uController));
-            end if;
-         end;
-
-         --  Here we know that 'Ref' has a controller so we may as well attach
-         --  it directly.
-
-         Action :=
-           Make_Attach_Call (
-             Obj_Ref      => Ref,
-             Flist_Ref    => Find_Final_List (Current_Scope),
-             With_Attach  => Make_Integer_Literal (Loc, Attach_Level));
-
-         --  If it is also Is_Controlled we need to attach the global object
-
-         if Is_Controlled (Rtype) then
-            Action2 :=
-              Make_Attach_Call (
-                Obj_Ref      => Duplicate_Subexpr_No_Checks (N),
-                Flist_Ref    => Find_Final_List (Current_Scope),
-                With_Attach  => Make_Integer_Literal (Loc, Attach_Level));
-         end if;
-
-      --  Here, we have a controlled type that does not seem to have controlled
-      --  components but it could be a class wide type whose further
-      --  derivations have controlled components. So we don't know if the
-      --  object itself needs to be attached or if it has a record controller.
-      --  We need to call a runtime function (Deep_Tag_Attach) which knows what
-      --  to do thanks to the RC_Offset in the dispatch table.
-
-      else
-         Action :=
-           Make_Procedure_Call_Statement (Loc,
-             Name => New_Reference_To (RTE (RE_Deep_Tag_Attach), Loc),
-             Parameter_Associations => New_List (
-               Find_Final_List (Current_Scope),
-
-               Make_Attribute_Reference (Loc,
-                   Prefix => Ref,
-                   Attribute_Name => Name_Address),
-
-               Make_Integer_Literal (Loc, Attach_Level)));
-      end if;
-
-      if Present (Len_Ref) then
-         Action :=
-           Make_Implicit_If_Statement (N,
-             Condition => Make_Op_Gt (Loc,
-               Left_Opnd  => Len_Ref,
-               Right_Opnd => Make_Integer_Literal (Loc, 0)),
-             Then_Statements => New_List (Action));
-      end if;
-
-      Insert_Action (N, Action);
-      if Present (Action2) then
-         Insert_Action (N, Action2);
-      end if;
-   end Expand_Ctrl_Function_Call;
 
    ---------------------------
    -- Expand_N_Package_Body --
@@ -1532,30 +4832,76 @@ package body Exp_Ch7 is
    --  Encode entity names in package body
 
    procedure Expand_N_Package_Body (N : Node_Id) is
-      Ent : constant Entity_Id := Corresponding_Spec (N);
+      Id      : constant Entity_Id := Defining_Entity (N);
+      Spec_Id : constant Entity_Id := Corresponding_Spec (N);
+
+      Fin_Id  : Entity_Id;
 
    begin
       --  This is done only for non-generic packages
 
-      if Ekind (Ent) = E_Package then
-         Push_Scope (Corresponding_Spec (N));
+      if Ekind (Spec_Id) = E_Package then
+         --  Build dispatch tables of library-level tagged types for bodies
+         --  that are not compilation units (see Analyze_Compilation_Unit),
+         --  except for instances because they have no N_Compilation_Unit.
 
-         --  Build dispatch tables of library level tagged types
-
-         if Is_Library_Level_Entity (Ent) then
+         if Tagged_Type_Expansion
+           and then Is_Library_Level_Entity (Spec_Id)
+           and then (not Is_Compilation_Unit (Spec_Id)
+                      or else Is_Generic_Instance (Spec_Id))
+         then
             Build_Static_Dispatch_Tables (N);
          end if;
 
+         Push_Scope (Spec_Id);
+
+         Expand_CUDA_Package (N);
+
          Build_Task_Activation_Call (N);
+
+         --  Verify the run-time semantics of pragma Initial_Condition at the
+         --  end of the body statements.
+
+         Expand_Pragma_Initial_Condition (Spec_Id, N);
+
+         --  If this is a library-level package and unnesting is enabled,
+         --  check for the presence of blocks with nested subprograms occurring
+         --  in elaboration code, and generate procedures to encapsulate the
+         --  blocks in case the nested subprograms make up-level references.
+
+         if Unnest_Subprogram_Mode
+           and then
+             Is_Library_Level_Entity (Current_Scope)
+         then
+            Check_Unnesting_Elaboration_Code (N);
+            Check_Unnesting_In_Decls_Or_Stmts (Declarations (N));
+            Check_Unnesting_In_Handlers (N);
+         end if;
+
          Pop_Scope;
       end if;
 
-      Set_Elaboration_Flag (N, Corresponding_Spec (N));
-      Set_In_Package_Body (Ent, False);
+      Set_Elaboration_Flag (N, Spec_Id);
+      Set_In_Package_Body (Spec_Id, False);
 
       --  Set to encode entity names in package body before gigi is called
 
       Qualify_Entity_Names (N);
+
+      if Ekind (Spec_Id) /= E_Generic_Package
+        and then not Delay_Cleanups (Id)
+      then
+         Build_Finalizer
+           (N           => N,
+            Clean_Stmts => No_List,
+            Mark_Id     => Empty,
+            Defer_Abort => False,
+            Fin_Id      => Fin_Id);
+
+         if Present (Fin_Id) then
+            Set_Finalizer (Defining_Entity (N), Fin_Id);
+         end if;
+      end if;
    end Expand_N_Package_Body;
 
    ----------------------------------
@@ -1563,18 +4909,20 @@ package body Exp_Ch7 is
    ----------------------------------
 
    --  Add call to Activate_Tasks if there are tasks declared and the package
-   --  has no body. Note that in Ada83, this may result in premature activation
+   --  has no body. Note that in Ada 83 this may result in premature activation
    --  of some tasks, given that we cannot tell whether a body will eventually
    --  appear.
 
    procedure Expand_N_Package_Declaration (N : Node_Id) is
-      Spec    : constant Node_Id   := Specification (N);
-      Id      : constant Entity_Id := Defining_Entity (N);
-      Decls   : List_Id;
+      Id     : constant Entity_Id := Defining_Entity (N);
+      Spec   : constant Node_Id   := Specification (N);
+      Decls  : List_Id;
+      Fin_Id : Entity_Id;
+
       No_Body : Boolean := False;
-      --  True in the case of a package declaration that is a compilation unit
-      --  and for which no associated body will be compiled in
-      --  this compilation.
+      --  True in the case of a package declaration that is a compilation
+      --  unit and for which no associated body will be compiled in this
+      --  compilation.
 
    begin
       --  Case of a package declaration other than a compilation unit
@@ -1590,16 +4938,23 @@ package body Exp_Ch7 is
          No_Body := True;
 
       --  Special case of generating calling stubs for a remote call interface
-      --  package: even though the package declaration requires one, the
-      --  body won't be processed in this compilation (so any stubs for RACWs
-      --  declared in the package must be generated here, along with the
-      --  spec).
+      --  package: even though the package declaration requires one, the body
+      --  won't be processed in this compilation (so any stubs for RACWs
+      --  declared in the package must be generated here, along with the spec).
 
       elsif Parent (N) = Cunit (Main_Unit)
         and then Is_Remote_Call_Interface (Id)
         and then Distribution_Stub_Mode = Generate_Caller_Stub_Body
       then
          No_Body := True;
+      end if;
+
+      --  For a nested instance, delay processing until freeze point
+
+      if Has_Delayed_Freeze (Id)
+        and then Nkind (Parent (N)) /= N_Compilation_Unit
+      then
+         return;
       end if;
 
       --  For a package declaration that implies no associated body, generate
@@ -1609,10 +4964,9 @@ package body Exp_Ch7 is
       if No_Body then
          Push_Scope (Id);
 
+         --  Generate RACW subprogram bodies
+
          if Has_RACW (Id) then
-
-            --  Generate RACW subprogram bodies
-
             Decls := Private_Declarations (Spec);
 
             if No (Decls) then
@@ -1628,21 +4982,25 @@ package body Exp_Ch7 is
             Analyze_List (Decls);
          end if;
 
-         if Present (Activation_Chain_Entity (N)) then
+         --  Generate task activation call as last step of elaboration
 
-            --  Generate task activation call as last step of elaboration
+         Build_Task_Activation_Call (N);
 
-            Build_Task_Activation_Call (N);
-         end if;
+         --  Verify the run-time semantics of pragma Initial_Condition at the
+         --  end of the private declarations when the package lacks a body.
+
+         Expand_Pragma_Initial_Condition (Id, N);
 
          Pop_Scope;
       end if;
 
-      --  Build dispatch tables of library level tagged types
+      --  Build dispatch tables of library-level tagged types for instances
+      --  that are not compilation units (see Analyze_Compilation_Unit).
 
-      if Is_Compilation_Unit (Id)
-        or else (Is_Generic_Instance (Id)
-                   and then Is_Library_Level_Entity (Id))
+      if Tagged_Type_Expansion
+        and then Is_Library_Level_Entity (Id)
+        and then Is_Generic_Instance (Id)
+        and then not Is_Compilation_Unit (Id)
       then
          Build_Static_Dispatch_Tables (N);
       end if;
@@ -1655,1161 +5013,2836 @@ package body Exp_Ch7 is
       --  Set to encode entity names in package spec before gigi is called
 
       Qualify_Entity_Names (N);
-   end Expand_N_Package_Declaration;
 
-   ---------------------
-   -- Find_Final_List --
-   ---------------------
-
-   function Find_Final_List
-     (E   : Entity_Id;
-      Ref : Node_Id := Empty) return Node_Id
-   is
-      Loc : constant Source_Ptr := Sloc (Ref);
-      S   : Entity_Id;
-      Id  : Entity_Id;
-      R   : Node_Id;
-
-   begin
-      --  If the restriction No_Finalization applies, then there's not any
-      --  finalization list available to return, so return Empty.
-
-      if Restriction_Active (No_Finalization) then
-         return Empty;
-
-      --  Case of an internal component. The Final list is the record
-      --  controller of the enclosing record.
-
-      elsif Present (Ref) then
-         R := Ref;
-         loop
-            case Nkind (R) is
-               when N_Unchecked_Type_Conversion | N_Type_Conversion =>
-                  R := Expression (R);
-
-               when N_Indexed_Component | N_Explicit_Dereference =>
-                  R := Prefix (R);
-
-               when  N_Selected_Component =>
-                  R := Prefix (R);
-                  exit;
-
-               when  N_Identifier =>
-                  exit;
-
-               when others =>
-                  raise Program_Error;
-            end case;
-         end loop;
-
-         return
-           Make_Selected_Component (Loc,
-             Prefix =>
-               Make_Selected_Component (Loc,
-                 Prefix        => R,
-                 Selector_Name => Make_Identifier (Loc, Name_uController)),
-             Selector_Name => Make_Identifier (Loc, Name_F));
-
-      --  Case of a dynamically allocated object whose access type has an
-      --  Associated_Final_Chain. The final list is the corresponding list
-      --  controller (the next entity in the scope of the access type with
-      --  the right type). If the type comes from a With_Type clause, no
-      --  controller was created, we use the global chain instead. (The code
-      --  related to with_type clauses should presumably be removed at some
-      --  point since that feature is obsolete???)
-
-      --  An anonymous access type either has a list created for it when the
-      --  allocator is a for an access parameter or an access discriminant,
-      --  or else it uses the list of the enclosing dynamic scope, when the
-      --  context is a declaration or an assignment.
-
-      elsif Is_Access_Type (E)
-        and then (Present (Associated_Final_Chain (E))
-                   or else From_With_Type (E))
+      if Ekind (Id) /= E_Generic_Package
+        and then not Delay_Cleanups (Id)
       then
-         if From_With_Type (E) then
-            return New_Reference_To (RTE (RE_Global_Final_List), Sloc (E));
+         Build_Finalizer
+           (N           => N,
+            Clean_Stmts => No_List,
+            Mark_Id     => Empty,
+            Defer_Abort => False,
+            Fin_Id      => Fin_Id);
 
-         --  Use the access type's associated finalization chain
-
-         else
-            return
-              Make_Selected_Component (Loc,
-                Prefix        =>
-                  New_Reference_To
-                    (Associated_Final_Chain (Base_Type (E)), Loc),
-                Selector_Name => Make_Identifier (Loc, Name_F));
-         end if;
-
-      else
-         if Is_Dynamic_Scope (E) then
-            S := E;
-         else
-            S := Enclosing_Dynamic_Scope (E);
-         end if;
-
-         --  When the finalization chain entity is 'Error', it means that there
-         --  should not be any chain at that level and that the enclosing one
-         --  should be used.
-
-         --  This is a nasty kludge, see ??? note in exp_ch11
-
-         while Finalization_Chain_Entity (S) = Error loop
-            S := Enclosing_Dynamic_Scope (S);
-         end loop;
-
-         if S = Standard_Standard then
-            return New_Reference_To (RTE (RE_Global_Final_List), Sloc (E));
-         else
-            if No (Finalization_Chain_Entity (S)) then
-
-               --  In the case where the scope is a subprogram, retrieve the
-               --  Sloc of subprogram's body for association with the chain,
-               --  since using the Sloc of the spec would be confusing during
-               --  source-line stepping within the debugger.
-
-               declare
-                  Flist_Loc : Source_Ptr := Sloc (S);
-                  Subp_Body : Node_Id;
-
-               begin
-                  if Ekind (S) in Subprogram_Kind then
-                     Subp_Body := Unit_Declaration_Node (S);
-
-                     if Nkind (Subp_Body) /= N_Subprogram_Body then
-                        Subp_Body := Corresponding_Body (Subp_Body);
-                     end if;
-
-                     if Present (Subp_Body) then
-                        Flist_Loc := Sloc (Subp_Body);
-                     end if;
-                  end if;
-
-                  Id :=
-                    Make_Defining_Identifier (Flist_Loc,
-                      Chars => New_Internal_Name ('F'));
-               end;
-
-               Set_Finalization_Chain_Entity (S, Id);
-
-               --  Set momentarily some semantics attributes to allow normal
-               --  analysis of expansions containing references to this chain.
-               --  Will be fully decorated during the expansion of the scope
-               --  itself.
-
-               Set_Ekind (Id, E_Variable);
-               Set_Etype (Id, RTE (RE_Finalizable_Ptr));
-            end if;
-
-            return New_Reference_To (Finalization_Chain_Entity (S), Sloc (E));
+         if Present (Fin_Id) then
+            Set_Finalizer (Id, Fin_Id);
          end if;
       end if;
-   end Find_Final_List;
 
-   -----------------------------
-   -- Find_Node_To_Be_Wrapped --
-   -----------------------------
+      --  If this is a library-level package and unnesting is enabled,
+      --  check for the presence of blocks with nested subprograms occurring
+      --  in elaboration code, and generate procedures to encapsulate the
+      --  blocks in case the nested subprograms make up-level references.
 
-   function Find_Node_To_Be_Wrapped (N : Node_Id) return Node_Id is
-      P          : Node_Id;
-      The_Parent : Node_Id;
-
-   begin
-      The_Parent := N;
-      loop
-         P := The_Parent;
-         pragma Assert (P /= Empty);
-         The_Parent := Parent (P);
-
-         case Nkind (The_Parent) is
-
-            --  Simple statement can be wrapped
-
-            when N_Pragma =>
-               return The_Parent;
-
-            --  Usually assignments are good candidate for wrapping
-            --  except when they have been generated as part of a
-            --  controlled aggregate where the wrapping should take
-            --  place more globally.
-
-            when N_Assignment_Statement =>
-               if No_Ctrl_Actions (The_Parent) then
-                  null;
-               else
-                  return The_Parent;
-               end if;
-
-            --  An entry call statement is a special case if it occurs in
-            --  the context of a Timed_Entry_Call. In this case we wrap
-            --  the entire timed entry call.
-
-            when N_Entry_Call_Statement     |
-                 N_Procedure_Call_Statement =>
-               if Nkind (Parent (The_Parent)) = N_Entry_Call_Alternative
-                 and then Nkind_In (Parent (Parent (The_Parent)),
-                                    N_Timed_Entry_Call,
-                                    N_Conditional_Entry_Call)
-               then
-                  return Parent (Parent (The_Parent));
-               else
-                  return The_Parent;
-               end if;
-
-            --  Object declarations are also a boundary for the transient scope
-            --  even if they are not really wrapped
-            --  (see Wrap_Transient_Declaration)
-
-            when N_Object_Declaration          |
-                 N_Object_Renaming_Declaration |
-                 N_Subtype_Declaration         =>
-               return The_Parent;
-
-            --  The expression itself is to be wrapped if its parent is a
-            --  compound statement or any other statement where the expression
-            --  is known to be scalar
-
-            when N_Accept_Alternative               |
-                 N_Attribute_Definition_Clause      |
-                 N_Case_Statement                   |
-                 N_Code_Statement                   |
-                 N_Delay_Alternative                |
-                 N_Delay_Until_Statement            |
-                 N_Delay_Relative_Statement         |
-                 N_Discriminant_Association         |
-                 N_Elsif_Part                       |
-                 N_Entry_Body_Formal_Part           |
-                 N_Exit_Statement                   |
-                 N_If_Statement                     |
-                 N_Iteration_Scheme                 |
-                 N_Terminate_Alternative            =>
-               return P;
-
-            when N_Attribute_Reference =>
-
-               if Is_Procedure_Attribute_Name
-                    (Attribute_Name (The_Parent))
-               then
-                  return The_Parent;
-               end if;
-
-            --  A raise statement can be wrapped. This will arise when the
-            --  expression in a raise_with_expression uses the secondary
-            --  stack, for example.
-
-            when N_Raise_Statement =>
-               return The_Parent;
-
-            --  If the expression is within the iteration scheme of a loop,
-            --  we must create a declaration for it, followed by an assignment
-            --  in order to have a usable statement to wrap.
-
-            when N_Loop_Parameter_Specification =>
-               return Parent (The_Parent);
-
-            --  The following nodes contains "dummy calls" which don't
-            --  need to be wrapped.
-
-            when N_Parameter_Specification     |
-                 N_Discriminant_Specification  |
-                 N_Component_Declaration       =>
-               return Empty;
-
-            --  The return statement is not to be wrapped when the function
-            --  itself needs wrapping at the outer-level
-
-            when N_Simple_Return_Statement =>
-               declare
-                  Applies_To : constant Entity_Id :=
-                                 Return_Applies_To
-                                   (Return_Statement_Entity (The_Parent));
-                  Return_Type : constant Entity_Id := Etype (Applies_To);
-               begin
-                  if Requires_Transient_Scope (Return_Type) then
-                     return Empty;
-                  else
-                     return The_Parent;
-                  end if;
-               end;
-
-            --  If we leave a scope without having been able to find a node to
-            --  wrap, something is going wrong but this can happen in error
-            --  situation that are not detected yet (such as a dynamic string
-            --  in a pragma export)
-
-            when N_Subprogram_Body     |
-                 N_Package_Declaration |
-                 N_Package_Body        |
-                 N_Block_Statement     =>
-               return Empty;
-
-            --  otherwise continue the search
-
-            when others =>
-               null;
-         end case;
-      end loop;
-   end Find_Node_To_Be_Wrapped;
-
-   ----------------------
-   -- Global_Flist_Ref --
-   ----------------------
-
-   function Global_Flist_Ref  (Flist_Ref : Node_Id) return Boolean is
-      Flist : Entity_Id;
-
-   begin
-      --  Look for the Global_Final_List
-
-      if Is_Entity_Name (Flist_Ref) then
-         Flist := Entity (Flist_Ref);
-
-      --  Look for the final list associated with an access to controlled
-
-      elsif  Nkind (Flist_Ref) = N_Selected_Component
-        and then Is_Entity_Name (Prefix (Flist_Ref))
+      if Unnest_Subprogram_Mode
+        and then Is_Library_Level_Entity (Current_Scope)
       then
-         Flist :=  Entity (Prefix (Flist_Ref));
+         Check_Unnesting_In_Decls_Or_Stmts (Visible_Declarations (Spec));
+         Check_Unnesting_In_Decls_Or_Stmts (Private_Declarations (Spec));
+      end if;
+   end Expand_N_Package_Declaration;
+
+   ---------------------------------
+   -- Has_Simple_Protected_Object --
+   ---------------------------------
+
+   function Has_Simple_Protected_Object (T : Entity_Id) return Boolean is
+   begin
+      if Has_Task (T) then
+         return False;
+
+      elsif Is_Simple_Protected_Type (T) then
+         return True;
+
+      elsif Is_Array_Type (T) then
+         return Has_Simple_Protected_Object (Component_Type (T));
+
+      elsif Is_Record_Type (T) then
+         declare
+            Comp : Entity_Id;
+
+         begin
+            Comp := First_Component (T);
+            while Present (Comp) loop
+               if Has_Simple_Protected_Object (Etype (Comp)) then
+                  return True;
+               end if;
+
+               Next_Component (Comp);
+            end loop;
+
+            return False;
+         end;
+
       else
          return False;
       end if;
-
-      return Present (Flist)
-        and then Present (Scope (Flist))
-        and then Enclosing_Dynamic_Scope (Flist) = Standard_Standard;
-   end Global_Flist_Ref;
-
-   ----------------------------------
-   -- Has_New_Controlled_Component --
-   ----------------------------------
-
-   function Has_New_Controlled_Component (E : Entity_Id) return Boolean is
-      Comp : Entity_Id;
-
-   begin
-      if not Is_Tagged_Type (E) then
-         return Has_Controlled_Component (E);
-      elsif not Is_Derived_Type (E) then
-         return Has_Controlled_Component (E);
-      end if;
-
-      Comp := First_Component (E);
-      while Present (Comp) loop
-
-         if Chars (Comp) = Name_uParent then
-            null;
-
-         elsif Scope (Original_Record_Component (Comp)) = E
-           and then Needs_Finalization (Etype (Comp))
-         then
-            return True;
-         end if;
-
-         Next_Component (Comp);
-      end loop;
-
-      return False;
-   end Has_New_Controlled_Component;
-
-   --------------------------
-   -- In_Finalization_Root --
-   --------------------------
-
-   --  It would seem simpler to test Scope (RTE (RE_Root_Controlled)) but
-   --  the purpose of this function is to avoid a circular call to Rtsfind
-   --  which would been caused by such a test.
-
-   function In_Finalization_Root (E : Entity_Id) return Boolean is
-      S : constant Entity_Id := Scope (E);
-
-   begin
-      return Chars (Scope (S))     = Name_System
-        and then Chars (S)         = Name_Finalization_Root
-        and then Scope (Scope (S)) = Standard_Standard;
-   end  In_Finalization_Root;
+   end Has_Simple_Protected_Object;
 
    ------------------------------------
    -- Insert_Actions_In_Scope_Around --
    ------------------------------------
 
-   procedure Insert_Actions_In_Scope_Around (N : Node_Id) is
-      SE     : Scope_Stack_Entry renames Scope_Stack.Table (Scope_Stack.Last);
-      Target : Node_Id;
+   procedure Insert_Actions_In_Scope_Around
+     (N         : Node_Id;
+      Clean     : Boolean;
+      Manage_SS : Boolean)
+   is
+      Act_Before  : constant List_Id :=
+        Scope_Stack.Table (Scope_Stack.Last).Actions_To_Be_Wrapped (Before);
+      Act_After   : constant List_Id :=
+        Scope_Stack.Table (Scope_Stack.Last).Actions_To_Be_Wrapped (After);
+      Act_Cleanup : constant List_Id :=
+        Scope_Stack.Table (Scope_Stack.Last).Actions_To_Be_Wrapped (Cleanup);
+      --  Note: We used to use renamings of Scope_Stack.Table (Scope_Stack.
+      --  Last), but this was incorrect as Process_Transients_In_Scope may
+      --  introduce new scopes and cause a reallocation of Scope_Stack.Table.
+
+      procedure Process_Transients_In_Scope
+        (First_Object : Node_Id;
+         Last_Object  : Node_Id;
+         Related_Node : Node_Id);
+      --  Find all transient objects in the list First_Object .. Last_Object
+      --  and generate finalization actions for them. Related_Node denotes the
+      --  node which created all transient objects.
+
+      ---------------------------------
+      -- Process_Transients_In_Scope --
+      ---------------------------------
+
+      procedure Process_Transients_In_Scope
+        (First_Object : Node_Id;
+         Last_Object  : Node_Id;
+         Related_Node : Node_Id)
+      is
+         function Is_Subprogram_Call (N : Node_Id) return Traverse_Result;
+         --  Return Abandon if arbitrary node denotes a subprogram call
+
+         function Has_Subprogram_Call is
+           new Traverse_Func (Is_Subprogram_Call);
+
+         procedure Process_Transient_In_Scope
+           (Obj_Decl    : Node_Id;
+            Insert_Nod  : Node_Id;
+            Must_Export : Boolean);
+         --  Generate finalization actions for a single transient object
+         --  denoted by object declaration Obj_Decl.
+
+         ------------------------
+         -- Is_Subprogram_Call --
+         ------------------------
+
+         function Is_Subprogram_Call (N : Node_Id) return Traverse_Result is
+         begin
+            --  A regular procedure or function call
+
+            if Nkind (N) in N_Subprogram_Call then
+               return Abandon;
+
+            --  Special cases
+
+            --  Heavy expansion may relocate function calls outside the related
+            --  node. Inspect the original node to detect the initial placement
+            --  of the call.
+
+            elsif Is_Rewrite_Substitution (N) then
+               return Has_Subprogram_Call (Original_Node (N));
+
+            --  Generalized indexing always involves a function call
+
+            elsif Nkind (N) = N_Indexed_Component
+              and then Present (Generalized_Indexing (N))
+            then
+               return Abandon;
+
+            --  Keep searching
+
+            else
+               return OK;
+            end if;
+         end Is_Subprogram_Call;
+
+         --------------------------------
+         -- Process_Transient_In_Scope --
+         --------------------------------
+
+         procedure Process_Transient_In_Scope
+           (Obj_Decl    : Node_Id;
+            Insert_Nod  : Node_Id;
+            Must_Export : Boolean)
+         is
+            Loc    : constant Source_Ptr := Sloc (Obj_Decl);
+            Obj_Id : constant Entity_Id  := Defining_Entity (Obj_Decl);
+
+            Master_Node_Id   : Entity_Id;
+            Master_Node_Decl : Node_Id;
+            Obj_Ref          : Node_Id;
+            Obj_Typ          : Entity_Id;
+
+         begin
+            --  Ignored Ghost objects do not need any cleanup actions because
+            --  they will not appear in the final tree.
+
+            if Is_Ignored_Ghost_Entity_In_Codegen (Obj_Id) then
+               return;
+            end if;
+
+            --  If the object needs to be exported to the outer finalizer,
+            --  create the declaration of the Master_Node for the object,
+            --  which will later be picked up by Build_Finalizer.
+
+            if Must_Export then
+               Master_Node_Id := Make_Temporary (Loc, 'N');
+               Master_Node_Decl :=
+                 Make_Master_Node_Declaration (Loc, Master_Node_Id, Obj_Id);
+               Insert_Before_And_Analyze (Obj_Decl, Master_Node_Decl);
+
+               --  Generate the attachment of the object to the Master_Node
+
+               Attach_Object_To_Master_Node (Obj_Decl, Master_Node_Id);
+
+               --  Then add the finalization call for the object
+
+               Insert_After_And_Analyze (Insert_Nod,
+                 Make_Finalize_Call_For_Node (Loc, Master_Node_Id));
+
+            --  Otherwise generate a direct finalization call for the object
+
+            else
+               --  Handle the object type and the reference to the object
+
+               Obj_Ref := New_Occurrence_Of (Obj_Id, Loc);
+               Obj_Typ := Base_Type (Etype (Obj_Id));
+
+               if Is_Access_Type (Obj_Typ) then
+                  Obj_Ref := Make_Explicit_Dereference (Loc, Obj_Ref);
+                  Obj_Typ := Available_View (Designated_Type (Obj_Typ));
+               end if;
+
+               Insert_After_And_Analyze (Insert_Nod,
+                 Make_Final_Call (Obj_Ref => Obj_Ref, Typ => Obj_Typ));
+            end if;
+
+            --  Mark the transient object to avoid double finalization
+
+            Set_Is_Finalized_Transient (Obj_Id);
+         end Process_Transient_In_Scope;
+
+         --  Local variables
+
+         Insert_Nod : Node_Id;
+         --  Insertion node for the finalization actions
+
+         Must_Export : Boolean;
+         --  Flag denoting whether the context requires transient object
+         --  export to the outer finalizer.
+
+         Obj_Decl : Node_Id;
+
+      --  Start of processing for Process_Transients_In_Scope
+
+      begin
+         --  The expansion performed by this routine is as follows:
+
+         --    Ctrl_Trans_Obj_1MN : Master_Node;
+         --    Ctrl_Trans_Obj_1 : ...;
+         --    . . .
+         --    Ctrl_Trans_Obj_NMN : Master_Node;
+         --    Ctrl_Trans_Obj_N : ...;
+
+         --    Finalize_Object (Ctrl_Trans_Obj_NMN);
+         --    . . .
+         --    Finalize_Object (Ctrl_Trans_Obj_1MN);
+
+         --  Recognize a scenario where the transient context is an object
+         --  declaration initialized by a build-in-place function call:
+
+         --    Obj : ... := BIP_Function_Call (Ctrl_Func_Call);
+
+         --  The rough expansion of the above is:
+
+         --    Temp : ... := Ctrl_Func_Call;
+         --    Obj  : ...;
+         --    Res  : ... := BIP_Func_Call (..., Obj, ...);
+
+         --  The finalization of any transient object must happen after the
+         --  build-in-place function call is executed.
+
+         if Nkind (N) = N_Object_Declaration
+           and then Present (BIP_Initialization_Call (Defining_Identifier (N)))
+         then
+            Must_Export := True;
+            Insert_Nod  := BIP_Initialization_Call (Defining_Identifier (N));
+
+         --  Search the context for at least one subprogram call. If found, the
+         --  machinery exports all transient objects to the enclosing finalizer
+         --  due to the possibility of abnormal call termination.
+
+         else
+            Must_Export := Has_Subprogram_Call (N) = Abandon;
+            Insert_Nod  := Last_Object;
+         end if;
+
+         Insert_List_After_And_Analyze (Insert_Nod, Act_Cleanup);
+
+         --  Examine all the objects in the list First_Object .. Last_Object
+         --  but skip the node to be wrapped because it is not transient as
+         --  far as this scope is concerned.
+
+         Obj_Decl := First_Object;
+         while Present (Obj_Decl) loop
+            if Obj_Decl /= Related_Node
+              and then Nkind (Obj_Decl) = N_Object_Declaration
+              and then Analyzed (Obj_Decl)
+              and then Is_Finalizable_Transient (Obj_Decl, N)
+            then
+               Process_Transient_In_Scope (Obj_Decl, Insert_Nod, Must_Export);
+            end if;
+
+            exit when Obj_Decl = Last_Object;
+
+            Next (Obj_Decl);
+         end loop;
+      end Process_Transients_In_Scope;
+
+      --  Local variables
+
+      Loc          : constant Source_Ptr := Sloc (N);
+      Node_To_Wrap : constant Node_Id    := Node_To_Be_Wrapped;
+      First_Obj    : Node_Id;
+      Last_Obj     : Node_Id;
+      Mark_Id      : Entity_Id;
+      Marker       : Node_Id;
+      Target       : Node_Id;
+
+   --  Start of processing for Insert_Actions_In_Scope_Around
 
    begin
-      --  If the node to be wrapped is the triggering statement of an
-      --  asynchronous select, it is not part of a statement list. The
-      --  actions must be inserted before the Select itself, which is
-      --  part of some list of statements. Note that the triggering
-      --  alternative includes the triggering statement and an optional
-      --  statement list. If the node to be wrapped is part of that list,
-      --  the normal insertion applies.
+      --  Nothing to do if the scope does not manage the secondary stack or
+      --  does not contain meaningful actions for insertion.
 
-      if Nkind (Parent (Node_To_Be_Wrapped)) = N_Triggering_Alternative
-        and then not Is_List_Member (Node_To_Be_Wrapped)
+      if not Manage_SS
+        and then No (Act_Before)
+        and then No (Act_After)
+        and then No (Act_Cleanup)
       then
-         Target := Parent (Parent (Node_To_Be_Wrapped));
+         return;
+      end if;
+
+      --  If the node to be wrapped is the trigger of an asynchronous select,
+      --  it is not part of a statement list. The actions must be inserted
+      --  before the select itself, which is part of some list of statements.
+      --  Note that the triggering alternative includes the triggering
+      --  statement and an optional statement list. If the node to be
+      --  wrapped is part of that list, the normal insertion applies.
+
+      if Nkind (Parent (Node_To_Wrap)) = N_Triggering_Alternative
+        and then not Is_List_Member (Node_To_Wrap)
+      then
+         Target := Parent (Parent (Node_To_Wrap));
       else
          Target := N;
       end if;
 
-      if Present (SE.Actions_To_Be_Wrapped_Before) then
-         Insert_List_Before (Target, SE.Actions_To_Be_Wrapped_Before);
-         SE.Actions_To_Be_Wrapped_Before := No_List;
+      --  Add all actions associated with a transient scope into the main tree.
+      --  There are several scenarios here:
+
+      --       +--- Before ----+        +----- After ---+
+      --    1) First_Obj ....... Target ........ Last_Obj
+
+      --    2) First_Obj ....... Target
+
+      --    3)                   Target ........ Last_Obj
+
+      --  Declarations are inserted before the target
+
+      if Present (Act_Before) then
+         First_Obj := First (Act_Before);
+         Insert_List_Before (Target, Act_Before);
+      else
+         First_Obj := Target;
       end if;
 
-      if Present (SE.Actions_To_Be_Wrapped_After) then
-         Insert_List_After (Target, SE.Actions_To_Be_Wrapped_After);
-         SE.Actions_To_Be_Wrapped_After := No_List;
+      --  Set a marker on the next statement
+
+      Marker := Next (Target);
+
+      --  Finalization calls are inserted after the target
+
+      if Is_Non_Empty_List (Act_After) then
+         Last_Obj := Last (Act_After);
+         Insert_List_After (Target, Act_After);
+      else
+         Last_Obj := Target;
+      end if;
+
+      --  Mark and release the secondary stack when the context warrants it
+
+      if Manage_SS then
+         Mark_Id := Make_Temporary (Loc, 'M');
+
+         --  Generate:
+         --    Mnn : constant Mark_Id := SS_Mark;
+
+         Insert_Before_And_Analyze
+           (First_Obj, Build_SS_Mark_Call (Loc, Mark_Id));
+
+         --  Generate:
+         --    SS_Release (Mnn);
+
+         Insert_After_And_Analyze
+           (Last_Obj, Build_SS_Release_Call (Loc, Mark_Id));
+      end if;
+
+      --  If we are handling cleanups, check for transient objects associated
+      --  with Target and generate the required finalization actions for them.
+
+      if Clean then
+         Process_Transients_In_Scope
+           (First_Object => First_Obj,
+            Last_Object  => Last_Obj,
+            Related_Node => Target);
+      end if;
+
+      --  If the target is the declaration of an object, park the generated
+      --  statements if need be.
+
+      if Nkind (Target) = N_Object_Declaration
+        and then Next (Target) /= Marker
+        and then Needs_Initialization_Statements (Target)
+      then
+         Move_To_Initialization_Statements (Target, Marker);
+      end if;
+
+      --  Reset the action lists
+
+      Scope_Stack.Table
+        (Scope_Stack.Last).Actions_To_Be_Wrapped (Before) := No_List;
+      Scope_Stack.Table
+        (Scope_Stack.Last).Actions_To_Be_Wrapped (After)  := No_List;
+
+      if Clean then
+         Scope_Stack.Table
+           (Scope_Stack.Last).Actions_To_Be_Wrapped (Cleanup) := No_List;
       end if;
    end Insert_Actions_In_Scope_Around;
+
+   ------------------------------
+   -- Is_Simple_Protected_Type --
+   ------------------------------
+
+   function Is_Simple_Protected_Type (T : Entity_Id) return Boolean is
+   begin
+      return
+        Is_Protected_Type (T)
+          and then not Uses_Lock_Free (T)
+          and then not Has_Entries (T)
+          and then Is_RTE (Find_Protection_Type (T), RE_Protection);
+   end Is_Simple_Protected_Type;
+
+   -------------------------------
+   -- Make_Address_For_Finalize --
+   -------------------------------
+
+   function Make_Address_For_Finalize
+     (Loc     : Source_Ptr;
+      Obj_Ref : Node_Id;
+      Obj_Typ : Entity_Id) return Node_Id
+   is
+      Utyp : constant Entity_Id := Underlying_Type (Obj_Typ);
+
+      Obj_Addr : Node_Id;
+
+   begin
+      Obj_Addr :=
+        Make_Attribute_Reference (Loc,
+          Prefix => Obj_Ref,
+          Attribute_Name => Name_Address);
+
+      --  If the type of a constrained array has an unconstrained first
+      --  subtype, its Finalize_Address primitive expects the address of
+      --  an object with a dope vector (see Make_Finalize_Address_Stmts).
+      --  This is achieved by setting Is_Constr_Array_Subt_With_Bounds,
+      --  whose predicate also requires Has_Controlled_Component, so we
+      --  have to check for the controlled component here, too.
+
+      if Is_Array_Type (Utyp)
+        and then not Is_Constrained (First_Subtype (Utyp))
+        and then Has_Controlled_Component (Utyp)
+      then
+         Obj_Addr :=
+           Shift_Address_For_Descriptor
+             (Obj_Addr, First_Subtype (Utyp), Name_Op_Subtract);
+      end if;
+
+      return Obj_Addr;
+   end Make_Address_For_Finalize;
 
    -----------------------
    -- Make_Adjust_Call --
    -----------------------
 
    function Make_Adjust_Call
-     (Ref         : Node_Id;
-      Typ         : Entity_Id;
-      Flist_Ref   : Node_Id;
-      With_Attach : Node_Id;
-      Allocator   : Boolean := False) return List_Id
+     (Obj_Ref   : Node_Id;
+      Typ       : Entity_Id;
+      Skip_Self : Boolean := False) return Node_Id
    is
-      Loc    : constant Source_Ptr := Sloc (Ref);
-      Res    : constant List_Id    := New_List;
+      Loc    : constant Source_Ptr := Sloc (Obj_Ref);
+      Adj_Id : Entity_Id := Empty;
+      Ref    : Node_Id;
       Utyp   : Entity_Id;
-      Proc   : Entity_Id;
-      Cref   : Node_Id := Ref;
-      Cref2  : Node_Id;
-      Attach : Node_Id := With_Attach;
 
    begin
+      Ref := Obj_Ref;
+
+      --  Recover the proper type which contains Deep_Adjust
+
       if Is_Class_Wide_Type (Typ) then
-         Utyp := Underlying_Type (Base_Type (Root_Type (Typ)));
+         Utyp := Root_Type (Typ);
       else
-         Utyp := Underlying_Type (Base_Type (Typ));
+         Utyp := Typ;
       end if;
 
-      Set_Assignment_OK (Cref);
+      Utyp := Underlying_Type (Base_Type (Utyp));
+      Set_Assignment_OK (Ref);
 
-      --  Deal with non-tagged derivation of private views
+      --  Deal with untagged derivation of private views
 
-      if Is_Untagged_Derivation (Typ) then
+      if Present (Utyp)
+        and then Is_Untagged_Derivation (Typ)
+        and then Is_Implicit_Full_View (Utyp)
+      then
          Utyp := Underlying_Type (Root_Type (Base_Type (Typ)));
-         Cref := Unchecked_Convert_To (Utyp, Cref);
-         Set_Assignment_OK (Cref);
-         --  To prevent problems with UC see 1.156 RH ???
+         Ref  := Unchecked_Convert_To (Utyp, Ref);
+         Set_Assignment_OK (Ref);
       end if;
 
-      --  If the underlying_type is a subtype, we are dealing with
-      --  the completion of a private type. We need to access
-      --  the base type and generate a conversion to it.
+      --  When dealing with the completion of a private type, use the base
+      --  type instead.
 
-      if Utyp /= Base_Type (Utyp) then
+      if Present (Utyp) and then Utyp /= Base_Type (Utyp) then
          pragma Assert (Is_Private_Type (Typ));
+
          Utyp := Base_Type (Utyp);
-         Cref := Unchecked_Convert_To (Utyp, Cref);
+         Ref  := Unchecked_Convert_To (Utyp, Ref);
       end if;
 
-      --  If the object is unanalyzed, set its expected type for use
-      --  in Convert_View in case an additional conversion is needed.
+      --  The underlying type may not be present due to a missing full view. In
+      --  this case freezing did not take place and there is no [Deep_]Adjust
+      --  primitive to call.
 
-      if No (Etype (Cref))
-        and then Nkind (Cref) /= N_Unchecked_Type_Conversion
-      then
-         Set_Etype (Cref, Typ);
-      end if;
+      if No (Utyp) then
+         return Empty;
 
-      --  We do not need to attach to one of the Global Final Lists
-      --  the objects whose type is Finalize_Storage_Only
-
-      if Finalize_Storage_Only (Typ)
-        and then (Global_Flist_Ref (Flist_Ref)
-          or else Entity (Constant_Value (RTE (RE_Garbage_Collected)))
-                  = Standard_True)
-      then
-         Attach := Make_Integer_Literal (Loc, 0);
-      end if;
-
-      --  Special case for allocators: need initialization of the chain
-      --  pointers. For the 0 case, reset them to null.
-
-      if Allocator then
-         pragma Assert (Nkind (Attach) = N_Integer_Literal);
-
-         if Intval (Attach) = 0 then
-            Set_Intval (Attach, Uint_4);
+      elsif Skip_Self then
+         if Has_Controlled_Component (Utyp) then
+            if Is_Tagged_Type (Utyp) then
+               Adj_Id := Find_Optional_Prim_Op (Utyp, TSS_Deep_Adjust);
+            else
+               Adj_Id := TSS (Utyp, TSS_Deep_Adjust);
+            end if;
          end if;
-      end if;
 
-      --  Generate:
-      --    Deep_Adjust (Flist_Ref, Ref, Attach);
+      --  Class-wide types, interfaces and types with controlled components
 
-      if Has_Controlled_Component (Utyp)
-        or else Is_Class_Wide_Type (Typ)
+      elsif Is_Class_Wide_Type (Typ)
+        or else Is_Interface (Typ)
+        or else Has_Controlled_Component (Utyp)
       then
          if Is_Tagged_Type (Utyp) then
-            Proc := Find_Prim_Op (Utyp, TSS_Deep_Adjust);
-
+            Adj_Id := Find_Optional_Prim_Op (Utyp, TSS_Deep_Adjust);
          else
-            Proc := TSS (Utyp, TSS_Deep_Adjust);
+            Adj_Id := TSS (Utyp, TSS_Deep_Adjust);
          end if;
 
-         Cref := Convert_View (Proc, Cref, 2);
+      --  Derivations from [Limited_]Controlled
 
-         Append_To (Res,
-           Make_Procedure_Call_Statement (Loc,
-             Name => New_Reference_To (Proc, Loc),
-             Parameter_Associations =>
-               New_List (Flist_Ref, Cref, Attach)));
+      elsif Is_Controlled (Utyp) then
+         Adj_Id := Find_Controlled_Prim_Op (Utyp, Name_Adjust);
 
-      --  Generate:
-      --    if With_Attach then
-      --       Attach_To_Final_List (Ref, Flist_Ref);
-      --    end if;
-      --    Adjust (Ref);
+      --  Tagged types
 
-      else -- Is_Controlled (Utyp)
+      elsif Is_Tagged_Type (Utyp) then
+         Adj_Id := Find_Optional_Prim_Op (Utyp, TSS_Deep_Adjust);
 
-         Proc  := Find_Prim_Op (Utyp, Name_Of (Adjust_Case));
-         Cref  := Convert_View (Proc, Cref);
-         Cref2 := New_Copy_Tree (Cref);
-
-         Append_To (Res,
-           Make_Procedure_Call_Statement (Loc,
-           Name => New_Reference_To (Proc, Loc),
-           Parameter_Associations => New_List (Cref2)));
-
-         Append_To (Res, Make_Attach_Call (Cref, Flist_Ref, Attach));
+      else
+         raise Program_Error;
       end if;
 
-      return Res;
+      if Present (Adj_Id) then
+         --  The object reference may need another conversion depending on the
+         --  type of the formal and that of the actual.
+
+         if not Is_Class_Wide_Type (Typ) then
+            Ref := Convert_View (Adj_Id, Ref, Typ);
+         end if;
+
+         return
+           Make_Call (Loc,
+             Proc_Id   => Adj_Id,
+             Param     => Ref,
+             Skip_Self => Skip_Self);
+      else
+         return Empty;
+      end if;
    end Make_Adjust_Call;
 
-   ----------------------
-   -- Make_Attach_Call --
-   ----------------------
+   ---------------
+   -- Make_Call --
+   ---------------
 
-   --  Generate:
-   --    System.FI.Attach_To_Final_List (Flist, Ref, Nb_Link)
-
-   function Make_Attach_Call
-     (Obj_Ref     : Node_Id;
-      Flist_Ref   : Node_Id;
-      With_Attach : Node_Id) return Node_Id
+   function Make_Call
+     (Loc       : Source_Ptr;
+      Proc_Id   : Entity_Id;
+      Param     : Node_Id;
+      Skip_Self : Boolean := False) return Node_Id
    is
-      Loc : constant Source_Ptr := Sloc (Obj_Ref);
+      Params : constant List_Id := New_List (Param);
 
    begin
-      --  Optimization: If the number of links is statically '0', don't
-      --  call the attach_proc.
+      --  Do not apply the controlled action to the object itself by signaling
+      --  the related routine to avoid self.
 
-      if Nkind (With_Attach) = N_Integer_Literal
-        and then Intval (With_Attach) = Uint_0
-      then
-         return Make_Null_Statement (Loc);
+      if Skip_Self then
+         Append_To (Params, New_Occurrence_Of (Standard_False, Loc));
       end if;
 
       return
         Make_Procedure_Call_Statement (Loc,
-          Name => New_Reference_To (RTE (RE_Attach_To_Final_List), Loc),
-          Parameter_Associations => New_List (
-            Flist_Ref,
-            OK_Convert_To (RTE (RE_Finalizable), Obj_Ref),
-            With_Attach));
-   end Make_Attach_Call;
-
-   ----------------
-   -- Make_Clean --
-   ----------------
-
-   function Make_Clean
-     (N                          : Node_Id;
-      Clean                      : Entity_Id;
-      Mark                       : Entity_Id;
-      Flist                      : Entity_Id;
-      Is_Task                    : Boolean;
-      Is_Master                  : Boolean;
-      Is_Protected_Subprogram    : Boolean;
-      Is_Task_Allocation_Block   : Boolean;
-      Is_Asynchronous_Call_Block : Boolean;
-      Chained_Cleanup_Action     : Node_Id) return Node_Id
-   is
-      Loc  : constant Source_Ptr := Sloc (Clean);
-      Stmt : constant List_Id    := New_List;
-
-      Sbody        : Node_Id;
-      Spec         : Node_Id;
-      Name         : Node_Id;
-      Param        : Node_Id;
-      Param_Type   : Entity_Id;
-      Pid          : Entity_Id := Empty;
-      Cancel_Param : Entity_Id;
-
-   begin
-      if Is_Task then
-         if Restricted_Profile then
-            Append_To
-              (Stmt, Build_Runtime_Call (Loc, RE_Complete_Restricted_Task));
-         else
-            Append_To (Stmt, Build_Runtime_Call (Loc, RE_Complete_Task));
-         end if;
-
-      elsif Is_Master then
-         if Restriction_Active (No_Task_Hierarchy) = False then
-            Append_To (Stmt, Build_Runtime_Call (Loc, RE_Complete_Master));
-         end if;
-
-      elsif Is_Protected_Subprogram then
-
-         --  Add statements to the cleanup handler of the (ordinary)
-         --  subprogram expanded to implement a protected subprogram,
-         --  unlocking the protected object parameter and undeferring abort.
-         --  If this is a protected procedure, and the object contains
-         --  entries, this also calls the entry service routine.
-
-         --  NOTE: This cleanup handler references _object, a parameter
-         --        to the procedure.
-
-         --  Find the _object parameter representing the protected object
-
-         Spec := Parent (Corresponding_Spec (N));
-
-         Param := First (Parameter_Specifications (Spec));
-         loop
-            Param_Type := Etype (Parameter_Type (Param));
-
-            if Ekind (Param_Type) = E_Record_Type then
-               Pid := Corresponding_Concurrent_Type (Param_Type);
-            end if;
-
-            exit when No (Param) or else Present (Pid);
-            Next (Param);
-         end loop;
-
-         pragma Assert (Present (Param));
-
-         --  If the associated protected object declares entries,
-         --  a protected procedure has to service entry queues.
-         --  In this case, add
-
-         --  Service_Entries (_object._object'Access);
-
-         --  _object is the record used to implement the protected object.
-         --  It is a parameter to the protected subprogram.
-
-         if Nkind (Specification (N)) = N_Procedure_Specification
-           and then Has_Entries (Pid)
-         then
-            case Corresponding_Runtime_Package (Pid) is
-               when System_Tasking_Protected_Objects_Entries =>
-                  Name := New_Reference_To (RTE (RE_Service_Entries), Loc);
-
-               when System_Tasking_Protected_Objects_Single_Entry =>
-                  Name := New_Reference_To (RTE (RE_Service_Entry), Loc);
-
-               when others =>
-                  raise Program_Error;
-            end case;
-
-            Append_To (Stmt,
-              Make_Procedure_Call_Statement (Loc,
-                Name => Name,
-                Parameter_Associations => New_List (
-                  Make_Attribute_Reference (Loc,
-                    Prefix =>
-                      Make_Selected_Component (Loc,
-                        Prefix => New_Reference_To (
-                          Defining_Identifier (Param), Loc),
-                        Selector_Name =>
-                          Make_Identifier (Loc, Name_uObject)),
-                    Attribute_Name => Name_Unchecked_Access))));
-
-         else
-            --  Unlock (_object._object'Access);
-
-            --  object is the record used to implement the protected object.
-            --  It is a parameter to the protected subprogram.
-
-            case Corresponding_Runtime_Package (Pid) is
-               when System_Tasking_Protected_Objects_Entries =>
-                  Name := New_Reference_To (RTE (RE_Unlock_Entries), Loc);
-
-               when System_Tasking_Protected_Objects_Single_Entry =>
-                  Name := New_Reference_To (RTE (RE_Unlock_Entry), Loc);
-
-               when System_Tasking_Protected_Objects =>
-                  Name := New_Reference_To (RTE (RE_Unlock), Loc);
-
-               when others =>
-                  raise Program_Error;
-            end case;
-
-            Append_To (Stmt,
-              Make_Procedure_Call_Statement (Loc,
-                Name => Name,
-                Parameter_Associations => New_List (
-                  Make_Attribute_Reference (Loc,
-                    Prefix =>
-                      Make_Selected_Component (Loc,
-                        Prefix =>
-                          New_Reference_To (Defining_Identifier (Param), Loc),
-                        Selector_Name =>
-                          Make_Identifier (Loc, Name_uObject)),
-                    Attribute_Name => Name_Unchecked_Access))));
-         end if;
-
-         if Abort_Allowed then
-
-            --  Abort_Undefer;
-
-            Append_To (Stmt,
-              Make_Procedure_Call_Statement (Loc,
-                Name =>
-                  New_Reference_To (
-                    RTE (RE_Abort_Undefer), Loc),
-                Parameter_Associations => Empty_List));
-         end if;
-
-      elsif Is_Task_Allocation_Block then
-
-         --  Add a call to Expunge_Unactivated_Tasks to the cleanup
-         --  handler of a block created for the dynamic allocation of
-         --  tasks:
-
-         --  Expunge_Unactivated_Tasks (_chain);
-
-         --  where _chain is the list of tasks created by the allocator
-         --  but not yet activated. This list will be empty unless
-         --  the block completes abnormally.
-
-         --  This only applies to dynamically allocated tasks;
-         --  other unactivated tasks are completed by Complete_Task or
-         --  Complete_Master.
-
-         --  NOTE: This cleanup handler references _chain, a local
-         --        object.
-
-         Append_To (Stmt,
-           Make_Procedure_Call_Statement (Loc,
-             Name =>
-               New_Reference_To (
-                 RTE (RE_Expunge_Unactivated_Tasks), Loc),
-             Parameter_Associations => New_List (
-               New_Reference_To (Activation_Chain_Entity (N), Loc))));
-
-      elsif Is_Asynchronous_Call_Block then
-
-         --  Add a call to attempt to cancel the asynchronous entry call
-         --  whenever the block containing the abortable part is exited.
-
-         --  NOTE: This cleanup handler references C, a local object
-
-         --  Get the argument to the Cancel procedure
-         Cancel_Param := Entry_Cancel_Parameter (Entity (Identifier (N)));
-
-         --  If it is of type Communication_Block, this must be a
-         --  protected entry call.
-
-         if Is_RTE (Etype (Cancel_Param), RE_Communication_Block) then
-
-            Append_To (Stmt,
-
-            --  if Enqueued (Cancel_Parameter) then
-
-              Make_Implicit_If_Statement (Clean,
-                Condition => Make_Function_Call (Loc,
-                  Name => New_Reference_To (
-                    RTE (RE_Enqueued), Loc),
-                  Parameter_Associations => New_List (
-                    New_Reference_To (Cancel_Param, Loc))),
-                Then_Statements => New_List (
-
-            --  Cancel_Protected_Entry_Call (Cancel_Param);
-
-                  Make_Procedure_Call_Statement (Loc,
-                    Name => New_Reference_To (
-                      RTE (RE_Cancel_Protected_Entry_Call), Loc),
-                    Parameter_Associations => New_List (
-                      New_Reference_To (Cancel_Param, Loc))))));
-
-         --  Asynchronous delay
-
-         elsif Is_RTE (Etype (Cancel_Param), RE_Delay_Block) then
-            Append_To (Stmt,
-              Make_Procedure_Call_Statement (Loc,
-                Name => New_Reference_To (RTE (RE_Cancel_Async_Delay), Loc),
-                Parameter_Associations => New_List (
-                  Make_Attribute_Reference (Loc,
-                    Prefix => New_Reference_To (Cancel_Param, Loc),
-                    Attribute_Name => Name_Unchecked_Access))));
-
-         --  Task entry call
-
-         else
-            --  Append call to Cancel_Task_Entry_Call (C);
-
-            Append_To (Stmt,
-              Make_Procedure_Call_Statement (Loc,
-                Name => New_Reference_To (
-                  RTE (RE_Cancel_Task_Entry_Call),
-                  Loc),
-                Parameter_Associations => New_List (
-                  New_Reference_To (Cancel_Param, Loc))));
-
-         end if;
-      end if;
-
-      if Present (Flist) then
-         Append_To (Stmt,
-           Make_Procedure_Call_Statement (Loc,
-             Name => New_Reference_To (RTE (RE_Finalize_List), Loc),
-             Parameter_Associations => New_List (
-                    New_Reference_To (Flist, Loc))));
-      end if;
-
-      if Present (Mark) then
-         Append_To (Stmt,
-           Make_Procedure_Call_Statement (Loc,
-             Name => New_Reference_To (RTE (RE_SS_Release), Loc),
-             Parameter_Associations => New_List (
-                    New_Reference_To (Mark, Loc))));
-      end if;
-
-      if Present (Chained_Cleanup_Action) then
-         Append_To (Stmt,
-           Make_Procedure_Call_Statement (Loc,
-             Name => Chained_Cleanup_Action));
-      end if;
-
-      Sbody :=
-        Make_Subprogram_Body (Loc,
-          Specification =>
-            Make_Procedure_Specification (Loc,
-              Defining_Unit_Name => Clean),
-
-          Declarations  => New_List,
-
-          Handled_Statement_Sequence =>
-            Make_Handled_Sequence_Of_Statements (Loc,
-              Statements => Stmt));
-
-      if Present (Flist) or else Is_Task or else Is_Master then
-         Wrap_Cleanup_Procedure (Sbody);
-      end if;
-
-      --  We do not want debug information for _Clean routines,
-      --  since it just confuses the debugging operation unless
-      --  we are debugging generated code.
-
-      if not Debug_Generated_Code then
-         Set_Debug_Info_Off (Clean, True);
-      end if;
-
-      return Sbody;
-   end Make_Clean;
+          Name                   => New_Occurrence_Of (Proc_Id, Loc),
+          Parameter_Associations => Params);
+   end Make_Call;
 
    --------------------------
    -- Make_Deep_Array_Body --
    --------------------------
 
-   --  Array components are initialized and adjusted in the normal order
-   --  and finalized in the reverse order. Exceptions are handled and
-   --  Program_Error is re-raise in the Adjust and Finalize case
-   --  (RM 7.6.1(12)). Generate the following code :
-   --
-   --  procedure Deep_<P>   --  with <P> being Initialize or Adjust or Finalize
-   --   (L : in out Finalizable_Ptr;
-   --    V : in out Typ)
-   --  is
-   --  begin
-   --     for J1 in             Typ'First (1) .. Typ'Last (1) loop
-   --               ^ reverse ^  --  in the finalization case
-   --        ...
-   --           for J2 in Typ'First (n) .. Typ'Last (n) loop
-   --                 Make_<P>_Call (Typ, V (J1, .. , Jn), L, V);
-   --           end loop;
-   --        ...
-   --     end loop;
-   --  exception                                --  not in the
-   --     when others => raise Program_Error;   --     Initialize case
-   --  end Deep_<P>;
-
    function Make_Deep_Array_Body
      (Prim : Final_Primitives;
       Typ  : Entity_Id) return List_Id
    is
-      Loc : constant Source_Ptr := Sloc (Typ);
+      function Build_Adjust_Or_Finalize_Statements
+        (Typ : Entity_Id) return List_Id;
+      --  Create the statements necessary to adjust or finalize an array of
+      --  controlled elements. Generate:
+      --
+      --    declare
+      --       Abort  : constant Boolean := Triggered_By_Abort;
+      --         <or>
+      --       Abort  : constant Boolean := False;  --  no abort
+      --
+      --       E      : Exception_Occurrence;
+      --       Raised : Boolean := False;
+      --
+      --    begin
+      --       for J1 in [reverse] Typ'First (1) .. Typ'Last (1) loop
+      --                 ^--  in the finalization case
+      --          ...
+      --          for Jn in [reverse] Typ'First (n) .. Typ'Last (n) loop
+      --             begin
+      --                [Deep_]Adjust / Finalize (V (J1, ..., Jn));
+      --
+      --             exception
+      --                when others =>
+      --                   if not Raised then
+      --                      Raised := True;
+      --                      Save_Occurrence (E, Get_Current_Excep.all.all);
+      --                   end if;
+      --             end;
+      --          end loop;
+      --          ...
+      --       end loop;
+      --
+      --       if Raised and then not Abort then
+      --          Raise_From_Controlled_Operation (E);
+      --       end if;
+      --    end;
 
-      Index_List : constant List_Id := New_List;
-      --  Stores the list of references to the indexes (one per dimension)
+      function Build_Initialize_Statements (Typ : Entity_Id) return List_Id;
+      --  Create the statements necessary to initialize an array of controlled
+      --  elements. Include a mechanism to carry out partial finalization if an
+      --  exception occurs. Generate:
+      --
+      --    declare
+      --       Counter : Integer := 0;
+      --
+      --    begin
+      --       for J1 in V'Range (1) loop
+      --          ...
+      --          for JN in V'Range (N) loop
+      --             begin
+      --                [Deep_]Initialize (V (J1, ..., JN));
+      --
+      --                Counter := Counter + 1;
+      --
+      --             exception
+      --                when others =>
+      --                   declare
+      --                      Abort  : constant Boolean := Triggered_By_Abort;
+      --                        <or>
+      --                      Abort  : constant Boolean := False; --  no abort
+      --                      E      : Exception_Occurrence;
+      --                      Raised : Boolean := False;
 
-      function One_Component return List_Id;
-      --  Create one statement to initialize/adjust/finalize one array
-      --  component, designated by a full set of indices.
+      --                   begin
+      --                      Counter :=
+      --                        V'Length (1) *
+      --                        V'Length (2) *
+      --                        ...
+      --                        V'Length (N) - Counter;
 
-      function One_Dimension (N : Int) return List_Id;
-      --  Create loop to deal with one dimension of the array. The single
-      --  statement in the body of the loop initializes the inner dimensions if
-      --  any, or else a single component.
+      --                      for F1 in reverse V'Range (1) loop
+      --                         ...
+      --                         for FN in reverse V'Range (N) loop
+      --                            if Counter > 0 then
+      --                               Counter := Counter - 1;
+      --                            else
+      --                               begin
+      --                                  [Deep_]Finalize (V (F1, ..., FN));
 
-      -------------------
-      -- One_Component --
-      -------------------
+      --                               exception
+      --                                  when others =>
+      --                                     if not Raised then
+      --                                        Raised := True;
+      --                                        Save_Occurrence (E,
+      --                                          Get_Current_Excep.all.all);
+      --                                     end if;
+      --                               end;
+      --                            end if;
+      --                         end loop;
+      --                         ...
+      --                      end loop;
+      --                   end;
+      --
+      --                   if Raised and then not Abort then
+      --                      Raise_From_Controlled_Operation (E);
+      --                   end if;
+      --
+      --                   raise;
+      --             end;
+      --          end loop;
+      --       end loop;
+      --    end;
 
-      function One_Component return List_Id is
-         Comp_Typ : constant Entity_Id := Component_Type (Typ);
-         Comp_Ref : constant Node_Id :=
-                      Make_Indexed_Component (Loc,
-                        Prefix      => Make_Identifier (Loc, Name_V),
-                        Expressions => Index_List);
+      function New_References_To
+        (L   : List_Id;
+         Loc : Source_Ptr) return List_Id;
+      --  Given a list of defining identifiers, return a list of references to
+      --  the original identifiers, in the same order as they appear.
+
+      -----------------------------------------
+      -- Build_Adjust_Or_Finalize_Statements --
+      -----------------------------------------
+
+      function Build_Adjust_Or_Finalize_Statements
+        (Typ : Entity_Id) return List_Id
+      is
+         Comp_Typ   : constant Entity_Id  := Component_Type (Typ);
+         Index_List : constant List_Id    := New_List;
+         Loc        : constant Source_Ptr := Sloc (Typ);
+         Num_Dims   : constant Int        := Number_Dimensions (Typ);
+
+         procedure Build_Indexes;
+         --  Generate the indexes used in the dimension loops
+
+         -------------------
+         -- Build_Indexes --
+         -------------------
+
+         procedure Build_Indexes is
+         begin
+            --  Generate the following identifiers:
+            --    Jnn  -  for initialization
+
+            for Dim in 1 .. Num_Dims loop
+               Append_To (Index_List,
+                 Make_Defining_Identifier (Loc, New_External_Name ('J', Dim)));
+            end loop;
+         end Build_Indexes;
+
+         --  Local variables
+
+         Final_Decls : List_Id := No_List;
+         Final_Data  : Finalization_Exception_Data;
+         Block       : Node_Id;
+         Call        : Node_Id;
+         Comp_Ref    : Node_Id;
+         Core_Loop   : Node_Id;
+         Dim         : Int;
+         J           : Entity_Id;
+         Loop_Id     : Entity_Id;
+         Stmts       : List_Id;
+
+      --  Start of processing for Build_Adjust_Or_Finalize_Statements
 
       begin
-         --  Set the etype of the component Reference, which is used to
-         --  determine whether a conversion to a parent type is needed.
+         Final_Decls := New_List;
 
+         Build_Indexes;
+         Build_Object_Declarations (Final_Data, Final_Decls, Loc);
+
+         Comp_Ref :=
+           Make_Indexed_Component (Loc,
+             Prefix      => Make_Identifier (Loc, Name_V),
+             Expressions => New_References_To (Index_List, Loc));
          Set_Etype (Comp_Ref, Comp_Typ);
 
-         case Prim is
-            when Initialize_Case =>
-               return Make_Init_Call (Comp_Ref, Comp_Typ,
-                        Make_Identifier (Loc, Name_L),
-                        Make_Identifier (Loc, Name_B));
+         --  Generate:
+         --    [Deep_]Adjust (V (J1, ..., JN))
 
-            when Adjust_Case =>
-               return Make_Adjust_Call (Comp_Ref, Comp_Typ,
-                        Make_Identifier (Loc, Name_L),
-                        Make_Identifier (Loc, Name_B));
+         if Prim = Adjust_Case then
+            Call := Make_Adjust_Call (Obj_Ref => Comp_Ref, Typ => Comp_Typ);
 
-            when Finalize_Case =>
-               return Make_Final_Call (Comp_Ref, Comp_Typ,
-                        Make_Identifier (Loc, Name_B));
-         end case;
-      end One_Component;
+         --  Generate:
+         --    [Deep_]Finalize (V (J1, ..., JN))
 
-      -------------------
-      -- One_Dimension --
-      -------------------
+         else pragma Assert (Prim = Finalize_Case);
+            Call := Make_Final_Call (Obj_Ref => Comp_Ref, Typ => Comp_Typ);
+         end if;
 
-      function One_Dimension (N : Int) return List_Id is
-         Index : Entity_Id;
+         if Present (Call) then
 
-      begin
-         if N > Number_Dimensions (Typ) then
-            return One_Component;
+            --  Generate the block which houses the adjust or finalize call:
+
+            --    begin
+            --       <adjust or finalize call>
+
+            --    exception
+            --       when others =>
+            --          if not Raised then
+            --             Raised := True;
+            --             Save_Occurrence (E, Get_Current_Excep.all.all);
+            --          end if;
+            --    end;
+
+            if Exceptions_OK then
+               Core_Loop :=
+                 Make_Block_Statement (Loc,
+                   Handled_Statement_Sequence =>
+                     Make_Handled_Sequence_Of_Statements (Loc,
+                       Statements         => New_List (Call),
+                       Exception_Handlers => New_List (
+                         Build_Exception_Handler (Final_Data))));
+            else
+               Core_Loop := Call;
+            end if;
+
+            --  Generate the dimension loops starting from the innermost one
+
+            --    for Jnn in [reverse] V'Range (Dim) loop
+            --       <core loop>
+            --    end loop;
+
+            J := Last (Index_List);
+            Dim := Num_Dims;
+            while Present (J) and then Dim > 0 loop
+               Loop_Id := J;
+               Prev (J);
+               Remove (Loop_Id);
+
+               Core_Loop :=
+                 Make_Loop_Statement (Loc,
+                   Iteration_Scheme =>
+                     Make_Iteration_Scheme (Loc,
+                       Loop_Parameter_Specification =>
+                         Make_Loop_Parameter_Specification (Loc,
+                           Defining_Identifier         => Loop_Id,
+                           Discrete_Subtype_Definition =>
+                             Make_Attribute_Reference (Loc,
+                               Prefix         => Make_Identifier (Loc, Name_V),
+                               Attribute_Name => Name_Range,
+                               Expressions    => New_List (
+                                 Make_Integer_Literal (Loc, Dim))),
+
+                           Reverse_Present             =>
+                             Prim = Finalize_Case)),
+
+                   Statements       => New_List (Core_Loop),
+                   End_Label        => Empty);
+
+               Dim := Dim - 1;
+            end loop;
+
+            --  Generate the block which contains the core loop, declarations
+            --  of the abort flag, the exception occurrence, the raised flag
+            --  and the conditional raise:
+
+            --    declare
+            --       Abort  : constant Boolean := Triggered_By_Abort;
+            --         <or>
+            --       Abort  : constant Boolean := False;  --  no abort
+
+            --       E      : Exception_Occurrence;
+            --       Raised : Boolean := False;
+
+            --    begin
+            --       <core loop>
+
+            --       if Raised and then not Abort then
+            --          Raise_From_Controlled_Operation (E);
+            --       end if;
+            --    end;
+
+            Stmts := New_List (Core_Loop);
+
+            if Exceptions_OK then
+               Append_To (Stmts, Build_Raise_Statement (Final_Data));
+            end if;
+
+            Block :=
+              Make_Block_Statement (Loc,
+                Declarations               => Final_Decls,
+                Handled_Statement_Sequence =>
+                  Make_Handled_Sequence_Of_Statements (Loc,
+                    Statements => Stmts));
+
+         --  Otherwise previous errors or a missing full view may prevent the
+         --  proper freezing of the component type. If this is the case, there
+         --  is no [Deep_]Adjust or [Deep_]Finalize primitive to call.
 
          else
-            Index :=
-              Make_Defining_Identifier (Loc, New_External_Name ('J', N));
-
-            Append_To (Index_List, New_Reference_To (Index, Loc));
-
-            return New_List (
-              Make_Implicit_Loop_Statement (Typ,
-                Identifier => Empty,
-                Iteration_Scheme =>
-                  Make_Iteration_Scheme (Loc,
-                    Loop_Parameter_Specification =>
-                      Make_Loop_Parameter_Specification (Loc,
-                        Defining_Identifier => Index,
-                        Discrete_Subtype_Definition =>
-                          Make_Attribute_Reference (Loc,
-                            Prefix => Make_Identifier (Loc, Name_V),
-                            Attribute_Name  => Name_Range,
-                            Expressions => New_List (
-                              Make_Integer_Literal (Loc, N))),
-                        Reverse_Present => Prim = Finalize_Case)),
-                Statements => One_Dimension (N + 1)));
+            Block := Make_Null_Statement (Loc);
          end if;
-      end One_Dimension;
+
+         return New_List (Block);
+      end Build_Adjust_Or_Finalize_Statements;
+
+      ---------------------------------
+      -- Build_Initialize_Statements --
+      ---------------------------------
+
+      function Build_Initialize_Statements (Typ : Entity_Id) return List_Id is
+         Comp_Typ   : constant Entity_Id  := Component_Type (Typ);
+         Final_List : constant List_Id    := New_List;
+         Index_List : constant List_Id    := New_List;
+         Loc        : constant Source_Ptr := Sloc (Typ);
+         Num_Dims   : constant Int        := Number_Dimensions (Typ);
+
+         function Build_Assignment (Counter_Id : Entity_Id) return Node_Id;
+         --  Generate the following assignment:
+         --    Counter := V'Length (1) *
+         --               ...
+         --               V'Length (N) - Counter;
+         --
+         --  Counter_Id denotes the entity of the counter.
+
+         function Build_Finalization_Call return Node_Id;
+         --  Generate a deep finalization call for an array element
+
+         procedure Build_Indexes;
+         --  Generate the initialization and finalization indexes used in the
+         --  dimension loops.
+
+         function Build_Initialization_Call return Node_Id;
+         --  Generate a deep initialization call for an array element
+
+         ----------------------
+         -- Build_Assignment --
+         ----------------------
+
+         function Build_Assignment (Counter_Id : Entity_Id) return Node_Id is
+            Dim  : Int;
+            Expr : Node_Id;
+
+         begin
+            --  Start from the first dimension and generate:
+            --    V'Length (1)
+
+            Dim := 1;
+            Expr :=
+              Make_Attribute_Reference (Loc,
+                Prefix         => Make_Identifier (Loc, Name_V),
+                Attribute_Name => Name_Length,
+                Expressions    => New_List (Make_Integer_Literal (Loc, Dim)));
+
+            --  Process the rest of the dimensions, generate:
+            --    Expr * V'Length (N)
+
+            Dim := Dim + 1;
+            while Dim <= Num_Dims loop
+               Expr :=
+                 Make_Op_Multiply (Loc,
+                   Left_Opnd  => Expr,
+                   Right_Opnd =>
+                     Make_Attribute_Reference (Loc,
+                       Prefix         => Make_Identifier (Loc, Name_V),
+                       Attribute_Name => Name_Length,
+                       Expressions    => New_List (
+                         Make_Integer_Literal (Loc, Dim))));
+
+               Dim := Dim + 1;
+            end loop;
+
+            --  Generate:
+            --    Counter := Expr - Counter;
+
+            return
+              Make_Assignment_Statement (Loc,
+                Name       => New_Occurrence_Of (Counter_Id, Loc),
+                Expression =>
+                  Make_Op_Subtract (Loc,
+                    Left_Opnd  => Expr,
+                    Right_Opnd => New_Occurrence_Of (Counter_Id, Loc)));
+         end Build_Assignment;
+
+         -----------------------------
+         -- Build_Finalization_Call --
+         -----------------------------
+
+         function Build_Finalization_Call return Node_Id is
+            Comp_Ref : constant Node_Id :=
+                         Make_Indexed_Component (Loc,
+                           Prefix      => Make_Identifier (Loc, Name_V),
+                           Expressions => New_References_To (Final_List, Loc));
+
+         begin
+            Set_Etype (Comp_Ref, Comp_Typ);
+
+            --  Generate:
+            --    [Deep_]Finalize (V);
+
+            return Make_Final_Call (Obj_Ref => Comp_Ref, Typ => Comp_Typ);
+         end Build_Finalization_Call;
+
+         -------------------
+         -- Build_Indexes --
+         -------------------
+
+         procedure Build_Indexes is
+         begin
+            --  Generate the following identifiers:
+            --    Jnn  -  for initialization
+            --    Fnn  -  for finalization
+
+            for Dim in 1 .. Num_Dims loop
+               Append_To (Index_List,
+                 Make_Defining_Identifier (Loc, New_External_Name ('J', Dim)));
+
+               Append_To (Final_List,
+                 Make_Defining_Identifier (Loc, New_External_Name ('F', Dim)));
+            end loop;
+         end Build_Indexes;
+
+         -------------------------------
+         -- Build_Initialization_Call --
+         -------------------------------
+
+         function Build_Initialization_Call return Node_Id is
+            Comp_Ref : constant Node_Id :=
+                         Make_Indexed_Component (Loc,
+                           Prefix      => Make_Identifier (Loc, Name_V),
+                           Expressions => New_References_To (Index_List, Loc));
+
+         begin
+            Set_Etype (Comp_Ref, Comp_Typ);
+
+            --  Generate:
+            --    [Deep_]Initialize (V (J1, ..., JN));
+
+            return Make_Init_Call (Obj_Ref => Comp_Ref, Typ => Comp_Typ);
+         end Build_Initialization_Call;
+
+         --  Local variables
+
+         Counter_Id  : Entity_Id;
+         Dim         : Int;
+         F           : Node_Id;
+         Fin_Stmt    : Node_Id;
+         Final_Block : Node_Id;
+         Final_Data  : Finalization_Exception_Data;
+         Final_Decls : List_Id := No_List;
+         Final_Loop  : Node_Id;
+         Init_Block  : Node_Id;
+         Init_Call   : Node_Id;
+         Init_Loop   : Node_Id;
+         J           : Node_Id;
+         Loop_Id     : Node_Id;
+         Stmts       : List_Id;
+
+      --  Start of processing for Build_Initialize_Statements
+
+      begin
+         Counter_Id  := Make_Temporary (Loc, 'C');
+         Final_Decls := New_List;
+
+         Build_Indexes;
+         Build_Object_Declarations (Final_Data, Final_Decls, Loc);
+
+         --  Generate the block which houses the finalization call, the index
+         --  guard and the handler which triggers Program_Error later on.
+
+         --    if Counter > 0 then
+         --       Counter := Counter - 1;
+         --    else
+         --       begin
+         --          [Deep_]Finalize (V (F1, ..., FN));
+         --       exception
+         --          when others =>
+         --             if not Raised then
+         --                Raised := True;
+         --                Save_Occurrence (E, Get_Current_Excep.all.all);
+         --             end if;
+         --       end;
+         --    end if;
+
+         Fin_Stmt := Build_Finalization_Call;
+
+         if Present (Fin_Stmt) then
+            if Exceptions_OK then
+               Fin_Stmt :=
+                 Make_Block_Statement (Loc,
+                   Handled_Statement_Sequence =>
+                     Make_Handled_Sequence_Of_Statements (Loc,
+                       Statements         => New_List (Fin_Stmt),
+                       Exception_Handlers => New_List (
+                         Build_Exception_Handler (Final_Data))));
+            end if;
+
+            --  This is the core of the loop, the dimension iterators are added
+            --  one by one in reverse.
+
+            Final_Loop :=
+              Make_If_Statement (Loc,
+                Condition =>
+                  Make_Op_Gt (Loc,
+                    Left_Opnd  => New_Occurrence_Of (Counter_Id, Loc),
+                    Right_Opnd => Make_Integer_Literal (Loc, 0)),
+
+                Then_Statements => New_List (
+                  Make_Assignment_Statement (Loc,
+                    Name       => New_Occurrence_Of (Counter_Id, Loc),
+                    Expression =>
+                      Make_Op_Subtract (Loc,
+                        Left_Opnd  => New_Occurrence_Of (Counter_Id, Loc),
+                        Right_Opnd => Make_Integer_Literal (Loc, 1)))),
+
+                Else_Statements => New_List (Fin_Stmt));
+
+            --  Generate all finalization loops starting from the innermost
+            --  dimension.
+
+            --    for Fnn in reverse V'Range (Dim) loop
+            --       <final loop>
+            --    end loop;
+
+            F := Last (Final_List);
+            Dim := Num_Dims;
+            while Present (F) and then Dim > 0 loop
+               Loop_Id := F;
+               Prev (F);
+               Remove (Loop_Id);
+
+               Final_Loop :=
+                 Make_Loop_Statement (Loc,
+                   Iteration_Scheme =>
+                     Make_Iteration_Scheme (Loc,
+                       Loop_Parameter_Specification =>
+                         Make_Loop_Parameter_Specification (Loc,
+                           Defining_Identifier         => Loop_Id,
+                           Discrete_Subtype_Definition =>
+                             Make_Attribute_Reference (Loc,
+                               Prefix         => Make_Identifier (Loc, Name_V),
+                               Attribute_Name => Name_Range,
+                               Expressions    => New_List (
+                                 Make_Integer_Literal (Loc, Dim))),
+
+                           Reverse_Present             => True)),
+
+                   Statements       => New_List (Final_Loop),
+                   End_Label        => Empty);
+
+               Dim := Dim - 1;
+            end loop;
+
+            --  Generate the block which contains the finalization loops, the
+            --  declarations of the abort flag, the exception occurrence, the
+            --  raised flag and the conditional raise.
+
+            --    declare
+            --       Abort  : constant Boolean := Triggered_By_Abort;
+            --         <or>
+            --       Abort  : constant Boolean := False;  --  no abort
+
+            --       E      : Exception_Occurrence;
+            --       Raised : Boolean := False;
+
+            --    begin
+            --       Counter :=
+            --         V'Length (1) *
+            --         ...
+            --         V'Length (N) - Counter;
+
+            --       <final loop>
+
+            --       if Raised and then not Abort then
+            --          Raise_From_Controlled_Operation (E);
+            --       end if;
+
+            --       raise;
+            --    end;
+
+            Stmts := New_List (Build_Assignment (Counter_Id), Final_Loop);
+
+            if Exceptions_OK then
+               Append_To (Stmts, Build_Raise_Statement (Final_Data));
+               Append_To (Stmts, Make_Raise_Statement (Loc));
+            end if;
+
+            Final_Block :=
+              Make_Block_Statement (Loc,
+                Declarations               => Final_Decls,
+                Handled_Statement_Sequence =>
+                  Make_Handled_Sequence_Of_Statements (Loc,
+                    Statements => Stmts));
+
+         --  Otherwise previous errors or a missing full view may prevent the
+         --  proper freezing of the component type. If this is the case, there
+         --  is no [Deep_]Finalize primitive to call.
+
+         else
+            Final_Block := Make_Null_Statement (Loc);
+         end if;
+
+         --  Generate the block which contains the initialization call and
+         --  the partial finalization code.
+
+         --    begin
+         --       [Deep_]Initialize (V (J1, ..., JN));
+
+         --       Counter := Counter + 1;
+
+         --    exception
+         --       when others =>
+         --          <finalization code>
+         --    end;
+
+         Init_Call := Build_Initialization_Call;
+
+         --  Only create finalization block if there is a nontrivial call
+         --  to initialization or a Default_Initial_Condition check to be
+         --  performed.
+
+         if (Present (Init_Call)
+              and then Nkind (Init_Call) /= N_Null_Statement)
+           or else
+             (Has_DIC (Comp_Typ)
+               and then not GNATprove_Mode
+               and then Present (DIC_Procedure (Comp_Typ))
+               and then not Has_Null_Body (DIC_Procedure (Comp_Typ)))
+         then
+            declare
+               Init_Stmts : constant List_Id := New_List;
+
+            begin
+               if Present (Init_Call) then
+                  Append_To (Init_Stmts, Init_Call);
+               end if;
+
+               if Has_DIC (Comp_Typ)
+                 and then Present (DIC_Procedure (Comp_Typ))
+               then
+                  Append_To
+                    (Init_Stmts,
+                     Build_DIC_Call (Loc,
+                         Make_Indexed_Component (Loc,
+                           Prefix      => Make_Identifier (Loc, Name_V),
+                           Expressions => New_References_To (Index_List, Loc)),
+                         Comp_Typ));
+               end if;
+
+               Init_Loop :=
+                 Make_Block_Statement (Loc,
+                   Handled_Statement_Sequence =>
+                     Make_Handled_Sequence_Of_Statements (Loc,
+                       Statements         => Init_Stmts,
+                       Exception_Handlers => New_List (
+                         Make_Exception_Handler (Loc,
+                           Exception_Choices => New_List (
+                             Make_Others_Choice (Loc)),
+                           Statements        => New_List (Final_Block)))));
+            end;
+
+            Append_To (Statements (Handled_Statement_Sequence (Init_Loop)),
+              Make_Assignment_Statement (Loc,
+                Name       => New_Occurrence_Of (Counter_Id, Loc),
+                Expression =>
+                  Make_Op_Add (Loc,
+                    Left_Opnd  => New_Occurrence_Of (Counter_Id, Loc),
+                    Right_Opnd => Make_Integer_Literal (Loc, 1))));
+
+            --  Generate all initialization loops starting from the innermost
+            --  dimension.
+
+            --    for Jnn in V'Range (Dim) loop
+            --       <init loop>
+            --    end loop;
+
+            J := Last (Index_List);
+            Dim := Num_Dims;
+            while Present (J) and then Dim > 0 loop
+               Loop_Id := J;
+               Prev (J);
+               Remove (Loop_Id);
+
+               Init_Loop :=
+                 Make_Loop_Statement (Loc,
+                   Iteration_Scheme =>
+                     Make_Iteration_Scheme (Loc,
+                       Loop_Parameter_Specification =>
+                         Make_Loop_Parameter_Specification (Loc,
+                           Defining_Identifier => Loop_Id,
+                           Discrete_Subtype_Definition =>
+                             Make_Attribute_Reference (Loc,
+                               Prefix         => Make_Identifier (Loc, Name_V),
+                               Attribute_Name => Name_Range,
+                               Expressions    => New_List (
+                                 Make_Integer_Literal (Loc, Dim))))),
+
+                   Statements => New_List (Init_Loop),
+                   End_Label => Empty);
+
+               Dim := Dim - 1;
+            end loop;
+
+            --  Generate the block which contains the counter variable and the
+            --  initialization loops.
+
+            --    declare
+            --       Counter : Integer := 0;
+            --    begin
+            --       <init loop>
+            --    end;
+
+            Init_Block :=
+              Make_Block_Statement (Loc,
+               Declarations               => New_List (
+                 Make_Object_Declaration (Loc,
+                   Defining_Identifier => Counter_Id,
+                   Object_Definition   =>
+                     New_Occurrence_Of (Standard_Integer, Loc),
+                   Expression          => Make_Integer_Literal (Loc, 0))),
+
+               Handled_Statement_Sequence =>
+                 Make_Handled_Sequence_Of_Statements (Loc,
+                   Statements => New_List (Init_Loop)));
+
+            if Debug_Generated_Code then
+               Set_Debug_Info_Needed (Counter_Id);
+            end if;
+
+         --  Otherwise previous errors or a missing full view may prevent the
+         --  proper freezing of the component type. If this is the case, there
+         --  is no [Deep_]Initialize primitive to call.
+
+         else
+            Init_Block := Make_Null_Statement (Loc);
+         end if;
+
+         return New_List (Init_Block);
+      end Build_Initialize_Statements;
+
+      -----------------------
+      -- New_References_To --
+      -----------------------
+
+      function New_References_To
+        (L   : List_Id;
+         Loc : Source_Ptr) return List_Id
+      is
+         Refs : constant List_Id := New_List;
+         Id   : Node_Id;
+
+      begin
+         Id := First (L);
+         while Present (Id) loop
+            Append_To (Refs, New_Occurrence_Of (Id, Loc));
+            Next (Id);
+         end loop;
+
+         return Refs;
+      end New_References_To;
 
    --  Start of processing for Make_Deep_Array_Body
 
    begin
-      return One_Dimension (1);
+      case Prim is
+         when Address_Case =>
+            return Make_Finalize_Address_Stmts (Typ);
+
+         when Adjust_Case
+            | Finalize_Case
+         =>
+            return Build_Adjust_Or_Finalize_Statements (Typ);
+
+         when Initialize_Case =>
+            return Build_Initialize_Statements (Typ);
+      end case;
    end Make_Deep_Array_Body;
 
    --------------------
    -- Make_Deep_Proc --
    --------------------
 
-   --  Generate:
-   --    procedure DEEP_<prim>
-   --      (L : IN OUT Finalizable_Ptr;    -- not for Finalize
-   --       V : IN OUT <typ>;
-   --       B : IN Short_Short_Integer) is
-   --    begin
-   --       <stmts>;
-   --    exception                   --  Finalize and Adjust Cases only
-   --       raise Program_Error;     --  idem
-   --    end DEEP_<prim>;
-
    function Make_Deep_Proc
      (Prim  : Final_Primitives;
       Typ   : Entity_Id;
       Stmts : List_Id) return Entity_Id
    is
-      Loc       : constant Source_Ptr := Sloc (Typ);
-      Formals   : List_Id;
-      Proc_Name : Entity_Id;
-      Handler   : List_Id := No_List;
-      Type_B    : Entity_Id;
+      Loc     : constant Source_Ptr := Sloc (Typ);
+      Formals : List_Id;
+      Proc_Id : Entity_Id;
 
    begin
-      if Prim = Finalize_Case then
-         Formals := New_List;
-         Type_B := Standard_Boolean;
+      --  Create the object formal, generate:
+      --    V : System.Address
 
-      else
+      if Prim = Address_Case then
          Formals := New_List (
            Make_Parameter_Specification (Loc,
-             Defining_Identifier => Make_Defining_Identifier (Loc, Name_L),
+             Defining_Identifier => Make_Defining_Identifier (Loc, Name_V),
+             Parameter_Type      =>
+               New_Occurrence_Of (RTE (RE_Address), Loc)));
+
+      --  Default case
+
+      else
+         --  V : in out Typ
+
+         Formals := New_List (
+           Make_Parameter_Specification (Loc,
+             Defining_Identifier => Make_Defining_Identifier (Loc, Name_V),
              In_Present          => True,
              Out_Present         => True,
-             Parameter_Type      =>
-               New_Reference_To (RTE (RE_Finalizable_Ptr), Loc)));
-         Type_B := Standard_Short_Short_Integer;
+             Parameter_Type      => New_Occurrence_Of (Typ, Loc)));
+
+         --  F : Boolean := True
+
+         if Prim = Adjust_Case
+           or else Prim = Finalize_Case
+         then
+            Append_To (Formals,
+              Make_Parameter_Specification (Loc,
+                Defining_Identifier => Make_Defining_Identifier (Loc, Name_F),
+                Parameter_Type      =>
+                  New_Occurrence_Of (Standard_Boolean, Loc),
+                Expression          =>
+                  New_Occurrence_Of (Standard_True, Loc)));
+         end if;
       end if;
 
-      Append_To (Formals,
-        Make_Parameter_Specification (Loc,
-          Defining_Identifier => Make_Defining_Identifier (Loc, Name_V),
-          In_Present          => True,
-          Out_Present         => True,
-          Parameter_Type      => New_Reference_To (Typ, Loc)));
-
-      Append_To (Formals,
-        Make_Parameter_Specification (Loc,
-          Defining_Identifier => Make_Defining_Identifier (Loc, Name_B),
-          Parameter_Type      => New_Reference_To (Type_B, Loc)));
-
-      if Prim = Finalize_Case or else Prim = Adjust_Case then
-         Handler := New_List (Make_Handler_For_Ctrl_Operation (Loc));
-      end if;
-
-      Proc_Name :=
+      Proc_Id :=
         Make_Defining_Identifier (Loc,
           Chars => Make_TSS_Name (Typ, Deep_Name_Of (Prim)));
+
+      --  Generate:
+      --    procedure Deep_Initialize / Adjust / Finalize (V : in out <typ>) is
+      --    begin
+      --       <stmts>
+      --    exception                --  Finalize and Adjust cases only
+      --       raise Program_Error;
+      --    end Deep_Initialize / Adjust / Finalize;
+
+      --       or
+
+      --    procedure Finalize_Address (V : System.Address) is
+      --    begin
+      --       <stmts>
+      --    end Finalize_Address;
 
       Discard_Node (
         Make_Subprogram_Body (Loc,
           Specification =>
             Make_Procedure_Specification (Loc,
-              Defining_Unit_Name       => Proc_Name,
+              Defining_Unit_Name       => Proc_Id,
               Parameter_Specifications => Formals),
 
-          Declarations =>  Empty_List,
-          Handled_Statement_Sequence =>
-            Make_Handled_Sequence_Of_Statements (Loc,
-              Statements         => Stmts,
-              Exception_Handlers => Handler)));
+          Declarations => Empty_List,
 
-      return Proc_Name;
+          Handled_Statement_Sequence =>
+            Make_Handled_Sequence_Of_Statements (Loc, Statements => Stmts)));
+
+      --  If there are no calls to component initialization, indicate that
+      --  the procedure is trivial, so prevent calls to it.
+
+      if Is_Empty_List (Stmts)
+        or else Nkind (First (Stmts)) = N_Null_Statement
+      then
+         Set_Is_Trivial_Subprogram (Proc_Id);
+      end if;
+
+      return Proc_Id;
    end Make_Deep_Proc;
 
    ---------------------------
    -- Make_Deep_Record_Body --
    ---------------------------
 
-   --  The Deep procedures call the appropriate Controlling proc on the
-   --  the controller component. In the init case, it also attach the
-   --  controller to the current finalization list.
-
    function Make_Deep_Record_Body
-     (Prim : Final_Primitives;
-      Typ  : Entity_Id) return List_Id
+     (Prim     : Final_Primitives;
+      Typ      : Entity_Id;
+      Is_Local : Boolean := False) return List_Id
    is
-      Loc            : constant Source_Ptr := Sloc (Typ);
-      Controller_Typ : Entity_Id;
-      Obj_Ref        : constant Node_Id := Make_Identifier (Loc, Name_V);
-      Controller_Ref : constant Node_Id :=
+      Loc : constant Source_Ptr := Sloc (Typ);
+
+      function Build_Adjust_Statements (Typ : Entity_Id) return List_Id;
+      --  Build the statements necessary to adjust a record type. The type may
+      --  have discriminants and contain variant parts. Generate:
+      --
+      --    begin
+      --       begin
+      --          [Deep_]Adjust (V.Comp_1);
+      --       exception
+      --          when Id : others =>
+      --             if not Raised then
+      --                Raised := True;
+      --                Save_Occurrence (E, Get_Current_Excep.all.all);
+      --             end if;
+      --       end;
+      --       .  .  .
+      --       begin
+      --          [Deep_]Adjust (V.Comp_N);
+      --       exception
+      --          when Id : others =>
+      --             if not Raised then
+      --                Raised := True;
+      --                Save_Occurrence (E, Get_Current_Excep.all.all);
+      --             end if;
+      --       end;
+      --
+      --       begin
+      --          Deep_Adjust (V._parent, False);  --  If applicable
+      --       exception
+      --          when Id : others =>
+      --             if not Raised then
+      --                Raised := True;
+      --                Save_Occurrence (E, Get_Current_Excep.all.all);
+      --             end if;
+      --       end;
+      --
+      --       if F then
+      --          begin
+      --             Adjust (V);  --  If applicable
+      --          exception
+      --             when others =>
+      --                if not Raised then
+      --                   Raised := True;
+      --                   Save_Occurrence (E, Get_Current_Excep.all.all);
+      --                end if;
+      --          end;
+      --       end if;
+      --
+      --       if Raised and then not Abort then
+      --          Raise_From_Controlled_Operation (E);
+      --       end if;
+      --    end;
+
+      function Build_Finalize_Statements (Typ : Entity_Id) return List_Id;
+      --  Build the statements necessary to finalize a record type. The type
+      --  may have discriminants and contain variant parts. Generate:
+      --
+      --    declare
+      --       Abort  : constant Boolean := Triggered_By_Abort;
+      --         <or>
+      --       Abort  : constant Boolean := False;  --  no abort
+      --       E      : Exception_Occurrence;
+      --       Raised : Boolean := False;
+      --
+      --    begin
+      --       begin
+      --          <Destructor_Proc> (V);  --  If applicable
+      --       exception
+      --          when others =>
+      --             if not Raised then
+      --                Raised := True;
+      --                Save_Occurrence (E, Get_Current_Excep.all.all);
+      --             end if;
+      --       end;
+      --
+      --       if F then
+      --          begin
+      --             Finalize (V);  --  If applicable
+      --          exception
+      --             when others =>
+      --                if not Raised then
+      --                   Raised := True;
+      --                   Save_Occurrence (E, Get_Current_Excep.all.all);
+      --                end if;
+      --          end;
+      --       end if;
+      --
+      --       case Variant_1 is
+      --          when Value_1 =>
+      --             case State_Counter_N =>  --  If Is_Local is enabled
+      --                when N =>                 .
+      --                   goto LN;               .
+      --                ...                       .
+      --                when 1 =>                 .
+      --                   goto L1;               .
+      --                when others =>            .
+      --                   goto L0;               .
+      --             end case;                    .
+      --
+      --             <<LN>>                   --  If Is_Local is enabled
+      --             begin
+      --                [Deep_]Finalize (V.Comp_N);
+      --             exception
+      --                when others =>
+      --                   if not Raised then
+      --                      Raised := True;
+      --                      Save_Occurrence (E, Get_Current_Excep.all.all);
+      --                   end if;
+      --             end;
+      --             .  .  .
+      --             <<L1>>
+      --             begin
+      --                [Deep_]Finalize (V.Comp_1);
+      --             exception
+      --                when others =>
+      --                   if not Raised then
+      --                      Raised := True;
+      --                      Save_Occurrence (E, Get_Current_Excep.all.all);
+      --                   end if;
+      --             end;
+      --             <<L0>>
+      --       end case;
+      --
+      --       case State_Counter_1 =>  --  If Is_Local is enabled
+      --          when M =>                 .
+      --             goto LM;               .
+      --       ...
+      --
+      --       begin
+      --          Deep_Finalize (V._parent, False);  --  If applicable
+      --  or
+      --          Deep_Finalize (Parent_Type (V), False); -- Untagged case
+      --       exception
+      --          when Id : others =>
+      --             if not Raised then
+      --                Raised := True;
+      --                Save_Occurrence (E, Get_Current_Excep.all.all);
+      --             end if;
+      --       end;
+      --
+      --       if Raised and then not Abort then
+      --          Raise_From_Controlled_Operation (E);
+      --       end if;
+      --    end;
+
+      function Parent_Field_Type (Typ : Entity_Id) return Entity_Id;
+      --  Given a derived tagged type Typ, traverse all components, find field
+      --  _parent and return its type.
+
+      procedure Preprocess_Components
+        (Comps     : Node_Id;
+         Num_Comps : out Nat;
+         Has_POC   : out Boolean);
+      --  Examine all components in component list Comps, count all controlled
+      --  components and determine whether at least one of them is per-object
+      --  constrained. Component _parent is always skipped.
+
+      -----------------------------
+      -- Build_Adjust_Statements --
+      -----------------------------
+
+      function Build_Adjust_Statements (Typ : Entity_Id) return List_Id is
+         Typ_Def : constant Node_Id    := Type_Definition (Parent (Typ));
+
+         Finalizer_Data : Finalization_Exception_Data;
+
+         function Process_Component_List_For_Adjust
+           (Comps : Node_Id) return List_Id;
+         --  Build all necessary adjust statements for a single component list
+
+         ---------------------------------------
+         -- Process_Component_List_For_Adjust --
+         ---------------------------------------
+
+         function Process_Component_List_For_Adjust
+           (Comps : Node_Id) return List_Id
+         is
+            Stmts : constant List_Id := New_List;
+
+            procedure Process_Component_For_Adjust (Decl : Node_Id);
+            --  Process the declaration of a single controlled component
+
+            ----------------------------------
+            -- Process_Component_For_Adjust --
+            ----------------------------------
+
+            procedure Process_Component_For_Adjust (Decl : Node_Id) is
+               Id  : constant Entity_Id := Defining_Identifier (Decl);
+               Typ : constant Entity_Id := Etype (Id);
+
+               Adj_Call : Node_Id;
+
+            begin
+               --    begin
+               --       [Deep_]Adjust (V.Id);
+
+               --    exception
+               --       when others =>
+               --          if not Raised then
+               --             Raised := True;
+               --             Save_Occurrence (E, Get_Current_Excep.all.all);
+               --          end if;
+               --    end;
+
+               Adj_Call :=
+                 Make_Adjust_Call (
+                   Obj_Ref =>
+                     Make_Selected_Component (Loc,
+                       Prefix        => Make_Identifier (Loc, Name_V),
+                       Selector_Name => Make_Identifier (Loc, Chars (Id))),
+                   Typ     => Typ);
+
+               --  Guard against a missing [Deep_]Adjust when the component
+               --  type was not properly frozen.
+
+               if Present (Adj_Call) then
+                  if Exceptions_OK then
+                     Adj_Call :=
+                       Make_Block_Statement (Loc,
+                         Handled_Statement_Sequence =>
+                           Make_Handled_Sequence_Of_Statements (Loc,
+                             Statements         => New_List (Adj_Call),
+                             Exception_Handlers => New_List (
+                               Build_Exception_Handler (Finalizer_Data))));
+                  end if;
+
+                  Append_To (Stmts, Adj_Call);
+               end if;
+            end Process_Component_For_Adjust;
+
+            --  Local variables
+
+            Decl      : Node_Id;
+            Decl_Id   : Entity_Id;
+            Decl_Typ  : Entity_Id;
+            Has_POC   : Boolean;
+            Num_Comps : Nat;
+            Var_Case  : Node_Id;
+
+         --  Start of processing for Process_Component_List_For_Adjust
+
+         begin
+            --  Perform an initial check, determine the number of controlled
+            --  components in the current list and whether at least one of them
+            --  is per-object constrained.
+
+            Preprocess_Components (Comps, Num_Comps, Has_POC);
+
+            --  The processing in this routine is done in the following order:
+            --    1) Regular components
+            --    2) Per-object constrained components
+            --    3) Variant parts
+
+            if Num_Comps > 0 then
+
+               --  Process all regular components in order of declarations
+
+               Decl := First_Non_Pragma (Component_Items (Comps));
+               while Present (Decl) loop
+                  Decl_Id  := Defining_Identifier (Decl);
+                  Decl_Typ := Etype (Decl_Id);
+
+                  --  Skip _parent as well as per-object constrained components
+
+                  if Chars (Decl_Id) /= Name_uParent
+                    and then Needs_Finalization (Decl_Typ)
+                  then
+                     if Has_Access_Constraint (Decl_Id)
+                       and then No (Expression (Decl))
+                     then
+                        null;
+                     else
+                        Process_Component_For_Adjust (Decl);
+                     end if;
+                  end if;
+
+                  Next_Non_Pragma (Decl);
+               end loop;
+
+               --  Process all per-object constrained components in order of
+               --  declarations.
+
+               if Has_POC then
+                  Decl := First_Non_Pragma (Component_Items (Comps));
+                  while Present (Decl) loop
+                     Decl_Id  := Defining_Identifier (Decl);
+                     Decl_Typ := Etype (Decl_Id);
+
+                     --  Skip _parent
+
+                     if Chars (Decl_Id) /= Name_uParent
+                       and then Needs_Finalization (Decl_Typ)
+                       and then Has_Access_Constraint (Decl_Id)
+                       and then No (Expression (Decl))
+                     then
+                        Process_Component_For_Adjust (Decl);
+                     end if;
+
+                     Next_Non_Pragma (Decl);
+                  end loop;
+               end if;
+            end if;
+
+            --  Process all variants, if any
+
+            Var_Case := Empty;
+            if Present (Variant_Part (Comps)) then
+               declare
+                  Var_Alts : constant List_Id := New_List;
+                  Var      : Node_Id;
+
+               begin
+                  Var := First_Non_Pragma (Variants (Variant_Part (Comps)));
+                  while Present (Var) loop
+
+                     --  Generate:
+                     --     when <discrete choices> =>
+                     --        <adjust statements>
+
+                     Append_To (Var_Alts,
+                       Make_Case_Statement_Alternative (Loc,
+                         Discrete_Choices =>
+                           New_Copy_List (Discrete_Choices (Var)),
+                         Statements       =>
+                           Process_Component_List_For_Adjust (
+                             Component_List (Var))));
+
+                     Next_Non_Pragma (Var);
+                  end loop;
+
+                  --  Generate:
+                  --     case V.<discriminant> is
+                  --        when <discrete choices 1> =>
+                  --           <adjust statements 1>
+                  --        ...
+                  --        when <discrete choices N> =>
+                  --           <adjust statements N>
+                  --     end case;
+
+                  Var_Case :=
+                    Make_Case_Statement (Loc,
+                      Expression =>
+                        Make_Selected_Component (Loc,
+                          Prefix        => Make_Identifier (Loc, Name_V),
+                          Selector_Name =>
+                            Make_Identifier (Loc,
+                              Chars => Chars (Name (Variant_Part (Comps))))),
+                      Alternatives => Var_Alts);
+               end;
+            end if;
+
+            --  Add the variant case statement to the list of statements
+
+            if Present (Var_Case) then
+               Append_To (Stmts, Var_Case);
+            end if;
+
+            --  If the component list did not have any controlled components
+            --  nor variants, return null.
+
+            if Is_Empty_List (Stmts) then
+               Append_To (Stmts, Make_Null_Statement (Loc));
+            end if;
+
+            return Stmts;
+         end Process_Component_List_For_Adjust;
+
+         --  Local variables
+
+         Bod_Stmts       : List_Id := No_List;
+         Finalizer_Decls : List_Id := No_List;
+         Rec_Def         : Node_Id;
+
+      --  Start of processing for Build_Adjust_Statements
+
+      begin
+         Finalizer_Decls := New_List;
+         Build_Object_Declarations (Finalizer_Data, Finalizer_Decls, Loc);
+
+         if Nkind (Typ_Def) = N_Derived_Type_Definition then
+            Rec_Def := Record_Extension_Part (Typ_Def);
+         else
+            Rec_Def := Typ_Def;
+         end if;
+
+         --  Create an adjust sequence for all record components
+
+         if Present (Component_List (Rec_Def)) then
+            Bod_Stmts :=
+              Process_Component_List_For_Adjust (Component_List (Rec_Def));
+         end if;
+
+         --  A derived record type must adjust all inherited components. This
+         --  action poses the following problem:
+
+         --    procedure Deep_Adjust (Obj : in out Parent_Typ) is
+         --    begin
+         --       Adjust (Obj);
+         --       ...
+
+         --    procedure Deep_Adjust (Obj : in out Derived_Typ) is
+         --    begin
+         --       Deep_Adjust (Obj._parent);
+         --       ...
+         --       Adjust (Obj);
+         --       ...
+
+         --  Adjusting the derived type will invoke Adjust of the parent and
+         --  then that of the derived type. This is undesirable because both
+         --  routines may modify shared components. Only the Adjust of the
+         --  derived type should be invoked.
+
+         --  To prevent this double adjustment of shared components,
+         --  Deep_Adjust uses a flag to control the invocation of Adjust:
+
+         --    procedure Deep_Adjust
+         --      (Obj  : in out Some_Type;
+         --       Flag : Boolean := True)
+         --    is
+         --    begin
+         --       if Flag then
+         --          Adjust (Obj);
+         --       end if;
+         --       ...
+
+         --  When Deep_Adjust is invoked for field _parent, a value of False is
+         --  provided for the flag:
+
+         --    Deep_Adjust (Obj._parent, False);
+
+         if Is_Tagged_Type (Typ) and then Is_Derived_Type (Typ) then
+            declare
+               Par_Typ  : constant Entity_Id := Parent_Field_Type (Typ);
+               Adj_Stmt : Node_Id;
+               Call     : Node_Id;
+
+            begin
+               if Needs_Finalization (Par_Typ) then
+                  Call :=
+                    Make_Adjust_Call
+                      (Obj_Ref   =>
                          Make_Selected_Component (Loc,
-                           Prefix        => Obj_Ref,
+                           Prefix        => Make_Identifier (Loc, Name_V),
                            Selector_Name =>
-                             Make_Identifier (Loc, Name_uController));
-      Res            : constant List_Id := New_List;
+                             Make_Identifier (Loc, Name_uParent)),
+                       Typ       => Par_Typ,
+                       Skip_Self => True);
+
+                  --  Generate:
+                  --    begin
+                  --       Deep_Adjust (V._parent, False);
+
+                  --    exception
+                  --       when Id : others =>
+                  --          if not Raised then
+                  --             Raised := True;
+                  --             Save_Occurrence (E,
+                  --               Get_Current_Excep.all.all);
+                  --          end if;
+                  --    end;
+
+                  if Present (Call) then
+                     Adj_Stmt := Call;
+
+                     if Exceptions_OK then
+                        Adj_Stmt :=
+                          Make_Block_Statement (Loc,
+                            Handled_Statement_Sequence =>
+                              Make_Handled_Sequence_Of_Statements (Loc,
+                                Statements         => New_List (Adj_Stmt),
+                                Exception_Handlers => New_List (
+                                  Build_Exception_Handler (Finalizer_Data))));
+                     end if;
+
+                     Prepend_To (Bod_Stmts, Adj_Stmt);
+                  end if;
+               end if;
+            end;
+         end if;
+
+         --  Adjust the object. This action must be performed last after all
+         --  components have been adjusted.
+
+         if Is_Controlled (Typ) then
+            declare
+               Adj_Stmt : Node_Id;
+               Proc     : Entity_Id;
+
+            begin
+               Proc := Find_Controlled_Prim_Op (Typ, Name_Adjust);
+
+               --  Generate:
+               --    if F then
+               --       begin
+               --          Adjust (V);
+
+               --       exception
+               --          when others =>
+               --             if not Raised then
+               --                Raised := True;
+               --                Save_Occurrence (E,
+               --                  Get_Current_Excep.all.all);
+               --             end if;
+               --       end;
+               --    end if;
+
+               if Present (Proc) then
+                  Adj_Stmt :=
+                    Make_Procedure_Call_Statement (Loc,
+                      Name                   => New_Occurrence_Of (Proc, Loc),
+                      Parameter_Associations => New_List (
+                        Make_Identifier (Loc, Name_V)));
+
+                  if Exceptions_OK then
+                     Adj_Stmt :=
+                       Make_Block_Statement (Loc,
+                         Handled_Statement_Sequence =>
+                           Make_Handled_Sequence_Of_Statements (Loc,
+                             Statements         => New_List (Adj_Stmt),
+                             Exception_Handlers => New_List (
+                               Build_Exception_Handler
+                                 (Finalizer_Data))));
+                  end if;
+
+                  Append_To (Bod_Stmts,
+                    Make_If_Statement (Loc,
+                      Condition       => Make_Identifier (Loc, Name_F),
+                      Then_Statements => New_List (Adj_Stmt)));
+               end if;
+            end;
+         end if;
+
+         --  At this point either all adjustment statements have been generated
+         --  or the type is not controlled.
+
+         if Is_Empty_List (Bod_Stmts) then
+            Append_New_To (Bod_Stmts, Make_Null_Statement (Loc));
+
+            return Bod_Stmts;
+
+         --  Generate:
+         --    declare
+         --       Abort  : constant Boolean := Triggered_By_Abort;
+         --         <or>
+         --       Abort  : constant Boolean := False;  --  no abort
+
+         --       E      : Exception_Occurrence;
+         --       Raised : Boolean := False;
+
+         --    begin
+         --       <adjust statements>
+
+         --       if Raised and then not Abort then
+         --          Raise_From_Controlled_Operation (E);
+         --       end if;
+         --    end;
+
+         else
+            if Exceptions_OK then
+               Append_To (Bod_Stmts, Build_Raise_Statement (Finalizer_Data));
+            end if;
+
+            return
+              New_List (
+                Make_Block_Statement (Loc,
+                  Declarations               =>
+                    Finalizer_Decls,
+                  Handled_Statement_Sequence =>
+                    Make_Handled_Sequence_Of_Statements (Loc, Bod_Stmts)));
+         end if;
+      end Build_Adjust_Statements;
+
+      -------------------------------
+      -- Build_Finalize_Statements --
+      -------------------------------
+
+      function Build_Finalize_Statements (Typ : Entity_Id) return List_Id is
+         Typ_Def : constant Node_Id := Type_Definition (Parent (Typ));
+
+         Counter        : Nat := 0;
+         Finalizer_Data : Finalization_Exception_Data;
+         Last_POC_Call  : Node_Id := Empty;
+
+         function Process_Component_List_For_Finalize
+           (Comps           : Node_Id;
+            In_Variant_Part : Boolean := False) return List_Id;
+         --  Build all necessary finalization statements for a single component
+         --  list. The statements may include a jump circuitry if flag Is_Local
+         --  is enabled. In_Variant_Part indicates whether this is a recursive
+         --  call.
+
+         -----------------------------------------
+         -- Process_Component_List_For_Finalize --
+         -----------------------------------------
+
+         function Process_Component_List_For_Finalize
+           (Comps           : Node_Id;
+            In_Variant_Part : Boolean := False) return List_Id
+         is
+            procedure Process_Component_For_Finalize
+              (Decl      : Node_Id;
+               Alts      : List_Id;
+               Decls     : List_Id;
+               Stmts     : List_Id;
+               Num_Comps : in out Nat);
+            --  Process the declaration of a single controlled component. If
+            --  flag Is_Local is enabled, create the corresponding label and
+            --  jump circuitry. Alts is the list of case alternatives, Decls
+            --  is the top level declaration list where labels are declared
+            --  and Stmts is the list of finalization actions. Num_Comps
+            --  denotes the current number of components needing finalization.
+
+            ------------------------------------
+            -- Process_Component_For_Finalize --
+            ------------------------------------
+
+            procedure Process_Component_For_Finalize
+              (Decl      : Node_Id;
+               Alts      : List_Id;
+               Decls     : List_Id;
+               Stmts     : List_Id;
+               Num_Comps : in out Nat)
+            is
+               Id       : constant Entity_Id := Defining_Identifier (Decl);
+               Typ      : constant Entity_Id := Etype (Id);
+               Fin_Call : Node_Id;
+
+            begin
+               if Is_Local then
+                  declare
+                     Label    : Node_Id;
+                     Label_Id : Entity_Id;
+
+                  begin
+                     --  Generate:
+                     --    LN : label;
+
+                     Label_Id :=
+                       Make_Identifier (Loc,
+                         Chars => New_External_Name ('L', Num_Comps));
+                     Set_Entity (Label_Id,
+                       Make_Defining_Identifier (Loc, Chars (Label_Id)));
+                     Label := Make_Label (Loc, Label_Id);
+
+                     Append_To (Decls,
+                       Make_Implicit_Label_Declaration (Loc,
+                         Defining_Identifier => Entity (Label_Id),
+                         Label_Construct     => Label));
+
+                     --  Generate:
+                     --    when N =>
+                     --      goto LN;
+
+                     Append_To (Alts,
+                       Make_Case_Statement_Alternative (Loc,
+                         Discrete_Choices => New_List (
+                           Make_Integer_Literal (Loc, Num_Comps)),
+
+                         Statements => New_List (
+                           Make_Goto_Statement (Loc,
+                             Name =>
+                               New_Occurrence_Of (Entity (Label_Id), Loc)))));
+
+                     --  Generate:
+                     --    <<LN>>
+
+                     Append_To (Stmts, Label);
+
+                     --  Decrease the number of components to be processed.
+                     --  This action yields a new Label_Id in future calls.
+
+                     Num_Comps := Num_Comps - 1;
+                  end;
+               end if;
+
+               --  Generate:
+               --    [Deep_]Finalize (V.Id);  --  No_Exception_Propagation
+
+               --    begin                    --  Exception handlers allowed
+               --       [Deep_]Finalize (V.Id);
+               --    exception
+               --       when others =>
+               --          if not Raised then
+               --             Raised := True;
+               --             Save_Occurrence (E,
+               --               Get_Current_Excep.all.all);
+               --          end if;
+               --    end;
+
+               Fin_Call :=
+                 Make_Final_Call
+                   (Obj_Ref =>
+                      Make_Selected_Component (Loc,
+                        Prefix        => Make_Identifier (Loc, Name_V),
+                        Selector_Name => Make_Identifier (Loc, Chars (Id))),
+                    Typ     => Typ);
+
+               --  Guard against a missing [Deep_]Finalize when the component
+               --  type was not properly frozen.
+
+               if Present (Fin_Call) then
+                  if Exceptions_OK then
+                     Fin_Call :=
+                       Make_Block_Statement (Loc,
+                         Handled_Statement_Sequence =>
+                           Make_Handled_Sequence_Of_Statements (Loc,
+                             Statements         => New_List (Fin_Call),
+                             Exception_Handlers => New_List (
+                               Build_Exception_Handler (Finalizer_Data))));
+                  end if;
+
+                  Append_To (Stmts, Fin_Call);
+               end if;
+            end Process_Component_For_Finalize;
+
+            --  Local variables
+
+            Alts       : List_Id;
+            Counter_Id : Entity_Id := Empty;
+            Decl       : Node_Id;
+            Decl_Id    : Entity_Id;
+            Decl_Typ   : Entity_Id;
+            Decls      : List_Id;
+            Has_POC    : Boolean;
+            Jump_Block : Node_Id;
+            Label      : Node_Id;
+            Label_Id   : Entity_Id;
+            Num_Comps  : Nat;
+            Stmts      : List_Id;
+            Var_Case   : Node_Id;
+
+         --  Start of processing for Process_Component_List_For_Finalize
+
+         begin
+            --  Perform an initial check, look for controlled and per-object
+            --  constrained components.
+
+            Preprocess_Components (Comps, Num_Comps, Has_POC);
+
+            --  Create a state counter to service the current component list.
+            --  This step is performed before the variants are inspected in
+            --  order to generate the same state counter names as those from
+            --  Build_Initialize_Statements.
+
+            if Num_Comps > 0 and then Is_Local then
+               Counter := Counter + 1;
+
+               Counter_Id :=
+                 Make_Defining_Identifier (Loc,
+                   Chars => New_External_Name ('C', Counter));
+            end if;
+
+            --  Process the component in the following order:
+            --    1) Variants
+            --    2) Per-object constrained components
+            --    3) Regular components
+
+            --  Start with the variant parts
+
+            Var_Case := Empty;
+            if Present (Variant_Part (Comps)) then
+               declare
+                  Var_Alts : constant List_Id := New_List;
+                  Var      : Node_Id;
+
+               begin
+                  Var := First_Non_Pragma (Variants (Variant_Part (Comps)));
+                  while Present (Var) loop
+
+                     --  Generate:
+                     --     when <discrete choices> =>
+                     --        <finalize statements>
+
+                     Append_To (Var_Alts,
+                       Make_Case_Statement_Alternative (Loc,
+                         Discrete_Choices =>
+                           New_Copy_List (Discrete_Choices (Var)),
+                         Statements =>
+                           Process_Component_List_For_Finalize (
+                             Component_List (Var),
+                             In_Variant_Part => True)));
+
+                     Next_Non_Pragma (Var);
+                  end loop;
+
+                  --  Generate:
+                  --     case V.<discriminant> is
+                  --        when <discrete choices 1> =>
+                  --           <finalize statements 1>
+                  --        ...
+                  --        when <discrete choices N> =>
+                  --           <finalize statements N>
+                  --     end case;
+
+                  Var_Case :=
+                    Make_Case_Statement (Loc,
+                      Expression =>
+                        Make_Selected_Component (Loc,
+                          Prefix        => Make_Identifier (Loc, Name_V),
+                          Selector_Name =>
+                            Make_Identifier (Loc,
+                              Chars => Chars (Name (Variant_Part (Comps))))),
+                      Alternatives => Var_Alts);
+               end;
+            end if;
+
+            --  The current component list does not have a single controlled
+            --  component, however it may contain variants. Return the case
+            --  statement for the variants or nothing.
+
+            if Num_Comps = 0 then
+               if Present (Var_Case) then
+                  return New_List (Var_Case);
+               else
+                  return New_List (Make_Null_Statement (Loc));
+               end if;
+            end if;
+
+            --  Prepare all lists
+
+            Alts  := New_List;
+            Decls := New_List;
+            Stmts := New_List;
+
+            --  Process all per-object constrained components in reverse order
+
+            if Has_POC then
+               Decl := Last_Non_Pragma (Component_Items (Comps));
+               while Present (Decl) loop
+                  Decl_Id  := Defining_Identifier (Decl);
+                  Decl_Typ := Etype (Decl_Id);
+
+                  --  Skip _parent
+
+                  if Chars (Decl_Id) /= Name_uParent
+                    and then Needs_Finalization (Decl_Typ)
+                    and then Has_Access_Constraint (Decl_Id)
+                    and then No (Expression (Decl))
+                  then
+                     Process_Component_For_Finalize
+                       (Decl, Alts, Decls, Stmts, Num_Comps);
+                  end if;
+
+                  Prev_Non_Pragma (Decl);
+               end loop;
+            end if;
+
+            if not In_Variant_Part then
+               Last_POC_Call := Last (Stmts);
+               --  In the case of a type extension, the deep-finalize call
+               --  for the _Parent component will be inserted here.
+            end if;
+
+            --  Process the rest of the components in reverse order
+
+            Decl := Last_Non_Pragma (Component_Items (Comps));
+            while Present (Decl) loop
+               Decl_Id  := Defining_Identifier (Decl);
+               Decl_Typ := Etype (Decl_Id);
+
+               --  Skip _parent
+
+               if Chars (Decl_Id) /= Name_uParent
+                 and then Needs_Finalization (Decl_Typ)
+               then
+                  --  Skip per-object constrained components since they were
+                  --  handled in the above step.
+
+                  if Has_Access_Constraint (Decl_Id)
+                    and then No (Expression (Decl))
+                  then
+                     null;
+                  else
+                     Process_Component_For_Finalize
+                       (Decl, Alts, Decls, Stmts, Num_Comps);
+                  end if;
+               end if;
+
+               Prev_Non_Pragma (Decl);
+            end loop;
+
+            --  Generate:
+            --    declare
+            --       LN : label;        --  If Is_Local is enabled
+            --       ...                    .
+            --       L0 : label;            .
+
+            --    begin                     .
+            --       case CounterX is       .
+            --          when N =>           .
+            --             goto LN;         .
+            --          ...                 .
+            --          when 1 =>           .
+            --             goto L1;         .
+            --          when others =>      .
+            --             goto L0;         .
+            --       end case;              .
+
+            --       <<LN>>             --  If Is_Local is enabled
+            --          begin
+            --             [Deep_]Finalize (V.CompY);
+            --          exception
+            --             when Id : others =>
+            --                if not Raised then
+            --                   Raised := True;
+            --                   Save_Occurrence (E,
+            --                     Get_Current_Excep.all.all);
+            --                end if;
+            --          end;
+            --       ...
+            --       <<L0>>  --  If Is_Local is enabled
+            --    end;
+
+            if Is_Local then
+
+               --  Add the declaration of default jump location L0, its
+               --  corresponding alternative and its place in the statements.
+
+               Label_Id := Make_Identifier (Loc, New_External_Name ('L', 0));
+               Set_Entity (Label_Id,
+                 Make_Defining_Identifier (Loc, Chars (Label_Id)));
+               Label := Make_Label (Loc, Label_Id);
+
+               Append_To (Decls,          --  declaration
+                 Make_Implicit_Label_Declaration (Loc,
+                   Defining_Identifier => Entity (Label_Id),
+                   Label_Construct     => Label));
+
+               Append_To (Alts,           --  alternative
+                 Make_Case_Statement_Alternative (Loc,
+                   Discrete_Choices => New_List (
+                     Make_Others_Choice (Loc)),
+
+                   Statements => New_List (
+                     Make_Goto_Statement (Loc,
+                       Name => New_Occurrence_Of (Entity (Label_Id), Loc)))));
+
+               Append_To (Stmts, Label);  --  statement
+
+               --  Create the jump block
+
+               Prepend_To (Stmts,
+                 Make_Case_Statement (Loc,
+                   Expression   => Make_Identifier (Loc, Chars (Counter_Id)),
+                   Alternatives => Alts));
+            end if;
+
+            Jump_Block :=
+              Make_Block_Statement (Loc,
+                Declarations               => Decls,
+                Handled_Statement_Sequence =>
+                  Make_Handled_Sequence_Of_Statements (Loc, Stmts));
+
+            if Present (Var_Case) then
+               return New_List (Var_Case, Jump_Block);
+            else
+               return New_List (Jump_Block);
+            end if;
+         end Process_Component_List_For_Finalize;
+
+         --  Local variables
+
+         Bod_Stmts       : List_Id := No_List;
+         Finalizer_Decls : List_Id := No_List;
+         Rec_Def         : Node_Id;
+
+      --  Start of processing for Build_Finalize_Statements
+
+      begin
+         Finalizer_Decls := New_List;
+         Build_Object_Declarations (Finalizer_Data, Finalizer_Decls, Loc);
+
+         if Nkind (Typ_Def) = N_Derived_Type_Definition then
+            Rec_Def := Record_Extension_Part (Typ_Def);
+         else
+            Rec_Def := Typ_Def;
+         end if;
+
+         --  Create a finalization sequence for all record components
+
+         if Present (Component_List (Rec_Def)) then
+            Bod_Stmts :=
+              Process_Component_List_For_Finalize (Component_List (Rec_Def));
+         end if;
+
+         --  A derived record type must finalize all inherited components. This
+         --  action poses the following problem:
+
+         --    procedure Deep_Finalize (Obj : in out Parent_Typ) is
+         --    begin
+         --       Finalize (Obj);
+         --       ...
+
+         --    procedure Deep_Finalize (Obj : in out Derived_Typ) is
+         --    begin
+         --       Deep_Finalize (Obj._parent);
+         --       ...
+         --       Finalize (Obj);
+         --       ...
+
+         --  Finalizing the derived type will invoke Finalize of the parent and
+         --  then that of the derived type. This is undesirable because both
+         --  routines may modify shared components. Only the Finalize of the
+         --  derived type should be invoked.
+
+         --  To prevent this double adjustment of shared components,
+         --  Deep_Finalize uses a flag to control the invocation of Finalize:
+
+         --    procedure Deep_Finalize
+         --      (Obj  : in out Some_Type;
+         --       Flag : Boolean := True)
+         --    is
+         --    begin
+         --       if Flag then
+         --          Finalize (Obj);
+         --       end if;
+         --       ...
+
+         --  When Deep_Finalize is invoked for field _parent, a value of False
+         --  is provided for the flag:
+
+         --    Deep_Finalize (Obj._parent, False);
+
+         if Is_Derived_Type (Typ) then
+            declare
+               Tagd     : constant Boolean := Is_Tagged_Type (Typ);
+               Par_Typ  : constant Entity_Id :=
+                 (if Tagd
+                  then Parent_Field_Type (Typ)
+                  else Etype (Base_Type (Typ)));
+               Call     : Node_Id;
+               Fin_Stmt : Node_Id;
+
+            begin
+               if Needs_Finalization (Par_Typ) then
+                  Call :=
+                    Make_Final_Call
+                      (Obj_Ref   =>
+                         (if Tagd
+                          then
+                            Make_Selected_Component
+                              (Loc,
+                               Prefix        => Make_Identifier (Loc, Name_V),
+                               Selector_Name =>
+                                 Make_Identifier (Loc, Name_uParent))
+                          else
+                            Convert_To
+                              (Par_Typ, Make_Identifier (Loc, Name_V))),
+                       Typ       => Par_Typ,
+                       Skip_Self => True);
+
+                  --  Generate:
+                  --    begin
+                  --       Deep_Finalize (V._parent, False);
+
+                  --    exception
+                  --       when Id : others =>
+                  --          if not Raised then
+                  --             Raised := True;
+                  --             Save_Occurrence (E,
+                  --               Get_Current_Excep.all.all);
+                  --          end if;
+                  --    end;
+                  --
+                  --  in the tagged case. In the untagged case, which arises
+                  --  with the Destructor aspect, generate:
+                  --
+                  --    begin
+                  --       Deep_Finalize (Parent_Type (V), False);
+
+                  --    exception
+                  --       when Id : others =>
+                  --          if not Raised then
+                  --             Raised := True;
+                  --             Save_Occurrence (E,
+                  --               Get_Current_Excep.all.all);
+                  --          end if;
+                  --    end;
+
+                  if Present (Call) then
+                     Fin_Stmt := Call;
+
+                     if Exceptions_OK then
+                        Fin_Stmt :=
+                          Make_Block_Statement (Loc,
+                            Handled_Statement_Sequence =>
+                              Make_Handled_Sequence_Of_Statements (Loc,
+                                Statements         => New_List (Fin_Stmt),
+                                Exception_Handlers => New_List (
+                                  Build_Exception_Handler
+                                    (Finalizer_Data))));
+                     end if;
+
+                     --  The intended component finalization order is
+                     --    1) POC components of extension
+                     --    2) _Parent component
+                     --    3) non-POC components of extension.
+                     --
+                     --  With this "finalize the parent part in the middle"
+                     --  ordering, we can avoid the need for making two
+                     --  calls to the parent's subprogram in the way that
+                     --  is necessary for Init_Procs. This does have the
+                     --  peculiar (but legal) consequence that the parent's
+                     --  non-POC components are finalized before the
+                     --  non-POC extension components. This violates the
+                     --  usual "finalize in reverse declaration order"
+                     --  principle, but that's ok (see RM 7.6.1(9)).
+                     --
+                     --  Last_POC_Call should be non-empty if the extension
+                     --  has at least one POC. Interactions with variant
+                     --  parts are incorrectly ignored.
+
+                     if Present (Last_POC_Call) then
+                        Insert_After (Last_POC_Call, Fin_Stmt);
+                     else
+                        --  At this point, we could look for the common case
+                        --  where there are no POC components anywhere in
+                        --  sight (inherited or not) and, in that common case,
+                        --  call Append_To instead of Prepend_To. That would
+                        --  result in finalizing the parent part after, rather
+                        --  than before, the extension components. That might
+                        --  be more intuitive (as discussed in preceding
+                        --  comment), but it is not required.
+                        Prepend_New_To (Bod_Stmts, Fin_Stmt);
+                     end if;
+                  end if;
+               end if;
+            end;
+         end if;
+
+         --  Finalize the object. This action must be performed first before
+         --  all components have been finalized.
+
+         if Is_Controlled (Typ) and then not Is_Local then
+            declare
+               Fin_Stmt : Node_Id;
+               Proc     : Entity_Id;
+
+            begin
+               Proc := Find_Controlled_Prim_Op (Typ, Name_Finalize);
+
+               --  Generate:
+               --    if F then
+               --       begin
+               --          Finalize (V);
+
+               --       exception
+               --          when others =>
+               --             if not Raised then
+               --                Raised := True;
+               --                Save_Occurrence (E,
+               --                  Get_Current_Excep.all.all);
+               --             end if;
+               --       end;
+               --    end if;
+
+               if Present (Proc) then
+                  Fin_Stmt :=
+                    Make_Procedure_Call_Statement (Loc,
+                      Name                   => New_Occurrence_Of (Proc, Loc),
+                      Parameter_Associations => New_List (
+                        Make_Identifier (Loc, Name_V)));
+
+                  if Exceptions_OK then
+                     Fin_Stmt :=
+                       Make_Block_Statement (Loc,
+                         Handled_Statement_Sequence =>
+                           Make_Handled_Sequence_Of_Statements (Loc,
+                             Statements         => New_List (Fin_Stmt),
+                             Exception_Handlers => New_List (
+                               Build_Exception_Handler
+                                 (Finalizer_Data))));
+                  end if;
+
+                  Prepend_New_To (Bod_Stmts,
+                    Make_If_Statement (Loc,
+                      Condition       => Make_Identifier (Loc, Name_F),
+                      Then_Statements => New_List (Fin_Stmt)));
+               end if;
+            end;
+
+            declare
+               Proc : constant Entity_Id := Destructor (Typ);
+               Stmt : Node_Id;
+            begin
+               if Present (Proc) then
+                  --  Generate:
+                  --    begin
+                  --       <Destructor_Proc> (V);
+
+                  --    exception
+                  --       when others =>
+                  --          if not Raised then
+                  --             Raised := True;
+                  --             Save_Occurrence (E,
+                  --               Get_Current_Excep.all.all);
+                  --          end if;
+                  --    end;
+
+                  Stmt :=
+                    Make_Procedure_Call_Statement
+                      (Loc,
+                       Name                   => New_Occurrence_Of (Proc, Loc),
+                       Parameter_Associations =>
+                         New_List (Make_Identifier (Loc, Name_V)));
+                  if Exceptions_OK then
+                     Stmt :=
+                       Make_Block_Statement
+                         (Loc,
+                          Handled_Statement_Sequence =>
+                            Make_Handled_Sequence_Of_Statements
+                              (Loc,
+                               Statements         => New_List (Stmt),
+                               Exception_Handlers =>
+                                 New_List
+                                   (Build_Exception_Handler
+                                      (Finalizer_Data))));
+                  end if;
+
+                  Prepend_New_To (Bod_Stmts, Stmt);
+               end if;
+            end;
+         end if;
+
+         --  At this point either all finalization statements have been
+         --  generated or the type is not controlled.
+
+         if No (Bod_Stmts) then
+            return New_List (Make_Null_Statement (Loc));
+
+         --  Generate:
+         --    declare
+         --       Abort  : constant Boolean := Triggered_By_Abort;
+         --         <or>
+         --       Abort  : constant Boolean := False;  --  no abort
+
+         --       E      : Exception_Occurrence;
+         --       Raised : Boolean := False;
+
+         --    begin
+         --       <finalize statements>
+
+         --       if Raised and then not Abort then
+         --          Raise_From_Controlled_Operation (E);
+         --       end if;
+         --    end;
+
+         else
+            if Exceptions_OK then
+               Append_To (Bod_Stmts, Build_Raise_Statement (Finalizer_Data));
+            end if;
+
+            return
+              New_List (
+                Make_Block_Statement (Loc,
+                  Declarations               =>
+                    Finalizer_Decls,
+                  Handled_Statement_Sequence =>
+                    Make_Handled_Sequence_Of_Statements (Loc, Bod_Stmts)));
+         end if;
+      end Build_Finalize_Statements;
+
+      -----------------------
+      -- Parent_Field_Type --
+      -----------------------
+
+      function Parent_Field_Type (Typ : Entity_Id) return Entity_Id is
+         Field : Entity_Id;
+
+      begin
+         Field := First_Entity (Typ);
+         while Present (Field) loop
+            if Chars (Field) = Name_uParent then
+               return Etype (Field);
+            end if;
+
+            Next_Entity (Field);
+         end loop;
+
+         --  A derived tagged type should always have a parent field
+
+         raise Program_Error;
+      end Parent_Field_Type;
+
+      ---------------------------
+      -- Preprocess_Components --
+      ---------------------------
+
+      procedure Preprocess_Components
+        (Comps     : Node_Id;
+         Num_Comps : out Nat;
+         Has_POC   : out Boolean)
+      is
+         Decl : Node_Id;
+         Id   : Entity_Id;
+         Typ  : Entity_Id;
+
+      begin
+         Num_Comps := 0;
+         Has_POC   := False;
+
+         Decl := First_Non_Pragma (Component_Items (Comps));
+         while Present (Decl) loop
+            Id  := Defining_Identifier (Decl);
+            Typ := Etype (Id);
+
+            --  Skip field _parent
+
+            if Chars (Id) /= Name_uParent
+              and then Needs_Finalization (Typ)
+            then
+               Num_Comps := Num_Comps + 1;
+
+               if Has_Access_Constraint (Id)
+                 and then No (Expression (Decl))
+               then
+                  Has_POC := True;
+               end if;
+            end if;
+
+            Next_Non_Pragma (Decl);
+         end loop;
+      end Preprocess_Components;
+
+   --  Start of processing for Make_Deep_Record_Body
 
    begin
-      if Is_Inherently_Limited_Type (Typ) then
-         Controller_Typ := RTE (RE_Limited_Record_Controller);
-      else
-         Controller_Typ := RTE (RE_Record_Controller);
-      end if;
-
       case Prim is
-         when Initialize_Case =>
-            Append_List_To (Res,
-              Make_Init_Call (
-                Ref          => Controller_Ref,
-                Typ          => Controller_Typ,
-                Flist_Ref    => Make_Identifier (Loc, Name_L),
-                With_Attach  => Make_Identifier (Loc, Name_B)));
-
-            --  When the type is also a controlled type by itself,
-            --  initialize it and attach it to the finalization chain.
-
-            if Is_Controlled (Typ) then
-               Append_To (Res,
-                 Make_Procedure_Call_Statement (Loc,
-                   Name => New_Reference_To (
-                     Find_Prim_Op (Typ, Name_Of (Prim)), Loc),
-                   Parameter_Associations =>
-                     New_List (New_Copy_Tree (Obj_Ref))));
-
-               Append_To (Res, Make_Attach_Call (
-                 Obj_Ref      => New_Copy_Tree (Obj_Ref),
-                 Flist_Ref    => Make_Identifier (Loc, Name_L),
-                 With_Attach => Make_Identifier (Loc, Name_B)));
-            end if;
+         when Address_Case =>
+            return Make_Finalize_Address_Stmts (Typ);
 
          when Adjust_Case =>
-            Append_List_To (Res,
-              Make_Adjust_Call (Controller_Ref, Controller_Typ,
-                Make_Identifier (Loc, Name_L),
-                Make_Identifier (Loc, Name_B)));
-
-            --  When the type is also a controlled type by itself,
-            --  adjust it and attach it to the finalization chain.
-
-            if Is_Controlled (Typ) then
-               Append_To (Res,
-                 Make_Procedure_Call_Statement (Loc,
-                   Name => New_Reference_To (
-                     Find_Prim_Op (Typ, Name_Of (Prim)), Loc),
-                   Parameter_Associations =>
-                     New_List (New_Copy_Tree (Obj_Ref))));
-
-               Append_To (Res, Make_Attach_Call (
-                 Obj_Ref      => New_Copy_Tree (Obj_Ref),
-                 Flist_Ref    => Make_Identifier (Loc, Name_L),
-                 With_Attach => Make_Identifier (Loc, Name_B)));
-            end if;
+            return Build_Adjust_Statements (Typ);
 
          when Finalize_Case =>
+            return Build_Finalize_Statements (Typ);
+
+         when Initialize_Case =>
             if Is_Controlled (Typ) then
-               Append_To (Res,
-                 Make_Implicit_If_Statement (Obj_Ref,
-                   Condition => Make_Identifier (Loc, Name_B),
-                   Then_Statements => New_List (
-                     Make_Procedure_Call_Statement (Loc,
-                       Name => New_Reference_To (RTE (RE_Finalize_One), Loc),
-                       Parameter_Associations => New_List (
-                         OK_Convert_To (RTE (RE_Finalizable),
-                           New_Copy_Tree (Obj_Ref))))),
-
-                   Else_Statements => New_List (
-                     Make_Procedure_Call_Statement (Loc,
-                       Name => New_Reference_To (
-                         Find_Prim_Op (Typ, Name_Of (Prim)), Loc),
-                       Parameter_Associations =>
-                        New_List (New_Copy_Tree (Obj_Ref))))));
+               declare
+                  Intlz : constant Entity_Id :=
+                    Find_Controlled_Prim_Op (Typ, Name_Initialize);
+               begin
+                  if Present (Intlz) then
+                     return
+                       New_List
+                         (Make_Procedure_Call_Statement
+                            (Loc,
+                             Name                   =>
+                               New_Occurrence_Of (Intlz, Loc),
+                             Parameter_Associations =>
+                               New_List (Make_Identifier (Loc, Name_V))));
+                  else
+                     return Empty_List;
+                  end if;
+               end;
+            else
+               return Empty_List;
             end if;
-
-            Append_List_To (Res,
-              Make_Final_Call (Controller_Ref, Controller_Typ,
-                Make_Identifier (Loc, Name_B)));
       end case;
-      return Res;
    end Make_Deep_Record_Body;
 
    ----------------------
@@ -2817,138 +7850,524 @@ package body Exp_Ch7 is
    ----------------------
 
    function Make_Final_Call
-     (Ref         : Node_Id;
-      Typ         : Entity_Id;
-      With_Detach : Node_Id) return List_Id
+     (Obj_Ref   : Node_Id;
+      Typ       : Entity_Id;
+      Skip_Self : Boolean := False) return Node_Id
    is
-      Loc   : constant Source_Ptr := Sloc (Ref);
-      Res   : constant List_Id    := New_List;
-      Cref  : Node_Id;
-      Cref2 : Node_Id;
-      Proc  : Entity_Id;
-      Utyp  : Entity_Id;
+      Loc      : constant Source_Ptr := Sloc (Obj_Ref);
+      Atyp     : Entity_Id;
+      Prot_Typ : Entity_Id := Empty;
+      Fin_Id   : Entity_Id := Empty;
+      Ref      : Node_Id;
+      Utyp     : Entity_Id;
 
    begin
+      Ref := Obj_Ref;
+
+      --  Recover the proper type which contains [Deep_]Finalize
+
       if Is_Class_Wide_Type (Typ) then
          Utyp := Root_Type (Typ);
-         Cref := Ref;
+         Atyp := Utyp;
 
       elsif Is_Concurrent_Type (Typ) then
          Utyp := Corresponding_Record_Type (Typ);
-         Cref := Convert_Concurrent (Ref, Typ);
+         Atyp := Empty;
+         Ref  := Convert_Concurrent (Ref, Typ);
 
       elsif Is_Private_Type (Typ)
-        and then Present (Full_View (Typ))
-        and then Is_Concurrent_Type (Full_View (Typ))
+        and then Present (Underlying_Type (Typ))
+        and then Is_Concurrent_Type (Underlying_Type (Typ))
       then
-         Utyp := Corresponding_Record_Type (Full_View (Typ));
-         Cref := Convert_Concurrent (Ref, Full_View (Typ));
+         Utyp := Corresponding_Record_Type (Underlying_Type (Typ));
+         Atyp := Typ;
+         Ref  := Convert_Concurrent (Ref, Underlying_Type (Typ));
+
       else
          Utyp := Typ;
-         Cref := Ref;
+         Atyp := Typ;
       end if;
 
       Utyp := Underlying_Type (Base_Type (Utyp));
-      Set_Assignment_OK (Cref);
+      Set_Assignment_OK (Ref);
 
-      --  Deal with non-tagged derivation of private views. If the parent is
-      --  now known to be protected, the finalization routine is the one
-      --  defined on the corresponding record of the ancestor (corresponding
-      --  records do not automatically inherit operations, but maybe they
-      --  should???)
+      --  Deal with untagged derivation of private views. If the parent type
+      --  is a protected type, Deep_Finalize is found on the corresponding
+      --  record of the ancestor.
 
       if Is_Untagged_Derivation (Typ) then
          if Is_Protected_Type (Typ) then
             Utyp := Corresponding_Record_Type (Root_Type (Base_Type (Typ)));
-         else
+         elsif Is_Implicit_Full_View (Utyp) then
             Utyp := Underlying_Type (Root_Type (Base_Type (Typ)));
+
+            if Is_Protected_Type (Utyp) then
+               Utyp := Corresponding_Record_Type (Utyp);
+            end if;
          end if;
 
-         Cref := Unchecked_Convert_To (Utyp, Cref);
-
-         --  We need to set Assignment_OK to prevent problems with unchecked
-         --  conversions, where we do not want them to be converted back in the
-         --  case of untagged record derivation (see code in Make_*_Call
-         --  procedures for similar situations).
-
-         Set_Assignment_OK (Cref);
+         Ref := Unchecked_Convert_To (Utyp, Ref);
+         Set_Assignment_OK (Ref);
       end if;
 
-      --  If the underlying_type is a subtype, we are dealing with
-      --  the completion of a private type. We need to access
-      --  the base type and generate a conversion to it.
+      --  Deal with derived private types which do not inherit primitives from
+      --  their parents. In this case, [Deep_]Finalize can be found in the full
+      --  view of the parent type.
 
-      if Utyp /= Base_Type (Utyp) then
-         pragma Assert (Is_Private_Type (Typ));
+      if Present (Utyp)
+        and then Is_Tagged_Type (Utyp)
+        and then Is_Derived_Type (Utyp)
+        and then Is_Empty_Elmt_List (Primitive_Operations (Utyp))
+        and then Is_Private_Type (Etype (Utyp))
+        and then Present (Full_View (Etype (Utyp)))
+      then
+         Utyp := Full_View (Etype (Utyp));
+         Ref  := Unchecked_Convert_To (Utyp, Ref);
+         Set_Assignment_OK (Ref);
+      end if;
+
+      --  When dealing with the completion of a private type, use the base type
+      --  instead.
+
+      if Present (Utyp) and then Utyp /= Base_Type (Utyp) then
+         pragma Assert (Present (Atyp) and then Is_Private_Type (Atyp));
+
          Utyp := Base_Type (Utyp);
-         Cref := Unchecked_Convert_To (Utyp, Cref);
+         Ref  := Unchecked_Convert_To (Utyp, Ref);
+         Set_Assignment_OK (Ref);
       end if;
 
-      --  Generate:
-      --    Deep_Finalize (Ref, With_Detach);
+      --  Detect if Typ is a protected type or an expanded protected type and
+      --  store the relevant type within Prot_Typ for later processing.
 
-      if Has_Controlled_Component (Utyp)
-        or else Is_Class_Wide_Type (Typ)
+      if Is_Protected_Type (Typ) then
+         Prot_Typ := Typ;
+
+      elsif Ekind (Typ) = E_Record_Type
+        and then Present (Corresponding_Concurrent_Type (Typ))
+        and then Is_Protected_Type (Corresponding_Concurrent_Type (Typ))
+      then
+         Prot_Typ := Corresponding_Concurrent_Type (Typ);
+      end if;
+
+      --  The underlying type may not be present due to a missing full view. In
+      --  this case freezing did not take place and there is no [Deep_]Finalize
+      --  primitive to call.
+
+      if No (Utyp) then
+         return Empty;
+
+      elsif Skip_Self then
+         if Has_Controlled_Component (Utyp) or else Has_Destructor (Utyp) then
+            if Is_Tagged_Type (Utyp) then
+               Fin_Id := Find_Optional_Prim_Op (Utyp, TSS_Deep_Finalize);
+            else
+               Fin_Id := TSS (Utyp, TSS_Deep_Finalize);
+            end if;
+         end if;
+
+      --  Class-wide types, interfaces and types with controlled components
+
+      elsif Is_Class_Wide_Type (Typ)
+        or else Is_Interface (Typ)
+        or else Has_Controlled_Component (Utyp)
+        or else Has_Destructor (Utyp)
       then
          if Is_Tagged_Type (Utyp) then
-            Proc := Find_Prim_Op (Utyp, TSS_Deep_Finalize);
+            Fin_Id := Find_Optional_Prim_Op (Utyp, TSS_Deep_Finalize);
          else
-            Proc := TSS (Utyp, TSS_Deep_Finalize);
+            Fin_Id := TSS (Utyp, TSS_Deep_Finalize);
          end if;
 
-         Cref := Convert_View (Proc, Cref);
+      --  Derivations from [Limited_]Controlled
 
-         Append_To (Res,
-           Make_Procedure_Call_Statement (Loc,
-             Name => New_Reference_To (Proc, Loc),
-             Parameter_Associations =>
-               New_List (Cref, With_Detach)));
+      elsif Is_Controlled (Utyp) then
+         Fin_Id := Find_Controlled_Prim_Op (Utyp, Name_Finalize);
 
-      --  Generate:
-      --    if With_Detach then
-      --       Finalize_One (Ref);
-      --    else
-      --       Finalize (Ref);
-      --    end if;
+      --  Tagged types
+
+      elsif Is_Tagged_Type (Utyp) then
+         Fin_Id := Find_Optional_Prim_Op (Utyp, TSS_Deep_Finalize);
+
+      --  Protected types: these also require finalization even though they
+      --  are not marked controlled explicitly.
+
+      elsif Present (Prot_Typ) then
+         --  Protected objects do not need to be finalized on restricted
+         --  runtimes.
+
+         if Restricted_Profile then
+            return Empty;
+
+         --  ??? Only handle the simple case for now. Will not support a record
+         --  or array containing protected objects.
+
+         elsif Is_Simple_Protected_Type (Prot_Typ) then
+            Fin_Id := RTE (RE_Finalize_Protection);
+         else
+            raise Program_Error;
+         end if;
 
       else
-         Proc := Find_Prim_Op (Utyp, Name_Of (Finalize_Case));
-
-         if Chars (With_Detach) = Chars (Standard_True) then
-            Append_To (Res,
-              Make_Procedure_Call_Statement (Loc,
-                Name => New_Reference_To (RTE (RE_Finalize_One), Loc),
-                Parameter_Associations => New_List (
-                  OK_Convert_To (RTE (RE_Finalizable), Cref))));
-
-         elsif Chars (With_Detach) = Chars (Standard_False) then
-            Append_To (Res,
-              Make_Procedure_Call_Statement (Loc,
-                Name => New_Reference_To (Proc, Loc),
-                Parameter_Associations =>
-                  New_List (Convert_View (Proc, Cref))));
-
-         else
-            Cref2 := New_Copy_Tree (Cref);
-            Append_To (Res,
-              Make_Implicit_If_Statement (Ref,
-                Condition => With_Detach,
-                Then_Statements => New_List (
-                  Make_Procedure_Call_Statement (Loc,
-                    Name => New_Reference_To (RTE (RE_Finalize_One), Loc),
-                    Parameter_Associations => New_List (
-                      OK_Convert_To (RTE (RE_Finalizable), Cref)))),
-
-                Else_Statements => New_List (
-                  Make_Procedure_Call_Statement (Loc,
-                    Name => New_Reference_To (Proc, Loc),
-                    Parameter_Associations =>
-                      New_List (Convert_View (Proc, Cref2))))));
-         end if;
+         raise Program_Error;
       end if;
 
-      return Res;
+      if Present (Fin_Id) then
+
+         --  When finalizing a class-wide object, do not convert to the root
+         --  type in order to produce a dispatching call.
+
+         if Is_Class_Wide_Type (Typ) then
+            null;
+
+         --  Ensure that a finalization routine is at least decorated in order
+         --  to inspect the object parameter.
+
+         elsif Analyzed (Fin_Id)
+           or else Ekind (Fin_Id) = E_Procedure
+         then
+            --  In certain cases, such as the creation of Stream_Read, the
+            --  visible entity of the type is its full view. Since Stream_Read
+            --  will have to create an object of type Typ, the local object
+            --  will be finalzed by the scope finalizer generated later on. The
+            --  object parameter of Deep_Finalize will always use the private
+            --  view of the type. To avoid such a clash between a private and a
+            --  full view, perform an unchecked conversion of the object
+            --  reference to the private view.
+
+            declare
+               Formal_Typ : constant Entity_Id :=
+                              Etype (First_Formal (Fin_Id));
+            begin
+               if Is_Private_Type (Formal_Typ)
+                 and then Present (Full_View (Formal_Typ))
+                 and then Full_View (Formal_Typ) = Utyp
+               then
+                  Ref := Unchecked_Convert_To (Formal_Typ, Ref);
+               end if;
+            end;
+
+            Ref := Convert_View (Fin_Id, Ref, Typ);
+         end if;
+
+         return
+           Make_Call (Loc,
+             Proc_Id   => Fin_Id,
+             Param     => Ref,
+             Skip_Self => Skip_Self);
+      else
+         pragma Assert (Serious_Errors_Detected > 0
+                        or else not Has_Controlled_Component (Utyp));
+         return Empty;
+      end if;
    end Make_Final_Call;
+
+   --------------------------------
+   -- Make_Finalize_Address_Body --
+   --------------------------------
+
+   procedure Make_Finalize_Address_Body (Typ : Entity_Id) is
+      Is_Task : constant Boolean :=
+                  Ekind (Typ) = E_Record_Type
+                    and then Is_Concurrent_Record_Type (Typ)
+                    and then Ekind (Corresponding_Concurrent_Type (Typ)) =
+                                                                 E_Task_Type;
+      Loc     : constant Source_Ptr := Sloc (Typ);
+      Proc_Id : Entity_Id;
+      Stmts   : List_Id;
+
+   begin
+      --  The corresponding records of task types are not controlled by design.
+      --  For the sake of completeness, create an empty Finalize_Address to be
+      --  used in task class-wide allocations.
+
+      if Is_Task then
+         null;
+
+      --  Nothing to do if the type does not need finalization or already has
+      --  a TSS entry for Finalize_Address. Skip class-wide subtypes that do
+      --  not come from source, as they are usually generated for completeness
+      --  and need no Finalize_Address.
+
+      elsif not Needs_Finalization (Typ)
+        or else Present (TSS (Typ, TSS_Finalize_Address))
+        or else
+          (Is_Class_Wide_Type (Typ)
+            and then Ekind (Root_Type (Typ)) = E_Record_Subtype
+            and then not Comes_From_Source (Root_Type (Typ)))
+      then
+         return;
+      end if;
+
+      --  Do not generate Finalize_Address routine for CodePeer
+
+      if CodePeer_Mode then
+         return;
+      end if;
+
+      Proc_Id :=
+        Make_Defining_Identifier (Loc,
+          Make_TSS_Name (Typ, TSS_Finalize_Address));
+
+      --  Generate:
+
+      --    procedure <Typ>FD (V : System.Address) is
+      --    begin
+      --       null;                            --  for tasks
+
+      --       declare                          --  for all other types
+      --          type Pnn is access all Typ;
+      --          for Pnn'Storage_Size use 0;
+      --       begin
+      --          [Deep_]Finalize (Pnn (V).all);
+      --       end;
+      --    end TypFD;
+
+      if Is_Task then
+         Stmts := New_List (Make_Null_Statement (Loc));
+      else
+         Stmts := Make_Finalize_Address_Stmts (Typ);
+      end if;
+
+      Discard_Node (
+        Make_Subprogram_Body (Loc,
+          Specification =>
+            Make_Procedure_Specification (Loc,
+              Defining_Unit_Name => Proc_Id,
+
+              Parameter_Specifications => New_List (
+                Make_Parameter_Specification (Loc,
+                  Defining_Identifier =>
+                    Make_Defining_Identifier (Loc, Name_V),
+                  Parameter_Type =>
+                    New_Occurrence_Of (RTE (RE_Address), Loc)))),
+
+          Declarations => No_List,
+
+          Handled_Statement_Sequence =>
+            Make_Handled_Sequence_Of_Statements (Loc,
+              Statements => Stmts)));
+
+      --  If the type has relaxed semantics for finalization, the indirect
+      --  calls to Finalize_Address may be turned into direct ones and, in
+      --  this case, inlining them is generally profitable.
+
+      if Has_Relaxed_Finalization (Typ) then
+         Set_Is_Inlined (Proc_Id);
+      end if;
+
+      Set_TSS (Typ, Proc_Id);
+   end Make_Finalize_Address_Body;
+
+   ---------------------------------
+   -- Make_Finalize_Address_Stmts --
+   ---------------------------------
+
+   function Make_Finalize_Address_Stmts (Typ : Entity_Id) return List_Id is
+      Loc : constant Source_Ptr := Sloc (Typ);
+
+      Decls     : List_Id;
+      Desig_Typ : Entity_Id;
+      Fin_Block : Node_Id;
+      Fin_Call  : Node_Id;
+      Obj_Expr  : Node_Id;
+      Ptr_Typ   : Entity_Id;
+
+   begin
+      --  Array types: picking the (unconstrained) base type as designated type
+      --  requires allocating the bounds alongside the data, so we only do this
+      --  when the first subtype itself was declared as unconstrained.
+
+      if Is_Array_Type (Typ) then
+         if Is_Constrained (First_Subtype (Typ)) then
+            Desig_Typ := First_Subtype (Typ);
+         else
+            Desig_Typ := Base_Type (Typ);
+         end if;
+
+      --  Class-wide types of constrained root types
+
+      elsif Is_Class_Wide_Type (Typ)
+        and then Has_Discriminants (Root_Type (Typ))
+        and then not
+          Is_Empty_Elmt_List (Discriminant_Constraint (Root_Type (Typ)))
+      then
+         declare
+            Parent_Typ  : Entity_Id;
+            Parent_Utyp : Entity_Id;
+
+         begin
+            --  Climb the parent type chain looking for a non-constrained type
+
+            Parent_Typ := Root_Type (Typ);
+            while Parent_Typ /= Etype (Parent_Typ)
+              and then Has_Discriminants (Parent_Typ)
+              and then not
+                Is_Empty_Elmt_List (Discriminant_Constraint (Parent_Typ))
+            loop
+               Parent_Typ := Etype (Parent_Typ);
+            end loop;
+
+            --  Handle views created for tagged types with unknown
+            --  discriminants.
+
+            if Is_Underlying_Record_View (Parent_Typ) then
+               Parent_Typ := Underlying_Record_View (Parent_Typ);
+            end if;
+
+            Parent_Utyp := Underlying_Type (Parent_Typ);
+
+            --  Handle views created for a synchronized private extension with
+            --  known, non-defaulted discriminants. In that case, parent_typ
+            --  will be the private extension, as it is the first "non
+            --  -constrained" type in the parent chain. Unfortunately, the
+            --  underlying type, being a protected or task type, is not the
+            --  "real" type needing finalization. Rather, the "corresponding
+            --  record type" should be the designated type here. In fact, TSS
+            --  finalizer generation is specifically skipped for the nominal
+            --  class-wide type of (the full view of) a concurrent type (see
+            --  exp_ch7.Expand_Freeze_Class_Wide_Type). If we don't designate
+            --  the underlying record (Tprot_typeVC), we will end up trying to
+            --  dispatch to prot_typeVDF from an incorrectly designated
+            --  Tprot_typeC, which is, of course, not actually a member of
+            --  prot_typeV'Class, and thus incompatible.
+
+            if Ekind (Parent_Utyp) in Concurrent_Kind
+              and then Present (Corresponding_Record_Type (Parent_Utyp))
+            then
+               Parent_Utyp := Corresponding_Record_Type (Parent_Utyp);
+            end if;
+
+            Desig_Typ := Class_Wide_Type (Parent_Utyp);
+         end;
+
+      --  General case
+
+      else
+         Desig_Typ := Typ;
+      end if;
+
+      --  Generate:
+      --    type Ptr_Typ is access all Typ;
+      --    for Ptr_Typ'Storage_Size use 0;
+
+      Ptr_Typ := Make_Temporary (Loc, 'P');
+
+      Decls := New_List (
+        Make_Full_Type_Declaration (Loc,
+          Defining_Identifier => Ptr_Typ,
+          Type_Definition     =>
+            Make_Access_To_Object_Definition (Loc,
+              All_Present        => True,
+              Subtype_Indication => New_Occurrence_Of (Desig_Typ, Loc))),
+
+        Make_Attribute_Definition_Clause (Loc,
+          Name       => New_Occurrence_Of (Ptr_Typ, Loc),
+          Chars      => Name_Storage_Size,
+          Expression => Make_Integer_Literal (Loc, 0)));
+
+      Obj_Expr := Make_Identifier (Loc, Name_V);
+
+      --  Unconstrained arrays require special processing in order to retrieve
+      --  the elements. To achieve this, we have to skip the dope vector which
+      --  lays in front of the elements and then use a thin pointer to perform
+      --  the address-to-access conversion.
+
+      if Is_Array_Type (Typ) and then not Is_Constrained (Desig_Typ) then
+         Obj_Expr :=
+           Shift_Address_For_Descriptor (Obj_Expr, Desig_Typ, Name_Op_Add);
+
+         --  Ensure that Ptr_Typ is a thin pointer; generate:
+         --    for Ptr_Typ'Size use System.Address'Size;
+
+         Append_To (Decls,
+           Make_Attribute_Definition_Clause (Loc,
+             Name       => New_Occurrence_Of (Ptr_Typ, Loc),
+             Chars      => Name_Size,
+             Expression => Make_Integer_Literal (Loc, System_Address_Size)));
+      end if;
+
+      Fin_Call :=
+        Make_Final_Call (
+          Obj_Ref =>
+            Make_Explicit_Dereference (Loc,
+              Prefix => Unchecked_Convert_To (Ptr_Typ, Obj_Expr)),
+          Typ     => Desig_Typ);
+
+      if Present (Fin_Call) then
+         Fin_Block :=
+           Make_Block_Statement (Loc,
+             Declarations               => Decls,
+             Handled_Statement_Sequence =>
+               Make_Handled_Sequence_Of_Statements (Loc,
+                 Statements => New_List (Fin_Call)));
+
+      --  Otherwise previous errors or a missing full view may prevent the
+      --  proper freezing of the designated type. If this is the case, there
+      --  is no [Deep_]Finalize primitive to call.
+
+      else
+         Fin_Block := Make_Null_Statement (Loc);
+      end if;
+
+      return New_List (Fin_Block);
+   end Make_Finalize_Address_Stmts;
+
+   ---------------------------------
+   -- Make_Finalize_Call_For_Node --
+   ---------------------------------
+
+   function Make_Finalize_Call_For_Node
+     (Loc  : Source_Ptr;
+      Node : Entity_Id) return Node_Id
+   is
+      Fin_Id : constant Entity_Id := Finalize_Address_For_Node (Node);
+
+      Fin_Call : Node_Id;
+      Fin_Ref  : Node_Id;
+
+   begin
+      --  Finalize_Address is not generated in CodePeer mode because the
+      --  body contains address arithmetic. So we don't want to generate
+      --  the call in this case.
+
+      if CodePeer_Mode then
+         return Make_Null_Statement (Loc);
+      end if;
+
+      --  The Finalize_Address primitive may be missing when the Master_Node
+      --  is written down in the source code for testing purposes.
+
+      if Present (Fin_Id) then
+         Fin_Ref :=
+           Make_Attribute_Reference (Loc,
+             Prefix         => New_Occurrence_Of (Fin_Id, Loc),
+             Attribute_Name => Name_Unrestricted_Access);
+
+      else
+         Fin_Ref :=
+           Make_Selected_Component (Loc,
+             Prefix        => New_Occurrence_Of (Node, Loc),
+             Selector_Name => Make_Identifier (Loc, Name_Finalize_Address));
+      end if;
+
+      Fin_Call :=
+        Make_Procedure_Call_Statement (Loc,
+           Name                   =>
+             New_Occurrence_Of (RTE (RE_Finalize_Object), Loc),
+           Parameter_Associations => New_List (
+             New_Occurrence_Of (Node, Loc),
+             Fin_Ref));
+
+      --  Present Finalize_Address procedure to the back end so that it can
+      --  inline the call to the procedure made by Finalize_Object.
+
+      if Present (Fin_Id) and then Is_Inlined (Fin_Id) then
+         Add_Inlined_Body (Fin_Id, Fin_Call);
+      end if;
+
+      return Fin_Call;
+   end Make_Finalize_Call_For_Node;
 
    -------------------------------------
    -- Make_Handler_For_Ctrl_Operation --
@@ -2957,7 +8376,7 @@ package body Exp_Ch7 is
    --  Generate:
 
    --    when E : others =>
-   --      Raise_From_Controlled_Operation (X => E);
+   --      Raise_From_Controlled_Operation (E);
 
    --  or:
 
@@ -2976,33 +8395,35 @@ package body Exp_Ch7 is
       --  Procedure call or raise statement
 
    begin
+      --  Standard run-time: add choice parameter E and pass it to
+      --  Raise_From_Controlled_Operation so that the original exception
+      --  name and message can be recorded in the exception message for
+      --  Program_Error.
+
       if RTE_Available (RE_Raise_From_Controlled_Operation) then
-
-         --  Standard runtime: add choice parameter E, and pass it to
-         --  Raise_From_Controlled_Operation so that the original exception
-         --  name and message can be recorded in the exception message for
-         --  Program_Error.
-
          E_Occ := Make_Defining_Identifier (Loc, Name_E);
-         Raise_Node := Make_Procedure_Call_Statement (Loc,
-                         Name =>
-                           New_Occurrence_Of (
-                             RTE (RE_Raise_From_Controlled_Operation), Loc),
-                         Parameter_Associations => New_List (
-                           New_Occurrence_Of (E_Occ, Loc)));
+         Raise_Node :=
+           Make_Procedure_Call_Statement (Loc,
+             Name                   =>
+               New_Occurrence_Of
+                 (RTE (RE_Raise_From_Controlled_Operation), Loc),
+             Parameter_Associations => New_List (
+               New_Occurrence_Of (E_Occ, Loc)));
+
+      --  Restricted run-time: exception messages are not supported
 
       else
-         --  Restricted runtime: exception messages are not supported
-
          E_Occ := Empty;
-         Raise_Node := Make_Raise_Program_Error (Loc,
-                         Reason => PE_Finalize_Raised_Exception);
+         Raise_Node :=
+           Make_Raise_Program_Error (Loc,
+             Reason => PE_Finalize_Raised_Exception);
       end if;
 
-      return Make_Implicit_Exception_Handler (Loc,
-               Exception_Choices => New_List (Make_Others_Choice (Loc)),
-               Choice_Parameter  => E_Occ,
-               Statements        => New_List (Raise_Node));
+      return
+        Make_Implicit_Exception_Handler (Loc,
+          Exception_Choices => New_List (Make_Others_Choice (Loc)),
+          Choice_Parameter  => E_Occ,
+          Statements        => New_List (Raise_Node));
    end Make_Handler_For_Ctrl_Operation;
 
    --------------------
@@ -3010,25 +8431,25 @@ package body Exp_Ch7 is
    --------------------
 
    function Make_Init_Call
-     (Ref          : Node_Id;
-      Typ          : Entity_Id;
-      Flist_Ref    : Node_Id;
-      With_Attach  : Node_Id) return List_Id
+     (Obj_Ref : Node_Id;
+      Typ     : Entity_Id) return Node_Id
    is
-      Loc     : constant Source_Ptr := Sloc (Ref);
+      Loc     : constant Source_Ptr := Sloc (Obj_Ref);
       Is_Conc : Boolean;
-      Res     : constant List_Id := New_List;
       Proc    : Entity_Id;
+      Ref     : Node_Id;
       Utyp    : Entity_Id;
-      Cref    : Node_Id;
-      Cref2   : Node_Id;
-      Attach  : Node_Id := With_Attach;
 
    begin
+      Ref := Obj_Ref;
+
+      --  Deal with the type and object reference. Depending on the context, an
+      --  object reference may need several conversions.
+
       if Is_Concurrent_Type (Typ) then
          Is_Conc := True;
          Utyp    := Corresponding_Record_Type (Typ);
-         Cref    := Convert_Concurrent (Ref, Typ);
+         Ref     := Convert_Concurrent (Ref, Typ);
 
       elsif Is_Private_Type (Typ)
         and then Present (Full_View (Typ))
@@ -3036,284 +8457,400 @@ package body Exp_Ch7 is
       then
          Is_Conc := True;
          Utyp    := Corresponding_Record_Type (Underlying_Type (Typ));
-         Cref    := Convert_Concurrent (Ref, Underlying_Type (Typ));
+         Ref     := Convert_Concurrent (Ref, Underlying_Type (Typ));
 
       else
          Is_Conc := False;
          Utyp    := Typ;
-         Cref    := Ref;
       end if;
 
       Utyp := Underlying_Type (Base_Type (Utyp));
+      Set_Assignment_OK (Ref);
 
-      Set_Assignment_OK (Cref);
-
-      --  Deal with non-tagged derivation of private views
+      --  Deal with untagged derivation of private views
 
       if Is_Untagged_Derivation (Typ)
         and then not Is_Conc
+        and then Is_Implicit_Full_View (Utyp)
       then
          Utyp := Underlying_Type (Root_Type (Base_Type (Typ)));
-         Cref := Unchecked_Convert_To (Utyp, Cref);
-         Set_Assignment_OK (Cref);
-         --  To prevent problems with UC see 1.156 RH ???
+         Ref  := Unchecked_Convert_To (Utyp, Ref);
       end if;
 
-      --  If the underlying_type is a subtype, we are dealing with
-      --  the completion of a private type. We need to access
-      --  the base type and generate a conversion to it.
+      --  If the underlying_type is a subtype, then we are dealing with the
+      --  completion of a private type. We need to access the base type and
+      --  generate a conversion to it.
 
-      if Utyp /= Base_Type (Utyp) then
+      if Present (Utyp) and then Utyp /= Base_Type (Utyp) then
          pragma Assert (Is_Private_Type (Typ));
          Utyp := Base_Type (Utyp);
-         Cref := Unchecked_Convert_To (Utyp, Cref);
+         Ref  := Unchecked_Convert_To (Utyp, Ref);
       end if;
 
-      --  We do not need to attach to one of the Global Final Lists
-      --  the objects whose type is Finalize_Storage_Only
+      --  The underlying type may not be present due to a missing full view.
+      --  In this case freezing did not take place and there is no suitable
+      --  [Deep_]Initialize primitive to call.
+      --  If Typ is protected then no additional processing is needed either.
 
-      if Finalize_Storage_Only (Typ)
-        and then (Global_Flist_Ref (Flist_Ref)
-          or else Entity (Constant_Value (RTE (RE_Garbage_Collected)))
-                  = Standard_True)
+      if No (Utyp)
+        or else Is_Protected_Type (Typ)
       then
-         Attach := Make_Integer_Literal (Loc, 0);
+         return Empty;
       end if;
 
-      --  Generate:
-      --    Deep_Initialize (Ref, Flist_Ref);
+      --  Select the appropriate version of initialize
 
       if Has_Controlled_Component (Utyp) then
-         Proc := TSS (Utyp, Deep_Name_Of (Initialize_Case));
-
-         Cref := Convert_View (Proc, Cref, 2);
-
-         Append_To (Res,
-           Make_Procedure_Call_Statement (Loc,
-             Name => New_Reference_To (Proc, Loc),
-             Parameter_Associations => New_List (
-               Node1 => Flist_Ref,
-               Node2 => Cref,
-               Node3 => Attach)));
-
-      --  Generate:
-      --    Attach_To_Final_List (Ref, Flist_Ref);
-      --    Initialize (Ref);
-
-      else -- Is_Controlled (Utyp)
-         Proc  := Find_Prim_Op (Utyp, Name_Of (Initialize_Case));
-         Check_Visibly_Controlled (Initialize_Case, Typ, Proc, Cref);
-
-         Cref  := Convert_View (Proc, Cref);
-         Cref2 := New_Copy_Tree (Cref);
-
-         Append_To (Res,
-           Make_Procedure_Call_Statement (Loc,
-           Name => New_Reference_To (Proc, Loc),
-           Parameter_Associations => New_List (Cref2)));
-
-         Append_To (Res,
-           Make_Attach_Call (Cref, Flist_Ref, Attach));
+         Proc := TSS (Utyp, TSS_Deep_Initialize);
+      elsif Is_Mutably_Tagged_Type (Utyp) then
+         Proc := Find_Controlled_Prim_Op (Etype (Utyp), Name_Initialize);
+         Check_Visibly_Controlled (Initialize_Case, Etype (Typ), Proc, Ref);
+      else
+         Proc := Find_Controlled_Prim_Op (Utyp, Name_Initialize);
+         Check_Visibly_Controlled (Initialize_Case, Typ, Proc, Ref);
       end if;
 
-      return Res;
+      --  If initialization procedure for an array of controlled objects is
+      --  trivial, do not generate a useless call to it.
+      --  The initialization procedure may be missing altogether in the case
+      --  of a derived container whose components have trivial initialization.
+
+      if No (Proc)
+        or else (Is_Array_Type (Utyp) and then Is_Trivial_Subprogram (Proc))
+        or else
+          (not Comes_From_Source (Proc)
+            and then Present (Alias (Proc))
+            and then Is_Trivial_Subprogram (Alias (Proc)))
+      then
+         return Empty;
+      end if;
+
+      --  The object reference may need another conversion depending on the
+      --  type of the formal and that of the actual.
+
+      Ref := Convert_View (Proc, Ref, Typ);
+
+      --  Generate:
+      --    [Deep_]Initialize (Ref);
+
+      return
+        Make_Procedure_Call_Statement (Loc,
+          Name                   => New_Occurrence_Of (Proc, Loc),
+          Parameter_Associations => New_List (Ref));
    end Make_Init_Call;
+
+   ------------------------------
+   -- Make_Local_Deep_Finalize --
+   ------------------------------
+
+   function Make_Local_Deep_Finalize
+     (Typ : Entity_Id;
+      Nam : Entity_Id) return Node_Id
+   is
+      Loc : constant Source_Ptr := Sloc (Typ);
+      Formals : List_Id;
+
+   begin
+      Formals := New_List (
+
+         --  V : in out Typ
+
+        Make_Parameter_Specification (Loc,
+          Defining_Identifier => Make_Defining_Identifier (Loc, Name_V),
+          In_Present          => True,
+          Out_Present         => True,
+          Parameter_Type      => New_Occurrence_Of (Typ, Loc)),
+
+         --  F : Boolean := True
+
+        Make_Parameter_Specification (Loc,
+          Defining_Identifier => Make_Defining_Identifier (Loc, Name_F),
+          Parameter_Type      => New_Occurrence_Of (Standard_Boolean, Loc),
+          Expression          => New_Occurrence_Of (Standard_True, Loc)));
+
+      --  Add the necessary number of counters to represent the initialization
+      --  state of an object.
+
+      return
+        Make_Subprogram_Body (Loc,
+          Specification =>
+            Make_Procedure_Specification (Loc,
+              Defining_Unit_Name       => Nam,
+              Parameter_Specifications => Formals),
+
+          Declarations => No_List,
+
+          Handled_Statement_Sequence =>
+            Make_Handled_Sequence_Of_Statements (Loc,
+              Statements => Make_Deep_Record_Body (Finalize_Case, Typ, True)));
+   end Make_Local_Deep_Finalize;
+
+   ----------------------------------
+   -- Make_Master_Node_Declaration --
+   ----------------------------------
+
+   function Make_Master_Node_Declaration
+     (Loc         : Source_Ptr;
+      Master_Node : Entity_Id;
+      Obj         : Entity_Id) return Node_Id
+   is
+   begin
+      Set_Finalization_Master_Node (Obj, Master_Node);
+
+      return
+        Make_Object_Declaration (Loc,
+          Defining_Identifier => Master_Node,
+          Aliased_Present     => True,
+          Object_Definition   =>
+            New_Occurrence_Of (RTE (RE_Master_Node), Loc));
+   end Make_Master_Node_Declaration;
+
+   ----------------------------------------
+   -- Make_Suppress_Object_Finalize_Call --
+   ----------------------------------------
+
+   function Make_Suppress_Object_Finalize_Call
+     (Loc : Source_Ptr;
+      Obj : Entity_Id) return Node_Id
+   is
+      Obj_Decl : constant Node_Id := Declaration_Node (Obj);
+
+      Master_Node_Decl : Node_Id;
+      Master_Node_Id   : Entity_Id;
+
+   begin
+      --  Create the declaration of the Master_Node for the object and
+      --  insert it before the declaration of the object itself.
+
+      if Present (Finalization_Master_Node (Obj)) then
+         Master_Node_Id := Finalization_Master_Node (Obj);
+
+      else
+         Master_Node_Id := Make_Temporary (Loc, 'N');
+         Master_Node_Decl :=
+           Make_Master_Node_Declaration (Loc, Master_Node_Id, Obj);
+         Insert_Before_And_Analyze (Obj_Decl, Master_Node_Decl);
+
+         --  Generate the attachment of the object to the Master_Node
+
+         Attach_Object_To_Master_Node (Obj_Decl, Master_Node_Id);
+
+         --  Mark the object to avoid double finalization
+
+         Set_Is_Ignored_For_Finalization (Obj);
+      end if;
+
+      return
+        Make_Procedure_Call_Statement (Loc,
+          Name                   =>
+            New_Occurrence_Of (RTE (RE_Suppress_Object_Finalize_At_End), Loc),
+          Parameter_Associations => New_List (
+            New_Occurrence_Of (Master_Node_Id, Loc)));
+   end Make_Suppress_Object_Finalize_Call;
 
    --------------------------
    -- Make_Transient_Block --
    --------------------------
 
-   --  If finalization is involved, this function just wraps the instruction
-   --  into a block whose name is the transient block entity, and then
-   --  Expand_Cleanup_Actions (called on the expansion of the handled
-   --  sequence of statements will do the necessary expansions for
-   --  cleanups).
-
    function Make_Transient_Block
      (Loc    : Source_Ptr;
-      Action : Node_Id) return Node_Id
+      Action : Node_Id;
+      Par    : Node_Id) return Node_Id
    is
-      Flist  : constant Entity_Id := Finalization_Chain_Entity (Current_Scope);
-      Decls  : constant List_Id   := New_List;
-      Par    : constant Node_Id   := Parent (Action);
-      Instrs : constant List_Id   := New_List (Action);
-      Blk    : Node_Id;
+      function Manages_Sec_Stack (Id : Entity_Id) return Boolean;
+      --  Determine whether scoping entity Id manages the secondary stack
+
+      function Within_Loop_Statement (N : Node_Id) return Boolean;
+      --  Return True when N appears within a loop and no block is containing N
+
+      -----------------------
+      -- Manages_Sec_Stack --
+      -----------------------
+
+      function Manages_Sec_Stack (Id : Entity_Id) return Boolean is
+      begin
+         case Ekind (Id) is
+
+            --  An exception handler with a choice parameter utilizes a dummy
+            --  block to provide a declarative region. Such a block should not
+            --  be considered because it never manifests in the tree and can
+            --  never release the secondary stack.
+
+            when E_Block =>
+               return
+                 Uses_Sec_Stack (Id) and then not Is_Exception_Handler (Id);
+
+            when E_Entry
+               | E_Entry_Family
+               | E_Function
+               | E_Procedure
+            =>
+               return Uses_Sec_Stack (Id);
+
+            when others =>
+               return False;
+         end case;
+      end Manages_Sec_Stack;
+
+      ---------------------------
+      -- Within_Loop_Statement --
+      ---------------------------
+
+      function Within_Loop_Statement (N : Node_Id) return Boolean is
+         Par : Node_Id := Parent (N);
+
+      begin
+         while Nkind (Par) not in
+           N_Handled_Sequence_Of_Statements | N_Loop_Statement |
+           N_Package_Specification          | N_Proper_Body
+         loop
+            pragma Assert (Present (Par));
+            Par := Parent (Par);
+         end loop;
+
+         return Nkind (Par) = N_Loop_Statement;
+      end Within_Loop_Statement;
+
+      --  Local variables
+
+      Decls    : constant List_Id   := New_List;
+      Instrs   : constant List_Id   := New_List (Action);
+      Trans_Id : constant Entity_Id := Current_Scope;
+
+      Block  : Node_Id;
+      Insert : Node_Id;
+      Scop   : Entity_Id;
+
+   --  Start of processing for Make_Transient_Block
 
    begin
-      --  Case where only secondary stack use is involved
+      --  Even though the transient block is tasked with managing the secondary
+      --  stack, the block may forgo this functionality depending on how the
+      --  secondary stack is managed by enclosing scopes.
 
-      if VM_Target = No_VM
-        and then Uses_Sec_Stack (Current_Scope)
-        and then No (Flist)
-        and then Nkind (Action) /= N_Simple_Return_Statement
-        and then Nkind (Par) /= N_Exception_Handler
-      then
-         declare
-            S  : Entity_Id;
-            K  : Entity_Kind;
+      if Manages_Sec_Stack (Trans_Id) then
 
-         begin
-            S := Scope (Current_Scope);
-            loop
-               K := Ekind (S);
+         --  Determine whether an enclosing scope already manages the secondary
+         --  stack.
 
-               --  At the outer level, no need to release the sec stack
+         Scop := Scope (Trans_Id);
+         while Present (Scop) loop
 
-               if S = Standard_Standard then
-                  Set_Uses_Sec_Stack (Current_Scope, False);
-                  exit;
+            --  It should not be possible to reach Standard without hitting one
+            --  of the other cases first unless Standard was manually pushed.
 
-               --  In a function, only release the sec stack if the
-               --  function does not return on the sec stack otherwise
-               --  the result may be lost. The caller is responsible for
-               --  releasing.
+            if Scop = Standard_Standard then
+               exit;
 
-               elsif K = E_Function then
-                  Set_Uses_Sec_Stack (Current_Scope, False);
+            --  The transient block is within a function which returns on the
+            --  secondary stack. Take a conservative approach and assume that
+            --  the value on the secondary stack is part of the result. Note
+            --  that it is not possible to detect this dependency without flow
+            --  analysis which the compiler does not have. Letting the object
+            --  live longer than the transient block will not leak any memory
+            --  because the caller will reclaim the total storage used by the
+            --  function.
 
-                  if not Requires_Transient_Scope (Etype (S)) then
-                     Set_Uses_Sec_Stack (S, True);
-                     Check_Restriction (No_Secondary_Stack, Action);
-                  end if;
+            elsif Ekind (Scop) = E_Function
+              and then Sec_Stack_Needed_For_Return (Scop)
+            then
+               Set_Uses_Sec_Stack (Trans_Id, False);
+               exit;
 
-                  exit;
+            --  The transient block must manage the secondary stack when the
+            --  block appears within a loop in order to reclaim the memory at
+            --  each iteration.
 
-               --  In a loop or entry we should install a block encompassing
-               --  all the construct. For now just release right away.
+            elsif Ekind (Scop) = E_Loop then
+               exit;
 
-               elsif K = E_Loop or else K = E_Entry then
-                  exit;
+            --  Ditto when the block appears without a block that does not
+            --  manage the secondary stack and is located within a loop.
 
-               --  In a procedure or a block, we release on exit of the
-               --  procedure or block. ??? memory leak can be created by
-               --  recursive calls.
+            elsif Ekind (Scop) = E_Block
+              and then not Manages_Sec_Stack (Scop)
+              and then Present (Block_Node (Scop))
+              and then Within_Loop_Statement (Block_Node (Scop))
+            then
+               exit;
 
-               elsif K = E_Procedure
-                 or else K = E_Block
-               then
-                  Set_Uses_Sec_Stack (S, True);
-                  Check_Restriction (No_Secondary_Stack, Action);
-                  Set_Uses_Sec_Stack (Current_Scope, False);
-                  exit;
+            --  The transient block does not need to manage the secondary stack
+            --  when there is an enclosing construct which already does that.
+            --  This optimization saves on SS_Mark and SS_Release calls but may
+            --  allow objects to live a little longer than required.
 
-               else
-                  S := Scope (S);
-               end if;
-            end loop;
-         end;
+            --  The transient block must manage the secondary stack when switch
+            --  -gnatd.s (strict management) is in effect.
+
+            elsif Manages_Sec_Stack (Scop) and then not Debug_Flag_Dot_S then
+               Set_Uses_Sec_Stack (Trans_Id, False);
+               exit;
+
+            --  Prevent the search from going too far because transient blocks
+            --  are bounded by packages and subprogram scopes.
+
+            elsif Ekind (Scop) in E_Entry
+                                | E_Entry_Family
+                                | E_Function
+                                | E_Package
+                                | E_Procedure
+                                | E_Subprogram_Body
+            then
+               exit;
+            end if;
+
+            Scop := Scope (Scop);
+         end loop;
       end if;
 
-      --  Insert actions stuck in the transient scopes as well as all
-      --  freezing nodes needed by those actions
+      --  Create the transient block. Set the parent now since the block itself
+      --  is not part of the tree. The current scope is the E_Block entity that
+      --  has been pushed by Establish_Transient_Scope.
 
-      Insert_Actions_In_Scope_Around (Action);
+      pragma Assert (Ekind (Trans_Id) = E_Block);
 
-      declare
-         Last_Inserted : Node_Id := Prev (Action);
-      begin
-         if Present (Last_Inserted) then
-            Freeze_All (First_Entity (Current_Scope), Last_Inserted);
-         end if;
-      end;
-
-      Blk :=
+      Block :=
         Make_Block_Statement (Loc,
-          Identifier => New_Reference_To (Current_Scope, Loc),
-          Declarations => Decls,
+          Identifier                 => New_Occurrence_Of (Trans_Id, Loc),
+          Declarations               => Decls,
           Handled_Statement_Sequence =>
             Make_Handled_Sequence_Of_Statements (Loc, Statements => Instrs),
-          Has_Created_Identifier => True);
+          Has_Created_Identifier     => True);
+      Set_Parent (Block, Par);
 
-      --  When the transient scope was established, we pushed the entry for
-      --  the transient scope onto the scope stack, so that the scope was
-      --  active for the installation of finalizable entities etc. Now we
-      --  must remove this entry, since we have constructed a proper block.
+      --  Insert actions stuck in the transient scopes as well as all freezing
+      --  nodes needed by those actions. Do not insert cleanup actions here,
+      --  they will be transferred to the newly created block.
+
+      Insert_Actions_In_Scope_Around
+        (Action, Clean => False, Manage_SS => False);
+
+      Insert := Prev (Action);
+
+      if Present (Insert) then
+         Freeze_All (First_Entity (Trans_Id), Insert);
+      end if;
+
+      --  Transfer cleanup actions to the newly created block
+
+      declare
+         Cleanup_Actions : List_Id
+           renames Scope_Stack.Table (Scope_Stack.Last).
+                     Actions_To_Be_Wrapped (Cleanup);
+      begin
+         Set_Cleanup_Actions (Block, Cleanup_Actions);
+         Cleanup_Actions := No_List;
+      end;
+
+      --  When the transient scope was established, we pushed the entry for the
+      --  transient scope onto the scope stack, so that the scope was active
+      --  for the installation of finalizable entities etc. Now we must remove
+      --  this entry, since we have constructed a proper block.
 
       Pop_Scope;
 
-      return Blk;
+      return Block;
    end Make_Transient_Block;
-
-   ------------------------
-   -- Needs_Finalization --
-   ------------------------
-
-   function Needs_Finalization (T : Entity_Id) return Boolean is
-
-      function Has_Some_Controlled_Component (Rec : Entity_Id) return Boolean;
-      --  If type is not frozen yet, check explicitly among its components,
-      --  because the Has_Controlled_Component flag is not necessarily set.
-
-      -----------------------------------
-      -- Has_Some_Controlled_Component --
-      -----------------------------------
-
-      function Has_Some_Controlled_Component
-        (Rec : Entity_Id) return Boolean
-      is
-         Comp : Entity_Id;
-
-      begin
-         if Has_Controlled_Component (Rec) then
-            return True;
-
-         elsif not Is_Frozen (Rec) then
-            if Is_Record_Type (Rec) then
-               Comp := First_Entity (Rec);
-
-               while Present (Comp) loop
-                  if not Is_Type (Comp)
-                    and then Needs_Finalization (Etype (Comp))
-                  then
-                     return True;
-                  end if;
-
-                  Next_Entity (Comp);
-               end loop;
-
-               return False;
-
-            elsif Is_Array_Type (Rec) then
-               return Needs_Finalization (Component_Type (Rec));
-
-            else
-               return Has_Controlled_Component (Rec);
-            end if;
-         else
-            return False;
-         end if;
-      end Has_Some_Controlled_Component;
-
-   --  Start of processing for Needs_Finalization
-
-   begin
-      return
-
-        --  Class-wide types must be treated as controlled and therefore
-        --  requiring finalization (because they may be extended with an
-        --  extension that has controlled components.
-
-        (Is_Class_Wide_Type (T)
-
-          --  However, avoid treating class-wide types as controlled if
-          --  finalization is not available and in particular CIL value
-          --  types never have finalization).
-
-          and then not In_Finalization_Root (T)
-          and then not Restriction_Active (No_Finalization)
-          and then not Is_Value_Type (Etype (T)))
-
-        --  Controlled types always need finalization
-
-        or else Is_Controlled (T)
-        or else Has_Some_Controlled_Component (T)
-
-        --  For concurrent types, test the corresponding record type
-
-        or else (Is_Concurrent_Type (T)
-                  and then Present (Corresponding_Record_Type (T))
-                  and then Needs_Finalization (Corresponding_Record_Type (T)));
-   end Needs_Finalization;
 
    ------------------------
    -- Node_To_Be_Wrapped --
@@ -3324,64 +8861,523 @@ package body Exp_Ch7 is
       return Scope_Stack.Table (Scope_Stack.Last).Node_To_Be_Wrapped;
    end Node_To_Be_Wrapped;
 
+   ----------------------------------
+   -- Shift_Address_For_Descriptor --
+   ----------------------------------
+
+   function Shift_Address_For_Descriptor
+     (Addr   : Node_Id;
+      Typ    : Entity_Id;
+      Op_Nam : Name_Id) return Node_Id
+   is
+      Loc   : constant Source_Ptr := Sloc (Addr);
+      Dummy : constant Entity_Id  := RTE (RE_Storage_Offset);
+      --  Make sure System_Storage_Elements is loaded for RTU_Entity
+
+   begin
+      --  Generate:
+      --    Addr +/- (Typ'Descriptor_Size / Storage_Unit)
+
+      return
+        Make_Function_Call (Loc,
+          Name                   =>
+            Make_Expanded_Name (Loc,
+              Chars  => Op_Nam,
+              Prefix =>
+                New_Occurrence_Of
+                  (RTU_Entity (System_Storage_Elements), Loc),
+              Selector_Name => Make_Identifier (Loc, Op_Nam)),
+          Parameter_Associations => New_List (
+            Addr,
+            Make_Op_Divide (Loc,
+              Left_Opnd  =>
+                Make_Attribute_Reference (Loc,
+                  Prefix         => New_Occurrence_Of (Typ, Loc),
+                  Attribute_Name => Name_Descriptor_Size),
+              Right_Opnd =>
+                Make_Integer_Literal (Loc, System_Storage_Unit))));
+   end Shift_Address_For_Descriptor;
+
    ----------------------------
-   -- Set_Node_To_Be_Wrapped --
+   -- Store_Actions_In_Scope --
    ----------------------------
 
-   procedure Set_Node_To_Be_Wrapped (N : Node_Id) is
+   procedure Store_Actions_In_Scope (AK : Scope_Action_Kind; L : List_Id) is
+      SE      : Scope_Stack_Entry renames Scope_Stack.Table (Scope_Stack.Last);
+      Actions : List_Id renames SE.Actions_To_Be_Wrapped (AK);
+
    begin
-      Scope_Stack.Table (Scope_Stack.Last).Node_To_Be_Wrapped := N;
-   end Set_Node_To_Be_Wrapped;
+      if Is_Empty_List (Actions) then
+         Store_New_Actions_In_Scope (AK, L);
+         Analyze_List (L);
+
+      elsif AK = Before then
+         Insert_List_After_And_Analyze (Last (Actions), L);
+
+      else
+         Insert_List_Before_And_Analyze (First (Actions), L);
+      end if;
+   end Store_Actions_In_Scope;
 
    ----------------------------------
    -- Store_After_Actions_In_Scope --
    ----------------------------------
 
    procedure Store_After_Actions_In_Scope (L : List_Id) is
-      SE : Scope_Stack_Entry renames Scope_Stack.Table (Scope_Stack.Last);
+   begin
+      Store_Actions_In_Scope (After, L);
+   end Store_After_Actions_In_Scope;
+
+   ---------------------------------------------------
+   -- Store_After_Actions_In_Scope_Without_Analysis --
+   ---------------------------------------------------
+
+   procedure Store_After_Actions_In_Scope_Without_Analysis (L : List_Id) is
+      SE      : Scope_Stack_Entry renames Scope_Stack.Table (Scope_Stack.Last);
+      Actions : List_Id renames SE.Actions_To_Be_Wrapped (After);
 
    begin
-      if Present (SE.Actions_To_Be_Wrapped_After) then
-         Insert_List_Before_And_Analyze (
-          First (SE.Actions_To_Be_Wrapped_After), L);
-
+      if Is_Empty_List (Actions) then
+         Store_New_Actions_In_Scope (After, L);
       else
-         SE.Actions_To_Be_Wrapped_After := L;
-
-         if Is_List_Member (SE.Node_To_Be_Wrapped) then
-            Set_Parent (L, Parent (SE.Node_To_Be_Wrapped));
-         else
-            Set_Parent (L, SE.Node_To_Be_Wrapped);
-         end if;
-
-         Analyze_List (L);
+         Insert_List_Before (First (Actions), L);
       end if;
-   end Store_After_Actions_In_Scope;
+   end Store_After_Actions_In_Scope_Without_Analysis;
 
    -----------------------------------
    -- Store_Before_Actions_In_Scope --
    -----------------------------------
 
    procedure Store_Before_Actions_In_Scope (L : List_Id) is
-      SE : Scope_Stack_Entry renames Scope_Stack.Table (Scope_Stack.Last);
+   begin
+      Store_Actions_In_Scope (Before, L);
+   end Store_Before_Actions_In_Scope;
+
+   -----------------------------------
+   -- Store_Cleanup_Actions_In_Scope --
+   -----------------------------------
+
+   procedure Store_Cleanup_Actions_In_Scope (L : List_Id) is
+   begin
+      Store_Actions_In_Scope (Cleanup, L);
+   end Store_Cleanup_Actions_In_Scope;
+
+   --------------------------------
+   -- Store_New_Actions_In_Scope --
+   --------------------------------
+
+   procedure Store_New_Actions_In_Scope (AK : Scope_Action_Kind; L : List_Id)
+   is
+      SE      : Scope_Stack_Entry renames Scope_Stack.Table (Scope_Stack.Last);
+      Actions : List_Id renames SE.Actions_To_Be_Wrapped (AK);
 
    begin
-      if Present (SE.Actions_To_Be_Wrapped_Before) then
-         Insert_List_After_And_Analyze (
-           Last (SE.Actions_To_Be_Wrapped_Before), L);
+      pragma Assert (Is_Empty_List (Actions));
 
+      Actions := L;
+
+      --  Set the Parent link to provide the context for the actions
+
+      if Is_List_Member (SE.Node_To_Be_Wrapped) then
+         Set_Parent (L, Parent (SE.Node_To_Be_Wrapped));
       else
-         SE.Actions_To_Be_Wrapped_Before := L;
+         Set_Parent (L, SE.Node_To_Be_Wrapped);
+      end if;
+   end Store_New_Actions_In_Scope;
 
-         if Is_List_Member (SE.Node_To_Be_Wrapped) then
-            Set_Parent (L, Parent (SE.Node_To_Be_Wrapped));
-         else
-            Set_Parent (L, SE.Node_To_Be_Wrapped);
+   ------------------
+   -- Unnest_Block --
+   ------------------
+
+   procedure Unnest_Block (Decl : Node_Id) is
+      Loc        : constant Source_Ptr := Sloc (Decl);
+      Ent        : Entity_Id;
+      Local_Body : Node_Id;
+      Local_Call : Node_Id;
+      Local_Proc : Entity_Id;
+      Local_Scop : Entity_Id;
+
+   begin
+      Local_Scop := Entity (Identifier (Decl));
+      Ent := First_Entity (Local_Scop);
+
+      Local_Proc := Make_Temporary (Loc, 'P');
+
+      Local_Body :=
+        Make_Subprogram_Body (Loc,
+          Specification              =>
+            Make_Procedure_Specification (Loc,
+              Defining_Unit_Name => Local_Proc),
+              Declarations       => Declarations (Decl),
+          Handled_Statement_Sequence =>
+            Handled_Statement_Sequence (Decl),
+          At_End_Proc                => New_Copy_Tree (At_End_Proc (Decl)));
+
+      --  Handlers in the block may contain nested subprograms that require
+      --  unnesting.
+
+      Check_Unnesting_In_Handlers (Local_Body);
+
+      Rewrite (Decl, Local_Body);
+      Analyze (Decl);
+      Set_Has_Nested_Subprogram (Local_Proc);
+
+      Local_Call :=
+        Make_Procedure_Call_Statement (Loc,
+          Name => New_Occurrence_Of (Local_Proc, Loc));
+
+      Insert_After (Decl, Local_Call);
+      Analyze (Local_Call);
+
+      --  The new subprogram has the same scope as the original block
+
+      Set_Scope (Local_Proc, Scope (Local_Scop));
+
+      --  And the entity list of the new procedure is that of the block
+
+      Set_First_Entity (Local_Proc, Ent);
+
+      --  Reset the scopes of all the entities to the new procedure
+
+      while Present (Ent) loop
+         Set_Scope (Ent, Local_Proc);
+         Next_Entity (Ent);
+      end loop;
+   end Unnest_Block;
+
+   -------------------------
+   -- Unnest_If_Statement --
+   -------------------------
+
+   procedure Unnest_If_Statement (If_Stmt : Node_Id) is
+
+      procedure Check_Stmts_For_Subp_Unnesting (Stmts : in out List_Id);
+      --  A list of statements (that may be a list associated with a then,
+      --  elsif, or else part of an if-statement) is traversed at the top
+      --  level to determine whether it contains a subprogram body, and if so,
+      --  the statements will be replaced with a new procedure body containing
+      --  the statements followed by a call to the procedure. The individual
+      --  statements may also be blocks, loops, or other if statements that
+      --  themselves may require contain nested subprograms needing unnesting.
+
+      procedure Check_Stmts_For_Subp_Unnesting (Stmts : in out List_Id) is
+         Subp_Found : Boolean := False;
+
+      begin
+         if Is_Empty_List (Stmts) then
+            return;
          end if;
 
-         Analyze_List (L);
+         declare
+            Stmt : Node_Id := First (Stmts);
+         begin
+            while Present (Stmt) loop
+               if Nkind (Stmt) = N_Subprogram_Body then
+                  Subp_Found := True;
+                  exit;
+               end if;
+
+               Next (Stmt);
+            end loop;
+         end;
+
+         --  The statements themselves may be blocks, loops, etc. that in turn
+         --  contain nested subprograms requiring an unnesting transformation.
+         --  We perform this traversal after looking for subprogram bodies, to
+         --  avoid considering procedures created for one of those statements
+         --  (such as a block rewritten as a procedure) as a nested subprogram
+         --  of the statement list (which could result in an unneeded wrapper
+         --  procedure).
+
+         Check_Unnesting_In_Decls_Or_Stmts (Stmts);
+
+         --  If there was a top-level subprogram body in the statement list,
+         --  then perform an unnesting transformation on the list by replacing
+         --  the statements with a wrapper procedure body containing the
+         --  original statements followed by a call to that procedure.
+
+         if Subp_Found then
+            Unnest_Statement_List (Stmts);
+         end if;
+      end Check_Stmts_For_Subp_Unnesting;
+
+      --  Local variables
+
+      Then_Stmts : List_Id := Then_Statements (If_Stmt);
+      Else_Stmts : List_Id := Else_Statements (If_Stmt);
+
+   --  Start of processing for Unnest_If_Statement
+
+   begin
+      Check_Stmts_For_Subp_Unnesting (Then_Stmts);
+      Set_Then_Statements (If_Stmt, Then_Stmts);
+
+      if not Is_Empty_List (Elsif_Parts (If_Stmt)) then
+         declare
+            Elsif_Part  : Node_Id :=
+                            First (Elsif_Parts (If_Stmt));
+            Elsif_Stmts : List_Id;
+         begin
+            while Present (Elsif_Part) loop
+               Elsif_Stmts := Then_Statements (Elsif_Part);
+
+               Check_Stmts_For_Subp_Unnesting (Elsif_Stmts);
+               Set_Then_Statements (Elsif_Part, Elsif_Stmts);
+
+               Next (Elsif_Part);
+            end loop;
+         end;
       end if;
-   end Store_Before_Actions_In_Scope;
+
+      Check_Stmts_For_Subp_Unnesting (Else_Stmts);
+      Set_Else_Statements (If_Stmt, Else_Stmts);
+   end Unnest_If_Statement;
+
+   -----------------
+   -- Unnest_Loop --
+   -----------------
+
+   procedure Unnest_Loop (Loop_Stmt : Node_Id) is
+
+      procedure Fixup_Inner_Scopes (N : Node_Id);
+      --  This procedure fixes the scope for 2 identified cases of incorrect
+      --  scope information.
+      --
+      --  1) The loops created by the compiler for array aggregates can have
+      --  nested finalization procedure when the type of the array components
+      --  needs finalization. It has the following form:
+
+      --  for J4b in 10 .. 12 loop
+      --     declare
+      --        procedure __finalizer;
+      --     begin
+      --        procedure __finalizer is
+      --          ...
+      --        end;
+      --        ...
+      --        obj (J4b) := ...;
+
+      --  When the compiler creates the N_Block_Statement, it sets its scope to
+      --  the outer scope (the one containing the loop).
+
+      --  The Unnest_Loop procedure moves the N_Loop_Statement inside a new
+      --  procedure and correctly sets the scopes for both the new procedure
+      --  and the loop entity. The inner block scope is not modified and this
+      --  leaves the Tree in an incoherent state (i.e. the inner procedure must
+      --  have its enclosing procedure in its scope ancestries).
+
+      --  The same issue exists for freeze nodes with associated TSS: the node
+      --  is moved but the TSS procedures are not correctly nested.
+
+      --  2) The second case happens when an object declaration is created
+      --  within a loop used to initialize the 'others' components of an
+      --  aggregate that is nested within a transient scope. When the transient
+      --  scope is removed, the object scope is set to the outer scope. For
+      --  example:
+
+      --  package pack
+      --   ...
+      --     L98s : for J90s in 2 .. 19 loop
+      --        B101s : declare
+      --           R92s : aliased some_type;
+      --           ...
+
+      --  The loop L98s was initially wrapped in a transient scope B72s and
+      --  R92s was nested within it. Then the transient scope is removed and
+      --  the scope of R92s is set to 'pack'. And finally, when the unnester
+      --  moves the loop body in a new procedure, R92s's scope is still left
+      --  unchanged.
+
+      --  This procedure finds the two previous patterns and fixes the scope
+      --  information.
+
+      --  Another (better) fix would be to have the block scope set to be the
+      --  loop entity earlier (when the block is created or when the loop gets
+      --  an actual entity set). But unfortunately this proved harder to
+      --  implement ???
+
+      procedure Fixup_Inner_Scopes (N : Node_Id) is
+         Stmt       : Node_Id := Empty;
+         Ent        : Entity_Id;
+         Ent_To_Fix : Entity_Id;
+         Decl       : Node_Id := Empty;
+         Elmt       : Elmt_Id := No_Elmt;
+      begin
+         pragma
+           Assert
+             (Nkind (N)
+              in N_Loop_Statement | N_Block_Statement | N_Freeze_Entity);
+
+         if Nkind (N) = N_Freeze_Entity then
+            Ent := Scope (Entity (N));
+         else
+            Ent := Entity (Identifier (N));
+         end if;
+
+         case Nkind (N) is
+            when N_Loop_Statement =>
+               Stmt := First (Statements (N));
+
+            when N_Block_Statement =>
+               Stmt := First (Statements (Handled_Statement_Sequence (N)));
+               Decl := First (Declarations (N));
+
+            when N_Freeze_Entity =>
+               if Present (TSS_Elist (N)) then
+                  Elmt := First_Elmt (TSS_Elist (N));
+                  while Present (Elmt) loop
+                     Ent_To_Fix := Node (Elmt);
+                     Set_Scope (Ent_To_Fix, Ent);
+                     Next_Elmt (Elmt);
+                  end loop;
+               end if;
+
+            when others =>
+               pragma Assert (False);
+         end case;
+
+         --  Fix scopes for any object declaration found in the block
+         while Present (Decl) loop
+            if Nkind (Decl) = N_Object_Declaration then
+               Ent_To_Fix := Defining_Identifier (Decl);
+               Set_Scope (Ent_To_Fix, Ent);
+            end if;
+            Next (Decl);
+         end loop;
+
+         while Present (Stmt) loop
+            if Nkind (Stmt) = N_Block_Statement and then Is_Abort_Block (Stmt)
+            then
+               Ent_To_Fix := Entity (Identifier (Stmt));
+               Set_Scope (Ent_To_Fix, Ent);
+            elsif Nkind (Stmt)
+                  in N_Block_Statement | N_Loop_Statement | N_Freeze_Entity
+            then
+               Fixup_Inner_Scopes (Stmt);
+            end if;
+            Next (Stmt);
+         end loop;
+      end Fixup_Inner_Scopes;
+
+      Loc        : constant Source_Ptr := Sloc (Loop_Stmt);
+      Ent        : Entity_Id;
+      Local_Body : Node_Id;
+      Local_Call : Node_Id;
+      Loop_Ent   : Entity_Id;
+      Local_Proc : Entity_Id;
+      Loop_Copy  : constant Node_Id :=
+                     Relocate_Node (Loop_Stmt);
+   begin
+      Loop_Ent := Entity (Identifier (Loop_Stmt));
+      Ent := First_Entity (Loop_Ent);
+
+      Local_Proc := Make_Temporary (Loc, 'P');
+
+      Local_Body :=
+        Make_Subprogram_Body (Loc,
+          Specification              =>
+            Make_Procedure_Specification (Loc,
+              Defining_Unit_Name => Local_Proc),
+              Declarations       => Empty_List,
+          Handled_Statement_Sequence =>
+            Make_Handled_Sequence_Of_Statements (Loc,
+              Statements => New_List (Loop_Copy)));
+
+      Rewrite (Loop_Stmt, Local_Body);
+      Analyze (Loop_Stmt);
+
+      Set_Has_Nested_Subprogram (Local_Proc);
+
+      Local_Call :=
+        Make_Procedure_Call_Statement (Loc,
+          Name => New_Occurrence_Of (Local_Proc, Loc));
+
+      Insert_After (Loop_Stmt, Local_Call);
+      Analyze (Local_Call);
+
+      --  New procedure has the same scope as the original loop, and the scope
+      --  of the loop is the new procedure.
+
+      Set_Scope (Local_Proc, Scope (Loop_Ent));
+      Set_Scope (Loop_Ent, Local_Proc);
+
+      Fixup_Inner_Scopes (Loop_Copy);
+
+      --  The entity list of the new procedure is that of the loop
+
+      Set_First_Entity (Local_Proc, Ent);
+
+      --  Note that the entities associated with the loop don't need to have
+      --  their Scope fields reset, since they're still associated with the
+      --  same loop entity that now belongs to the copied loop statement.
+   end Unnest_Loop;
+
+   ---------------------------
+   -- Unnest_Statement_List --
+   ---------------------------
+
+   procedure Unnest_Statement_List (Stmts : in out List_Id) is
+      Loc        : constant Source_Ptr := Sloc (First (Stmts));
+      Local_Body : Node_Id;
+      Local_Call : Node_Id;
+      Local_Proc : Entity_Id;
+      New_Stmts  : constant List_Id := Empty_List;
+
+   begin
+      Local_Proc := Make_Temporary (Loc, 'P');
+
+      Local_Body :=
+        Make_Subprogram_Body (Loc,
+          Specification              =>
+            Make_Procedure_Specification (Loc,
+              Defining_Unit_Name => Local_Proc),
+          Declarations               => Empty_List,
+          Handled_Statement_Sequence =>
+            Make_Handled_Sequence_Of_Statements (Loc,
+              Statements => Stmts));
+
+      Append_To (New_Stmts, Local_Body);
+
+      Analyze (Local_Body);
+
+      Set_Has_Nested_Subprogram (Local_Proc);
+
+      Local_Call :=
+        Make_Procedure_Call_Statement (Loc,
+          Name => New_Occurrence_Of (Local_Proc, Loc));
+
+      Append_To (New_Stmts, Local_Call);
+      Analyze (Local_Call);
+
+      --  Traverse the statements, and for any that are declarations or
+      --  subprogram bodies that have entities, set the Scope of those
+      --  entities to the new procedure's Entity_Id.
+
+      declare
+         Stmt : Node_Id := First (Stmts);
+
+      begin
+         while Present (Stmt) loop
+            case Nkind (Stmt) is
+               when N_Declaration
+                  | N_Renaming_Declaration
+               =>
+                  Set_Scope (Defining_Identifier (Stmt), Local_Proc);
+
+               when N_Subprogram_Body =>
+                  Set_Scope
+                    (Defining_Unit_Name (Specification (Stmt)), Local_Proc);
+
+               when others =>
+                  null;
+            end case;
+
+            Next (Stmt);
+         end loop;
+      end;
+
+      Stmts := New_Stmts;
+   end Unnest_Statement_List;
 
    --------------------------------
    -- Wrap_Transient_Declaration --
@@ -3392,142 +9388,67 @@ package body Exp_Ch7 is
    --  declaration into a transient block as usual case, otherwise the object
    --  would be itself declared in the wrong scope. Therefore, all entities (if
    --  any) defined in the transient block are moved to the proper enclosing
-   --  scope, furthermore, if they are controlled variables they are finalized
+   --  scope. Furthermore, if they are controlled variables they are finalized
    --  right after the declaration. The finalization list of the transient
    --  scope is defined as a renaming of the enclosing one so during their
-   --  initialization they will be attached to the proper finalization
-   --  list. For instance, the following declaration :
+   --  initialization they will be attached to the proper finalization list.
+   --  For instance, the following declaration :
 
    --        X : Typ := F (G (A), G (B));
 
    --  (where G(A) and G(B) return controlled values, expanded as _v1 and _v2)
    --  is expanded into :
 
-   --    _local_final_list_1 : Finalizable_Ptr;
    --    X : Typ := [ complex Expression-Action ];
-   --    Finalize_One(_v1);
-   --    Finalize_One (_v2);
+   --    [Deep_]Finalize (_v1);
+   --    [Deep_]Finalize (_v2);
 
    procedure Wrap_Transient_Declaration (N : Node_Id) is
-      S              : Entity_Id;
-      LC             : Entity_Id := Empty;
-      Nodes          : List_Id;
-      Loc            : constant Source_Ptr := Sloc (N);
-      First_Decl_Loc : Source_Ptr;
-      Enclosing_S    : Entity_Id;
-      Uses_SS        : Boolean;
-      Next_N         : constant Node_Id := Next (N);
+      Curr_S : Entity_Id;
+      Encl_S : Entity_Id;
 
    begin
-      S := Current_Scope;
-      Enclosing_S := Scope (S);
+      Curr_S := Current_Scope;
+      Encl_S := Scope (Curr_S);
 
-      --  Insert Actions kept in the Scope stack
+      --  Insert all actions including cleanup generated while analyzing or
+      --  expanding the transient context back into the tree. Manage the
+      --  secondary stack when the object declaration appears in a library
+      --  level package [body].
 
-      Insert_Actions_In_Scope_Around (N);
-
-      --  If the declaration is consuming some secondary stack, mark the
-      --  Enclosing scope appropriately.
-
-      Uses_SS := Uses_Sec_Stack (S);
+      Insert_Actions_In_Scope_Around
+        (N         => N,
+         Clean     => True,
+         Manage_SS =>
+           Uses_Sec_Stack (Curr_S)
+             and then Nkind (N) = N_Object_Declaration
+             and then Ekind (Encl_S) in E_Package | E_Package_Body
+             and then Is_Library_Level_Entity (Encl_S));
       Pop_Scope;
 
-      --  Create a List controller and rename the final list to be its
-      --  internal final pointer:
-      --       Lxxx : Simple_List_Controller;
-      --       Fxxx : Finalizable_Ptr renames Lxxx.F;
+      --  Relocate local entities declared within the transient scope to the
+      --  enclosing scope. This action sets their Is_Public flag accordingly.
 
-      if Present (Finalization_Chain_Entity (S)) then
-         LC := Make_Defining_Identifier (Loc, New_Internal_Name ('L'));
+      Transfer_Entities (Curr_S, Encl_S);
 
-         --  Use the Sloc of the first declaration of N's containing list, to
-         --  maintain monotonicity of source-line stepping during debugging.
+      --  Mark the enclosing dynamic scope to ensure that the secondary stack
+      --  is properly released upon exiting the said scope.
 
-         First_Decl_Loc := Sloc (First (List_Containing (N)));
+      if Uses_Sec_Stack (Curr_S) then
+         Curr_S := Enclosing_Dynamic_Scope (Curr_S);
 
-         Nodes := New_List (
-           Make_Object_Declaration (First_Decl_Loc,
-             Defining_Identifier => LC,
-             Object_Definition   =>
-               New_Reference_To
-                 (RTE (RE_Simple_List_Controller), First_Decl_Loc)),
+         --  Do not mark a function that returns on the secondary stack as the
+         --  reclamation is done by the caller.
 
-           Make_Object_Renaming_Declaration (First_Decl_Loc,
-             Defining_Identifier => Finalization_Chain_Entity (S),
-             Subtype_Mark =>
-               New_Reference_To (RTE (RE_Finalizable_Ptr), First_Decl_Loc),
-             Name =>
-               Make_Selected_Component (Loc,
-                 Prefix        => New_Reference_To (LC, First_Decl_Loc),
-                 Selector_Name => Make_Identifier (First_Decl_Loc, Name_F))));
-
-         --  Put the declaration at the beginning of the declaration part
-         --  to make sure it will be before all other actions that have been
-         --  inserted before N.
-
-         Insert_List_Before_And_Analyze (First (List_Containing (N)), Nodes);
-
-         --  Generate the Finalization calls by finalizing the list controller
-         --  right away. It will be re-finalized on scope exit but it doesn't
-         --  matter. It cannot be done when the call initializes a renaming
-         --  object though because in this case, the object becomes a pointer
-         --  to the temporary and thus increases its life span. Ditto if this
-         --  is a renaming of a component of an expression (such as a function
-         --  call).
-
-         --  Note that there is a problem if an actual in the call needs
-         --  finalization, because in that case the call itself is the master,
-         --  and the actual should be finalized on return from the call ???
-
-         if Nkind (N) = N_Object_Renaming_Declaration
-           and then Needs_Finalization (Etype (Defining_Identifier (N)))
+         if Ekind (Curr_S) = E_Function
+           and then Needs_Secondary_Stack (Etype (Curr_S))
          then
             null;
 
-         elsif Nkind (N) = N_Object_Renaming_Declaration
-           and then
-             Nkind_In (Renamed_Object (Defining_Identifier (N)),
-                       N_Selected_Component,
-                       N_Indexed_Component)
-           and then
-             Needs_Finalization
-               (Etype (Prefix (Renamed_Object (Defining_Identifier (N)))))
-         then
-            null;
+         --  Otherwise mark the enclosing dynamic scope
 
          else
-            Nodes :=
-              Make_Final_Call
-                (Ref         => New_Reference_To (LC, Loc),
-                 Typ         => Etype (LC),
-                 With_Detach => New_Reference_To (Standard_False, Loc));
-
-            if Present (Next_N) then
-               Insert_List_Before_And_Analyze (Next_N, Nodes);
-            else
-               Append_List_To (List_Containing (N), Nodes);
-            end if;
-         end if;
-      end if;
-
-      --  Put the local entities back in the enclosing scope, and set the
-      --  Is_Public flag appropriately.
-
-      Transfer_Entities (S, Enclosing_S);
-
-      --  Mark the enclosing dynamic scope so that the sec stack will be
-      --  released upon its exit unless this is a function that returns on
-      --  the sec stack in which case this will be done by the caller.
-
-      if VM_Target = No_VM and then Uses_SS then
-         S := Enclosing_Dynamic_Scope (S);
-
-         if Ekind (S) = E_Function
-           and then Requires_Transient_Scope (Etype (S))
-         then
-            null;
-         else
-            Set_Uses_Sec_Stack (S);
+            Set_Uses_Sec_Stack (Curr_S);
             Check_Restriction (No_Secondary_Stack, N);
          end if;
       end if;
@@ -3537,105 +9458,96 @@ package body Exp_Ch7 is
    -- Wrap_Transient_Expression --
    -------------------------------
 
-   --  Insert actions before <Expression>:
-
-   --  (lines marked with <CTRL> are expanded only in presence of Controlled
-   --   objects needing finalization)
-
-   --     _E : Etyp;
-   --     declare
-   --        _M : constant Mark_Id := SS_Mark;
-   --        Local_Final_List : System.FI.Finalizable_Ptr;    <CTRL>
-
-   --        procedure _Clean is
-   --        begin
-   --           Abort_Defer;
-   --           System.FI.Finalize_List (Local_Final_List);   <CTRL>
-   --           SS_Release (M);
-   --           Abort_Undefer;
-   --        end _Clean;
-
-   --     begin
-   --        _E := <Expression>;
-   --     at end
-   --        _Clean;
-   --     end;
-
-   --    then expression is replaced by _E
-
    procedure Wrap_Transient_Expression (N : Node_Id) is
       Loc  : constant Source_Ptr := Sloc (N);
-      E    : constant Entity_Id  := Make_Temporary (Loc, 'E', N);
-      Etyp : constant Entity_Id  := Etype (N);
-      Expr : constant Node_Id    := Relocate_Node (N);
+      Expr : Node_Id             := Relocate_Node (N);
+      Typ  : constant Entity_Id  := Etype (N);
+
+      Temp : constant Entity_Id  := Make_Temporary (Loc, 'E',
+                                      Related_Node => Expr);
+      --  We link the temporary with its relocated expression to facilitate
+      --  locating the expression in the expanded code; this simplifies the
+      --  implementation of the function that searchs in the expanded code
+      --  for a function call that has been wrapped in a transient block
+      --  (see Get_Relocated_Function_Call).
 
    begin
-      --  If the relocated node is a function call then check if some SCIL
-      --  node references it and needs readjustment.
+      --  Generate:
 
-      if Generate_SCIL
-        and then Nkind (N) = N_Function_Call
+      --    Temp : Typ;
+      --    declare
+      --       M : constant Mark_Id := SS_Mark;
+      --       procedure Finalizer is ...  (See Build_Finalizer)
+
+      --    begin
+      --       Temp := <Expr>;                           --  general case
+      --       Temp := (if <Expr> then True else False); --  boolean case
+
+      --    at end
+      --       Finalizer;
+      --    end;
+
+      --  A special case is made for Boolean expressions so that the back end
+      --  knows to generate a conditional branch instruction, if running with
+      --  -fpreserve-control-flow. This ensures that a control-flow change
+      --  signaling the decision outcome occurs before the cleanup actions.
+
+      if Opt.Suppress_Control_Flow_Optimizations
+        and then Is_Boolean_Type (Typ)
       then
-         Adjust_SCIL_Node (N, Expr);
+         Expr :=
+           Make_If_Expression (Loc,
+             Expressions => New_List (
+               Expr,
+               New_Occurrence_Of (Standard_True, Loc),
+               New_Occurrence_Of (Standard_False, Loc)));
       end if;
 
       Insert_Actions (N, New_List (
         Make_Object_Declaration (Loc,
-          Defining_Identifier => E,
-          Object_Definition   => New_Reference_To (Etyp, Loc)),
+          Defining_Identifier => Temp,
+          Object_Definition   => New_Occurrence_Of (Typ, Loc)),
 
         Make_Transient_Block (Loc,
           Action =>
             Make_Assignment_Statement (Loc,
-              Name       => New_Reference_To (E, Loc),
-              Expression => Expr))));
+              Name       => New_Occurrence_Of (Temp, Loc),
+              Expression => Expr),
+          Par    => Parent (N))));
 
-      Rewrite (N, New_Reference_To (E, Loc));
-      Analyze_And_Resolve (N, Etyp);
+      if Debug_Generated_Code then
+         Set_Debug_Info_Needed (Temp);
+      end if;
+
+      Rewrite (N, New_Occurrence_Of (Temp, Loc));
+      Analyze_And_Resolve (N, Typ);
    end Wrap_Transient_Expression;
 
    ------------------------------
    -- Wrap_Transient_Statement --
    ------------------------------
 
-   --  Transform <Instruction> into
-
-   --  (lines marked with <CTRL> are expanded only in presence of Controlled
-   --   objects needing finalization)
-
-   --    declare
-   --       _M : Mark_Id := SS_Mark;
-   --       Local_Final_List : System.FI.Finalizable_Ptr ;    <CTRL>
-
-   --       procedure _Clean is
-   --       begin
-   --          Abort_Defer;
-   --          System.FI.Finalize_List (Local_Final_List);    <CTRL>
-   --          SS_Release (_M);
-   --          Abort_Undefer;
-   --       end _Clean;
-
-   --    begin
-   --       <Instruction>;
-   --    at end
-   --       _Clean;
-   --    end;
-
    procedure Wrap_Transient_Statement (N : Node_Id) is
-      Loc           : constant Source_Ptr := Sloc (N);
-      New_Statement : constant Node_Id := Relocate_Node (N);
+      Loc      : constant Source_Ptr := Sloc (N);
+      New_Stmt : constant Node_Id    := Relocate_Node (N);
 
    begin
-      --  If the relocated node is a procedure call then check if some SCIL
-      --  node references it and needs readjustment.
+      --  Generate:
+      --    declare
+      --       M : constant Mark_Id := SS_Mark;
+      --       procedure Finalizer is ...  (See Build_Finalizer)
+      --
+      --    begin
+      --       <New_Stmt>;
+      --
+      --    at end
+      --       Finalizer;
+      --    end;
 
-      if Generate_SCIL
-        and then Nkind (New_Statement) = N_Procedure_Call_Statement
-      then
-         Adjust_SCIL_Node (N, New_Statement);
-      end if;
-
-      Rewrite (N, Make_Transient_Block (Loc, New_Statement));
+      Rewrite (N,
+        Make_Transient_Block (Loc,
+          Action => New_Stmt,
+          Par    => Parent (N)));
 
       --  With the scope stack back to normal, we can call analyze on the
       --  resulting block. At this point, the transient scope is being

@@ -6,23 +6,17 @@
 --                                                                          --
 --                                 B o d y                                  --
 --                                                                          --
---          Copyright (C) 1992-2009  Free Software Foundation, Inc.         --
+--          Copyright (C) 1992-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
 -- ware  Foundation;  either version 3,  or (at your option) any later ver- --
 -- sion.  GNAT is distributed in the hope that it will be useful, but WITH- --
 -- OUT ANY WARRANTY;  without even the  implied warranty of MERCHANTABILITY --
--- or FITNESS FOR A PARTICULAR PURPOSE.                                     --
---                                                                          --
--- As a special exception under Section 7 of GPL version 3, you are granted --
--- additional permissions described in the GCC Runtime Library Exception,   --
--- version 3.1, as published by the Free Software Foundation.               --
---                                                                          --
--- You should have received a copy of the GNU General Public License and    --
--- a copy of the GCC Runtime Library Exception along with this program;     --
--- see the files COPYING3 and COPYING.RUNTIME respectively.  If not, see    --
--- <http://www.gnu.org/licenses/>.                                          --
+-- or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License --
+-- for  more details.  You should have  received  a copy of the GNU General --
+-- Public License  distributed with GNAT; see file COPYING3.  If not, go to --
+-- http://www.gnu.org/licenses for a complete copy of the license.          --
 --                                                                          --
 -- GNAT was originally developed  by the GNAT team at  New York University. --
 -- Extensive contributions were provided by Ada Core Technologies Inc.      --
@@ -30,21 +24,20 @@
 ------------------------------------------------------------------------------
 
 with Alloc;
-with Output;  use Output;
+with Output; use Output;
 with Table;
-with Tree_IO; use Tree_IO;
 
 package body Urealp is
 
    Ureal_First_Entry : constant Ureal := Ureal'Succ (No_Ureal);
    --  First subscript allocated in Ureal table (note that we can't just
-   --  add 1 to No_Ureal, since "+" means something different for Ureals!
+   --  add 1 to No_Ureal, since "+" means something different for Ureals).
 
    type Ureal_Entry is record
-      Num  : Uint;
+      Num : Uint;
       --  Numerator (always non-negative)
 
-      Den  : Uint;
+      Den : Uint;
       --  Denominator (always non-zero, always positive if base is zero)
 
       Rbase : Nat;
@@ -54,20 +47,6 @@ package body Urealp is
       Negative : Boolean;
       --  Flag set if value is negative
    end record;
-
-   --  The following representation clause ensures that the above record
-   --  has no holes. We do this so that when instances of this record are
-   --  written by Tree_Gen, we do not write uninitialized values to the file.
-
-   for Ureal_Entry use record
-      Num      at  0 range 0 .. 31;
-      Den      at  4 range 0 .. 31;
-      Rbase    at  8 range 0 .. 31;
-      Negative at 12 range 0 .. 31;
-   end record;
-
-   for Ureal_Entry'Size use 16 * 8;
-   --  This ensures that we did not leave out any fields
 
    package Ureals is new Table.Table (
      Table_Component_Type => Ureal_Entry,
@@ -80,24 +59,28 @@ package body Urealp is
    --  The following universal reals are the values returned by the constant
    --  functions. They are initialized by the initialization procedure.
 
-   UR_0          : Ureal;
-   UR_M_0        : Ureal;
-   UR_Tenth      : Ureal;
-   UR_Half       : Ureal;
-   UR_1          : Ureal;
-   UR_2          : Ureal;
-   UR_10         : Ureal;
-   UR_10_36      : Ureal;
-   UR_M_10_36    : Ureal;
-   UR_100        : Ureal;
-   UR_2_128      : Ureal;
-   UR_2_80       : Ureal;
-   UR_2_M_128    : Ureal;
-   UR_2_M_80     : Ureal;
-
-   Num_Ureal_Constants : constant := 10;
-   --  This is used for an assertion check in Tree_Read and Tree_Write to
-   --  help remember to add values to these routines when we add to the list.
+   UR_0         : Ureal;
+   UR_M_0       : Ureal;
+   UR_Tenth     : Ureal;
+   UR_Half      : Ureal;
+   UR_1         : Ureal;
+   UR_2         : Ureal;
+   UR_10        : Ureal;
+   UR_2_10_18   : Ureal;
+   UR_9_10_36   : Ureal;
+   UR_10_76     : Ureal;
+   UR_M_2_10_18 : Ureal;
+   UR_M_9_10_36 : Ureal;
+   UR_M_10_76   : Ureal;
+   UR_100       : Ureal;
+   UR_2_127     : Ureal;
+   UR_2_128     : Ureal;
+   UR_2_31      : Ureal;
+   UR_2_63      : Ureal;
+   UR_2_80      : Ureal;
+   UR_2_M_127   : Ureal;
+   UR_2_M_128   : Ureal;
+   UR_2_M_80    : Ureal;
 
    Normalized_Real : Ureal := No_Ureal;
    --  Used to memoize Norm_Num and Norm_Den, if either of these functions
@@ -114,13 +97,13 @@ package body Urealp is
 
    function Decimal_Exponent_Hi (V : Ureal) return Int;
    --  Returns an estimate of the exponent of Val represented as a normalized
-   --  decimal number (non-zero digit before decimal point), The estimate is
+   --  decimal number (non-zero digit before decimal point), the estimate is
    --  either correct, or high, but never low. The accuracy of the estimate
    --  affects only the efficiency of the comparison routines.
 
    function Decimal_Exponent_Lo (V : Ureal) return Int;
    --  Returns an estimate of the exponent of Val represented as a normalized
-   --  decimal number (non-zero digit before decimal point), The estimate is
+   --  decimal number (non-zero digit before decimal point), the estimate is
    --  either correct, or low, but never high. The accuracy of the estimate
    --  affects only the efficiency of the comparison routines.
 
@@ -128,24 +111,28 @@ package body Urealp is
    --  U is a Ureal entry for which the base value is non-zero, the value
    --  returned is the equivalent decimal exponent value, i.e. the value of
    --  Den, adjusted as though the base were base 10. The value is rounded
-   --  to the nearest integer, and so can be one off.
+   --  toward zero (truncated), and so its value can be off by one.
 
    function Is_Integer (Num, Den : Uint) return Boolean;
    --  Return true if the real quotient of Num / Den is an integer value
 
    function Normalize (Val : Ureal_Entry) return Ureal_Entry;
-   --  Normalizes the Ureal_Entry by reducing it to lowest terms (with a
-   --  base value of 0).
+   --  Normalizes the Ureal_Entry by reducing it to lowest terms (with a base
+   --  value of 0).
 
    function Same (U1, U2 : Ureal) return Boolean;
    pragma Inline (Same);
    --  Determines if U1 and U2 are the same Ureal. Note that we cannot use
-   --  the equals operator for this test, since that tests for equality,
-   --  not identity.
+   --  the equals operator for this test, since that tests for equality, not
+   --  identity.
 
    function Store_Ureal (Val : Ureal_Entry) return Ureal;
-   --  This store a new entry in the universal reals table and return
-   --  its index in the table.
+   --  This store a new entry in the universal reals table and return its index
+   --  in the table.
+
+   function Store_Ureal_Normalized (Val : Ureal_Entry) return Ureal;
+   pragma Inline (Store_Ureal_Normalized);
+   --  Like Store_Ureal, but normalizes its operand first
 
    -------------------------
    -- Decimal_Exponent_Hi --
@@ -173,16 +160,36 @@ package body Urealp is
          return UI_Decimal_Digits_Hi (Val.Num) -
                 UI_Decimal_Digits_Lo (Val.Den);
 
-      --  For based numbers, just subtract the decimal exponent from the
-      --  high estimate of the number of digits in the numerator and add
-      --  one to accommodate possible round off errors for non-decimal
-      --  bases. For example:
+      --  For based numbers, get the maximum number of digits in the numerator
+      --  minus one and the either exact or floor value of the decimal exponent
+      --  of the denominator, and subtract. For example:
 
-      --     1_500_000 / 10**4 = 1.50E-2
+      --      321 / 10**3 = 3.21E-1
+      --      435 / 5**7  = 5.57E-3
 
-      else -- Val.Rbase /= 0
-         return UI_Decimal_Digits_Hi (Val.Num) -
-                Equivalent_Decimal_Exponent (Val) + 1;
+      else
+         declare
+            E : Int;
+
+         begin
+            if Val.Rbase = 10 then
+               if UI_Is_In_Int_Range (Val.Den) then
+                  E := UI_To_Int (Val.Den);
+               elsif Val.Den < 0 then
+                  return Int'Last; -- Saturation to highest exponent
+               else
+                  E := Int'Last; -- High estimate
+               end if;
+
+            else
+               E := Equivalent_Decimal_Exponent (Val);
+               if E < 0 then
+                  E := E - 1;
+               end if;
+            end if;
+
+            return UI_Decimal_Digits_Hi (Val.Num) - 1 - E;
+         end;
       end if;
    end Decimal_Exponent_Hi;
 
@@ -212,16 +219,36 @@ package body Urealp is
          return UI_Decimal_Digits_Lo (Val.Num) -
                 UI_Decimal_Digits_Hi (Val.Den) - 1;
 
-      --  For based numbers, just subtract the decimal exponent from the
-      --  low estimate of the number of digits in the numerator and subtract
-      --  one to accommodate possible round off errors for non-decimal
-      --  bases. For example:
+      --  For based numbers, get the minimum number of digits in the numerator
+      --  minus one and the either exact or ceil value of the decimal exponent
+      --  of the denominator, and subtract. For example:
 
-      --     1_500_000 / 10**4 = 1.50E-2
+      --      321 / 10**3 = 3.21E-1
+      --      435 / 5**7  = 5.57E-3
 
-      else -- Val.Rbase /= 0
-         return UI_Decimal_Digits_Lo (Val.Num) -
-                Equivalent_Decimal_Exponent (Val) - 1;
+      else
+         declare
+            E : Int;
+
+         begin
+            if Val.Rbase = 10 then
+               if UI_Is_In_Int_Range (Val.Den) then
+                  E := UI_To_Int (Val.Den);
+               elsif Val.Den < 0 then
+                  return Int'Last; -- Low estimate
+               else
+                  return Int'First; -- Saturation to lowest exponent
+               end if;
+
+            else
+               E := Equivalent_Decimal_Exponent (Val);
+               if E > 0 then
+                  E := E + 1;
+               end if;
+            end if;
+
+            return UI_Decimal_Digits_Lo (Val.Num) - 1 - E;
+         end;
       end if;
    end Decimal_Exponent_Lo;
 
@@ -240,29 +267,50 @@ package body Urealp is
 
    function Equivalent_Decimal_Exponent (U : Ureal_Entry) return Int is
 
-      --  The following table is a table of logs to the base 10
+      type Ratio is record
+         Num : Nat;
+         Den : Nat;
+      end record;
 
-      Logs : constant array (Nat range 1 .. 16) of Long_Float := (
-                1 => 0.000000000000000,
-                2 => 0.301029995663981,
-                3 => 0.477121254719662,
-                4 => 0.602059991327962,
-                5 => 0.698970004336019,
-                6 => 0.778151250383644,
-                7 => 0.845098040014257,
-                8 => 0.903089986991944,
-                9 => 0.954242509439325,
-               10 => 1.000000000000000,
-               11 => 1.041392685158230,
-               12 => 1.079181246047620,
-               13 => 1.113943352306840,
-               14 => 1.146128035678240,
-               15 => 1.176091259055680,
-               16 => 1.204119982655920);
+      --  The following table is a table of logs to the base 10. All values
+      --  have at least 15 digits of precision, and do not exceed the true
+      --  value. To avoid the use of floating point, and as a result potential
+      --  target dependency, each entry is represented as a fraction of two
+      --  integers.
+
+      Logs : constant array (Nat range 1 .. 16) of Ratio :=
+        (1 => (Num =>           0, Den =>            1),  -- 0
+         2 => (Num =>  15_392_313, Den =>   51_132_157),  -- 0.301029995663981
+         3 => (Num => 731_111_920, Den => 1532_339_867),  -- 0.477121254719662
+         4 => (Num =>  30_784_626, Den =>   51_132_157),  -- 0.602059991327962
+         5 => (Num => 111_488_153, Den =>  159_503_487),  -- 0.698970004336018
+         6 => (Num =>  84_253_929, Den =>  108_274_489),  -- 0.778151250383643
+         7 => (Num =>  35_275_468, Den =>   41_741_273),  -- 0.845098040014256
+         8 => (Num =>  46_176_939, Den =>   51_132_157),  -- 0.903089986991943
+         9 => (Num => 417_620_173, Den =>  437_645_744),  -- 0.954242509439324
+        10 => (Num =>           1, Den =>            1),  -- 1.000000000000000
+        11 => (Num => 136_507_510, Den =>  131_081_687),  -- 1.041392685158225
+        12 => (Num =>  26_797_783, Den =>   24_831_587),  -- 1.079181246047624
+        13 => (Num =>  73_333_297, Den =>   65_832_160),  -- 1.113943352306836
+        14 => (Num => 102_941_258, Den =>   89_816_543),  -- 1.146128035678238
+        15 => (Num =>  53_385_559, Den =>   45_392_361),  -- 1.176091259055681
+        16 => (Num =>  78_897_839, Den =>   65_523_237)); -- 1.204119982655924
+
+      function Scale (X : Uint; R : Ratio) return Int;
+      --  Compute the value of X scaled by R
+
+      -----------
+      -- Scale --
+      -----------
+
+      function Scale (X : Uint; R : Ratio) return Int is
+      begin
+         return UI_To_Int (X * R.Num / R.Den);
+      end Scale;
 
    begin
       pragma Assert (U.Rbase /= 0);
-      return Int (Long_Float (UI_To_Int (U.Den)) * Logs (U.Rbase));
+      return Scale (U.Den, Logs (U.Rbase));
    end Equivalent_Decimal_Exponent;
 
    ----------------
@@ -272,20 +320,28 @@ package body Urealp is
    procedure Initialize is
    begin
       Ureals.Init;
-      UR_0       := UR_From_Components (Uint_0, Uint_1,         0, False);
-      UR_M_0     := UR_From_Components (Uint_0, Uint_1,         0, True);
-      UR_Half    := UR_From_Components (Uint_1, Uint_1,         2, False);
-      UR_Tenth   := UR_From_Components (Uint_1, Uint_1,        10, False);
-      UR_1       := UR_From_Components (Uint_1, Uint_1,         0, False);
-      UR_2       := UR_From_Components (Uint_1, Uint_Minus_1,   2, False);
-      UR_10      := UR_From_Components (Uint_1, Uint_Minus_1,  10, False);
-      UR_10_36   := UR_From_Components (Uint_1, Uint_Minus_36, 10, False);
-      UR_M_10_36 := UR_From_Components (Uint_1, Uint_Minus_36, 10, True);
-      UR_100     := UR_From_Components (Uint_1, Uint_Minus_2,  10, False);
-      UR_2_128   := UR_From_Components (Uint_1, Uint_Minus_128, 2, False);
-      UR_2_M_128 := UR_From_Components (Uint_1, Uint_128,       2, False);
-      UR_2_80    := UR_From_Components (Uint_1, Uint_Minus_80,  2, False);
-      UR_2_M_80  := UR_From_Components (Uint_1, Uint_80,        2, False);
+      UR_0         := UR_From_Components (Uint_0, Uint_1,         0, False);
+      UR_M_0       := UR_From_Components (Uint_0, Uint_1,         0, True);
+      UR_Half      := UR_From_Components (Uint_1, Uint_1,         2, False);
+      UR_Tenth     := UR_From_Components (Uint_1, Uint_1,        10, False);
+      UR_1         := UR_From_Components (Uint_1, Uint_1,         0, False);
+      UR_2         := UR_From_Components (Uint_1, Uint_Minus_1,   2, False);
+      UR_10        := UR_From_Components (Uint_1, Uint_Minus_1,  10, False);
+      UR_2_10_18   := UR_From_Components (Uint_2, Uint_Minus_18, 10, False);
+      UR_9_10_36   := UR_From_Components (Uint_9, Uint_Minus_36, 10, False);
+      UR_10_76     := UR_From_Components (Uint_1, Uint_Minus_76, 10, False);
+      UR_M_2_10_18 := UR_From_Components (Uint_2, Uint_Minus_18, 10, True);
+      UR_M_9_10_36 := UR_From_Components (Uint_9, Uint_Minus_36, 10, True);
+      UR_M_10_76   := UR_From_Components (Uint_1, Uint_Minus_76, 10, True);
+      UR_100       := UR_From_Components (Uint_1, Uint_Minus_2,  10, False);
+      UR_2_127     := UR_From_Components (Uint_1, Uint_Minus_127, 2, False);
+      UR_2_M_127   := UR_From_Components (Uint_1, Uint_127,       2, False);
+      UR_2_128     := UR_From_Components (Uint_1, Uint_Minus_128, 2, False);
+      UR_2_M_128   := UR_From_Components (Uint_1, Uint_128,       2, False);
+      UR_2_31      := UR_From_Components (Uint_1, Uint_Minus_31,  2, False);
+      UR_2_63      := UR_From_Components (Uint_1, Uint_Minus_63,  2, False);
+      UR_2_80      := UR_From_Components (Uint_1, Uint_Minus_80,  2, False);
+      UR_2_M_80    := UR_From_Components (Uint_1, Uint_80,        2, False);
    end Initialize;
 
    ----------------
@@ -344,7 +400,7 @@ package body Urealp is
       Tmp : Uint;
       Num : Uint;
       Den : Uint;
-      M   : constant Uintp.Save_Mark := Uintp.Mark;
+      M   : constant Uintp.Save_Mark := Mark;
 
    begin
       --  Start by setting J to the greatest of the absolute values of the
@@ -451,51 +507,14 @@ package body Urealp is
       return Ureals.Last;
    end Store_Ureal;
 
-   ---------------
-   -- Tree_Read --
-   ---------------
+   ----------------------------
+   -- Store_Ureal_Normalized --
+   ----------------------------
 
-   procedure Tree_Read is
+   function Store_Ureal_Normalized (Val : Ureal_Entry) return Ureal is
    begin
-      pragma Assert (Num_Ureal_Constants = 10);
-
-      Ureals.Tree_Read;
-      Tree_Read_Int (Int (UR_0));
-      Tree_Read_Int (Int (UR_M_0));
-      Tree_Read_Int (Int (UR_Tenth));
-      Tree_Read_Int (Int (UR_Half));
-      Tree_Read_Int (Int (UR_1));
-      Tree_Read_Int (Int (UR_2));
-      Tree_Read_Int (Int (UR_10));
-      Tree_Read_Int (Int (UR_100));
-      Tree_Read_Int (Int (UR_2_128));
-      Tree_Read_Int (Int (UR_2_M_128));
-
-      --  Clear the normalization cache
-
-      Normalized_Real := No_Ureal;
-   end Tree_Read;
-
-   ----------------
-   -- Tree_Write --
-   ----------------
-
-   procedure Tree_Write is
-   begin
-      pragma Assert (Num_Ureal_Constants = 10);
-
-      Ureals.Tree_Write;
-      Tree_Write_Int (Int (UR_0));
-      Tree_Write_Int (Int (UR_M_0));
-      Tree_Write_Int (Int (UR_Tenth));
-      Tree_Write_Int (Int (UR_Half));
-      Tree_Write_Int (Int (UR_1));
-      Tree_Write_Int (Int (UR_2));
-      Tree_Write_Int (Int (UR_10));
-      Tree_Write_Int (Int (UR_100));
-      Tree_Write_Int (Int (UR_2_128));
-      Tree_Write_Int (Int (UR_2_M_128));
-   end Tree_Write;
+      return Store_Ureal (Normalize (Val));
+   end Store_Ureal_Normalized;
 
    ------------
    -- UR_Abs --
@@ -505,11 +524,11 @@ package body Urealp is
       Val : constant Ureal_Entry := Ureals.Table (Real);
 
    begin
-      return Store_Ureal (
-               (Num      => Val.Num,
-                Den      => Val.Den,
-                Rbase    => Val.Rbase,
-                Negative => False));
+      return Store_Ureal
+               ((Num      => Val.Num,
+                 Den      => Val.Den,
+                 Rbase    => Val.Rbase,
+                 Negative => False));
    end UR_Abs;
 
    ------------
@@ -529,16 +548,17 @@ package body Urealp is
    function UR_Add (Left : Ureal; Right : Ureal) return Ureal is
       Lval : Ureal_Entry := Ureals.Table (Left);
       Rval : Ureal_Entry := Ureals.Table (Right);
-
       Num  : Uint;
 
    begin
+      pragma Annotate (CodePeer, Modified, Lval);
+      pragma Annotate (CodePeer, Modified, Rval);
+
       --  Note, in the temporary Ureal_Entry values used in this procedure,
       --  we store the sign as the sign of the numerator (i.e. xxx.Num may
       --  be negative, even though in stored entries this can never be so)
 
       if Lval.Rbase /= 0 and then Lval.Rbase = Rval.Rbase then
-
          declare
             Opd_Min, Opd_Max   : Ureal_Entry;
             Exp_Min, Exp_Max   : Uint;
@@ -568,18 +588,18 @@ package body Urealp is
               Opd_Min.Num * Lval.Rbase ** (Exp_Max - Exp_Min) + Opd_Max.Num;
 
             if Num = 0 then
-               return Store_Ureal (
-                        (Num      => Uint_0,
-                         Den      => Uint_1,
-                         Rbase    => 0,
-                         Negative => Lval.Negative));
+               return Store_Ureal
+                        ((Num      => Uint_0,
+                          Den      => Uint_1,
+                          Rbase    => 0,
+                          Negative => Lval.Negative));
 
             else
-               return Store_Ureal (
-                        (Num      => abs Num,
-                         Den      => Exp_Max,
-                         Rbase    => Lval.Rbase,
-                         Negative => (Num < 0)));
+               return Store_Ureal
+                        ((Num      => abs Num,
+                          Den      => Exp_Max,
+                          Rbase    => Lval.Rbase,
+                          Negative => (Num < 0)));
             end if;
          end;
 
@@ -600,19 +620,18 @@ package body Urealp is
             Num := (Ln.Num * Rn.Den) + (Rn.Num * Ln.Den);
 
             if Num = 0 then
-               return Store_Ureal (
-                        (Num      => Uint_0,
-                         Den      => Uint_1,
-                         Rbase    => 0,
-                         Negative => Lval.Negative));
+               return Store_Ureal
+                        ((Num      => Uint_0,
+                          Den      => Uint_1,
+                          Rbase    => 0,
+                          Negative => Lval.Negative));
 
             else
-               return Store_Ureal (
-                        Normalize (
-                          (Num      => abs Num,
-                           Den      => Ln.Den * Rn.Den,
-                           Rbase    => 0,
-                           Negative => (Num < 0))));
+               return Store_Ureal_Normalized
+                        ((Num      => abs Num,
+                          Den      => Ln.Den * Rn.Den,
+                          Rbase    => 0,
+                          Negative => (Num < 0)));
             end if;
          end;
       end if;
@@ -624,7 +643,6 @@ package body Urealp is
 
    function UR_Ceiling (Real : Ureal) return Uint is
       Val : constant Ureal_Entry := Normalize (Ureals.Table (Real));
-
    begin
       if Val.Negative then
          return UI_Negate (Val.Num / Val.Den);
@@ -653,59 +671,56 @@ package body Urealp is
       Rneg : constant Boolean     := Rval.Negative xor Lval.Negative;
 
    begin
+      pragma Annotate (CodePeer, Modified, Lval);
+      pragma Annotate (CodePeer, Modified, Rval);
       pragma Assert (Rval.Num /= Uint_0);
 
       if Lval.Rbase = 0 then
-
          if Rval.Rbase = 0 then
-            return Store_Ureal (
-                     Normalize (
-                       (Num      => Lval.Num * Rval.Den,
-                        Den      => Lval.Den * Rval.Num,
-                        Rbase    => 0,
-                        Negative => Rneg)));
+            return Store_Ureal_Normalized
+                     ((Num      => Lval.Num * Rval.Den,
+                       Den      => Lval.Den * Rval.Num,
+                       Rbase    => 0,
+                       Negative => Rneg));
 
          elsif Is_Integer (Lval.Num, Rval.Num * Lval.Den) then
-            return Store_Ureal (
-                     (Num      => Lval.Num / (Rval.Num * Lval.Den),
-                      Den      => (-Rval.Den),
-                      Rbase    => Rval.Rbase,
-                      Negative => Rneg));
+            return Store_Ureal
+                     ((Num      => Lval.Num / (Rval.Num * Lval.Den),
+                       Den      => (-Rval.Den),
+                       Rbase    => Rval.Rbase,
+                       Negative => Rneg));
 
          elsif Rval.Den < 0 then
-            return Store_Ureal (
-                     Normalize (
-                       (Num      => Lval.Num,
-                        Den      => Rval.Rbase ** (-Rval.Den) *
-                                    Rval.Num *
-                                    Lval.Den,
-                        Rbase    => 0,
-                        Negative => Rneg)));
+            return Store_Ureal_Normalized
+                     ((Num      => Lval.Num,
+                       Den      => Rval.Rbase ** (-Rval.Den) *
+                                   Rval.Num *
+                                   Lval.Den,
+                       Rbase    => 0,
+                       Negative => Rneg));
 
          else
-            return Store_Ureal (
-                     Normalize (
-                       (Num      => Lval.Num * Rval.Rbase ** Rval.Den,
-                        Den      => Rval.Num * Lval.Den,
-                        Rbase    => 0,
-                        Negative => Rneg)));
+            return Store_Ureal_Normalized
+                     ((Num      => Lval.Num * Rval.Rbase ** Rval.Den,
+                       Den      => Rval.Num * Lval.Den,
+                       Rbase    => 0,
+                       Negative => Rneg));
          end if;
 
       elsif Is_Integer (Lval.Num, Rval.Num) then
-
          if Rval.Rbase = Lval.Rbase then
-            return Store_Ureal (
-                     (Num      => Lval.Num / Rval.Num,
-                      Den      => Lval.Den - Rval.Den,
-                      Rbase    => Lval.Rbase,
-                      Negative => Rneg));
+            return Store_Ureal
+                     ((Num      => Lval.Num / Rval.Num,
+                       Den      => Lval.Den - Rval.Den,
+                       Rbase    => Lval.Rbase,
+                       Negative => Rneg));
 
          elsif Rval.Rbase = 0 then
-            return Store_Ureal (
-                     (Num      => (Lval.Num / Rval.Num) * Rval.Den,
-                      Den      => Lval.Den,
-                      Rbase    => Lval.Rbase,
-                      Negative => Rneg));
+            return Store_Ureal
+                     ((Num      => (Lval.Num / Rval.Num) * Rval.Den,
+                       Den      => Lval.Den,
+                       Rbase    => Lval.Rbase,
+                       Negative => Rneg));
 
          elsif Rval.Den < 0 then
             declare
@@ -721,20 +736,20 @@ package body Urealp is
                          (Rval.Rbase ** (-Rval.Den));
                end if;
 
-               return Store_Ureal (
-                        (Num      => Num,
-                         Den      => Den,
-                         Rbase    => 0,
-                         Negative => Rneg));
+               return Store_Ureal
+                        ((Num      => Num,
+                          Den      => Den,
+                          Rbase    => 0,
+                          Negative => Rneg));
             end;
 
          else
-            return Store_Ureal (
-                     (Num      => (Lval.Num / Rval.Num) *
-                                  (Rval.Rbase ** Rval.Den),
-                      Den      => Lval.Den,
-                      Rbase    => Lval.Rbase,
-                      Negative => Rneg));
+            return Store_Ureal
+                     ((Num      => (Lval.Num / Rval.Num) *
+                                   (Rval.Rbase ** Rval.Den),
+                       Den      => Lval.Den,
+                       Rbase    => Lval.Rbase,
+                       Negative => Rneg));
          end if;
 
       else
@@ -745,7 +760,6 @@ package body Urealp is
             if Lval.Den < 0 then
                Num := Lval.Num * (Lval.Rbase ** (-Lval.Den));
                Den := Rval.Num;
-
             else
                Num := Lval.Num;
                Den := Rval.Num * (Lval.Rbase ** Lval.Den);
@@ -762,12 +776,11 @@ package body Urealp is
                Num := Num * Rval.Den;
             end if;
 
-            return Store_Ureal (
-                     Normalize (
-                       (Num      => Num,
-                        Den      => Den,
-                        Rbase    => 0,
-                        Negative => Rneg)));
+            return Store_Ureal_Normalized
+                     ((Num      => Num,
+                       Den      => Den,
+                       Rbase    => 0,
+                       Negative => Rneg));
          end;
       end if;
    end UR_Div;
@@ -814,11 +827,11 @@ package body Urealp is
       if IBas <= 16
         and then UR_From_Uint (IBas) = Bas
       then
-         return Store_Ureal (
-                 (Num      => Uint_1,
-                  Den      => -N,
-                  Rbase    => UI_To_Int (UR_Trunc (Bas)),
-                  Negative => Neg));
+         return Store_Ureal
+                  ((Num      => Uint_1,
+                    Den      => -N,
+                    Rbase    => UI_To_Int (IBas),
+                    Negative => Neg));
 
       --  If the exponent is negative then we raise the numerator and the
       --  denominator (after normalization) to the absolute value of the
@@ -829,11 +842,11 @@ package body Urealp is
          pragma Assert (Val.Num /= 0);
          Val := Normalize (Val);
 
-         return Store_Ureal (
-                 (Num      => Val.Den ** X,
-                  Den      => Val.Num ** X,
-                  Rbase    => 0,
-                  Negative => Neg));
+         return Store_Ureal
+                  ((Num      => Val.Den ** X,
+                    Den      => Val.Num ** X,
+                    Rbase    => 0,
+                    Negative => Neg));
 
       --  If positive, we distinguish the case when the base is not zero, in
       --  which case the new denominator is just the product of the old one
@@ -842,21 +855,21 @@ package body Urealp is
       else
          if Val.Rbase /= 0 then
 
-            return Store_Ureal (
-                    (Num      => Val.Num ** X,
-                     Den      => Val.Den * X,
-                     Rbase    => Val.Rbase,
-                     Negative => Neg));
+            return Store_Ureal
+                     ((Num      => Val.Num ** X,
+                       Den      => Val.Den * X,
+                       Rbase    => Val.Rbase,
+                       Negative => Neg));
 
          --  And when the base is zero, in which case we exponentiate
          --  the old denominator.
 
          else
-            return Store_Ureal (
-                    (Num      => Val.Num ** X,
-                     Den      => Val.Den ** X,
-                     Rbase    => 0,
-                     Negative => Neg));
+            return Store_Ureal
+                     ((Num      => Val.Num ** X,
+                       Den      => Val.Den ** X,
+                       Rbase    => 0,
+                       Negative => Neg));
          end if;
       end if;
    end UR_Exponentiate;
@@ -867,7 +880,6 @@ package body Urealp is
 
    function UR_Floor (Real : Ureal) return Uint is
       Val : constant Ureal_Entry := Normalize (Ureals.Table (Real));
-
    begin
       if Val.Negative then
          return UI_Negate ((Val.Num + Val.Den - 1) / Val.Den);
@@ -888,11 +900,11 @@ package body Urealp is
       return     Ureal
    is
    begin
-      return Store_Ureal (
-               (Num      => Num,
-                Den      => Den,
-                Rbase    => Rbase,
-                Negative => Negative));
+      return Store_Ureal
+               ((Num      => Num,
+                 Den      => Den,
+                 Rbase    => Rbase,
+                 Negative => Negative));
    end UR_From_Components;
 
    ------------------
@@ -902,7 +914,7 @@ package body Urealp is
    function UR_From_Uint (UI : Uint) return Ureal is
    begin
       return UR_From_Components
-        (abs UI, Uint_1, Negative => (UI < 0));
+               (abs UI, Uint_1, Negative => (UI < 0));
    end UR_From_Uint;
 
    -----------
@@ -1095,67 +1107,62 @@ package body Urealp is
    begin
       if Lval.Rbase = 0 then
          if Rval.Rbase = 0 then
-            return Store_Ureal (
-                     Normalize (
-                        (Num      => Num,
-                         Den      => Lval.Den * Rval.Den,
-                         Rbase    => 0,
-                         Negative => Rneg)));
+            return Store_Ureal_Normalized
+                     ((Num      => Num,
+                       Den      => Lval.Den * Rval.Den,
+                       Rbase    => 0,
+                       Negative => Rneg));
 
          elsif Is_Integer (Num, Lval.Den) then
-            return Store_Ureal (
-                     (Num      => Num / Lval.Den,
-                      Den      => Rval.Den,
-                      Rbase    => Rval.Rbase,
-                      Negative => Rneg));
+            return Store_Ureal
+                     ((Num      => Num / Lval.Den,
+                       Den      => Rval.Den,
+                       Rbase    => Rval.Rbase,
+                       Negative => Rneg));
 
          elsif Rval.Den < 0 then
-            return Store_Ureal (
-                     Normalize (
-                       (Num      => Num * (Rval.Rbase ** (-Rval.Den)),
-                        Den      => Lval.Den,
-                        Rbase    => 0,
-                        Negative => Rneg)));
+            return Store_Ureal_Normalized
+                     ((Num      => Num * (Rval.Rbase ** (-Rval.Den)),
+                       Den      => Lval.Den,
+                       Rbase    => 0,
+                       Negative => Rneg));
 
          else
-            return Store_Ureal (
-                     Normalize (
-                       (Num      => Num,
-                        Den      => Lval.Den * (Rval.Rbase ** Rval.Den),
-                        Rbase    => 0,
-                        Negative => Rneg)));
+            return Store_Ureal_Normalized
+                     ((Num      => Num,
+                       Den      => Lval.Den * (Rval.Rbase ** Rval.Den),
+                       Rbase    => 0,
+                       Negative => Rneg));
          end if;
 
       elsif Lval.Rbase = Rval.Rbase then
-         return Store_Ureal (
-                  (Num      => Num,
-                   Den      => Lval.Den + Rval.Den,
-                   Rbase    => Lval.Rbase,
-                   Negative => Rneg));
+         return Store_Ureal
+                  ((Num      => Num,
+                    Den      => Lval.Den + Rval.Den,
+                    Rbase    => Lval.Rbase,
+                    Negative => Rneg));
 
       elsif Rval.Rbase = 0 then
          if Is_Integer (Num, Rval.Den) then
-            return Store_Ureal (
-                     (Num      => Num / Rval.Den,
-                      Den      => Lval.Den,
-                      Rbase    => Lval.Rbase,
-                      Negative => Rneg));
+            return Store_Ureal
+                     ((Num      => Num / Rval.Den,
+                       Den      => Lval.Den,
+                       Rbase    => Lval.Rbase,
+                       Negative => Rneg));
 
          elsif Lval.Den < 0 then
-            return Store_Ureal (
-                     Normalize (
-                       (Num      => Num * (Lval.Rbase ** (-Lval.Den)),
-                        Den      => Rval.Den,
-                        Rbase    => 0,
-                        Negative => Rneg)));
+            return Store_Ureal_Normalized
+                     ((Num      => Num * (Lval.Rbase ** (-Lval.Den)),
+                       Den      => Rval.Den,
+                       Rbase    => 0,
+                       Negative => Rneg));
 
          else
-            return Store_Ureal (
-                     Normalize (
-                       (Num      => Num,
-                        Den      => Rval.Den * (Lval.Rbase ** Lval.Den),
-                        Rbase    => 0,
-                        Negative => Rneg)));
+            return Store_Ureal_Normalized
+                     ((Num      => Num,
+                       Den      => Rval.Den * (Lval.Rbase ** Lval.Den),
+                       Rbase    => 0,
+                       Negative => Rneg));
          end if;
 
       else
@@ -1173,12 +1180,11 @@ package body Urealp is
             Den := Den * (Rval.Rbase ** Rval.Den);
          end if;
 
-         return Store_Ureal (
-                  Normalize (
-                    (Num      => Num,
-                     Den      => Den,
-                     Rbase    => 0,
-                     Negative => Rneg)));
+         return Store_Ureal_Normalized
+                  ((Num      => Num,
+                    Den      => Den,
+                    Rbase    => 0,
+                    Negative => Rneg));
       end if;
    end UR_Mul;
 
@@ -1228,8 +1234,8 @@ package body Urealp is
             else
                Result :=
                   Rval.Negative /= Lval.Negative
-                   or else Rval.Num /= Lval.Num
-                   or else Rval.Den /= Lval.Den;
+                    or else Rval.Num /= Lval.Num
+                    or else Rval.Den /= Lval.Den;
                Release (Imrk);
                Release (Rmrk);
                return Result;
@@ -1243,12 +1249,13 @@ package body Urealp is
    ---------------
 
    function UR_Negate (Real : Ureal) return Ureal is
+      Val : constant Ureal_Entry := Ureals.Table (Real);
    begin
-      return Store_Ureal (
-               (Num      => Ureals.Table (Real).Num,
-                Den      => Ureals.Table (Real).Den,
-                Rbase    => Ureals.Table (Real).Rbase,
-                Negative => not Ureals.Table (Real).Negative));
+      return Store_Ureal
+               ((Num      => Val.Num,
+                 Den      => Val.Den,
+                 Rbase    => Val.Rbase,
+                 Negative => not Val.Negative));
    end UR_Negate;
 
    ------------
@@ -1294,7 +1301,6 @@ package body Urealp is
 
    function UR_Trunc (Real : Ureal) return Uint is
       Val : constant Ureal_Entry := Normalize (Ureals.Table (Real));
-
    begin
       if Val.Negative then
          return -(Val.Num / Val.Den);
@@ -1307,86 +1313,266 @@ package body Urealp is
    -- UR_Write --
    --------------
 
-   procedure UR_Write (Real : Ureal) is
+   procedure UR_Write (Real : Ureal; Brackets : Boolean := False) is
       Val : constant Ureal_Entry := Ureals.Table (Real);
+      T   : Uint;
 
    begin
       --  If value is negative, we precede the constant by a minus sign
-      --  and add an extra layer of parentheses on the outside since the
-      --  minus sign is part of the value, not a negation operator.
 
       if Val.Negative then
-         Write_Str ("(-");
+         Write_Char ('-');
       end if;
 
-      --  Constants in base 10 can be written in normal Ada literal style
+      --  Zero is zero
 
-      if Val.Rbase = 10 then
-         UI_Write (Val.Num / 10);
-         Write_Char ('.');
-         UI_Write (Val.Num mod 10);
+      if Val.Num = 0 then
+         Write_Str ("0.0");
 
-         if Val.Den /= 0 then
-            Write_Char ('E');
-            UI_Write (1 - Val.Den);
-         end if;
+      --  For constants with a denominator of zero, the value is simply the
+      --  numerator value, since we are dividing by base**0, which is 1.
 
-      --  Constants in a base other than 10 can still be easily written
-      --  in normal Ada literal style if the numerator is one.
-
-      elsif Val.Rbase /= 0 and then Val.Num = 1 then
-         Write_Int (Val.Rbase);
-         Write_Str ("#1.0#E");
-         UI_Write (-Val.Den);
-
-      --  Other constants with a base other than 10 are written using one
-      --  of the following forms, depending on the sign of the number
-      --  and the sign of the exponent (= minus denominator value)
-
-      --    (numerator.0*base**exponent)
-      --    (numerator.0*base**(-exponent))
-
-      elsif Val.Rbase /= 0 then
-         Write_Char ('(');
-         UI_Write (Val.Num, Decimal);
-         Write_Str (".0*");
-         Write_Int (Val.Rbase);
-         Write_Str ("**");
-
-         if Val.Den <= 0 then
-            UI_Write (-Val.Den, Decimal);
-
-         else
-            Write_Str ("(-");
-            UI_Write (Val.Den, Decimal);
-            Write_Char (')');
-         end if;
-
-         Write_Char (')');
-
-      --  Rational constants with a denominator of 1 can be written as
-      --  a real literal for the numerator integer.
-
-      elsif Val.Den = 1 then
+      elsif Val.Den = 0 then
          UI_Write (Val.Num, Decimal);
          Write_Str (".0");
 
-      --  Non-based (rational) constants are written in (num/den) style
+      --  Small powers of 2 get written in decimal fixed-point format
+
+      elsif Val.Rbase = 2
+        and then Val.Den <= 3
+        and then Val.Den >= -16
+      then
+         if Val.Den = 1 then
+            T := Val.Num * (10 / 2);
+            UI_Write (T / 10, Decimal);
+            Write_Char ('.');
+            UI_Write (T mod 10, Decimal);
+
+         elsif Val.Den = 2 then
+            T := Val.Num * (100 / 4);
+            UI_Write (T / 100, Decimal);
+            Write_Char ('.');
+            UI_Write (T mod 100 / 10, Decimal);
+
+            if T mod 10 /= 0 then
+               UI_Write (T mod 10, Decimal);
+            end if;
+
+         elsif Val.Den = 3 then
+            T := Val.Num * (1000 / 8);
+            UI_Write (T / 1000, Decimal);
+            Write_Char ('.');
+            UI_Write (T mod 1000 / 100, Decimal);
+
+            if T mod 100 /= 0 then
+               UI_Write (T mod 100 / 10, Decimal);
+
+               if T mod 10 /= 0 then
+                  UI_Write (T mod 10, Decimal);
+               end if;
+            end if;
+
+         else
+            UI_Write (Val.Num * (Uint_2 ** (-Val.Den)), Decimal);
+            Write_Str (".0");
+         end if;
+
+      --  Constants in base 10 or 16 can be written in normal Ada literal
+      --  style, as long as they fit in the UI_Image_Buffer. Using hexadecimal
+      --  notation, 4 bytes are required for the 16# # part, and every fifth
+      --  character is an underscore. So, a buffer of size N has room for
+      --     ((N - 4) - (N - 4) / 5) * 4 bits,
+      --  or at least
+      --     N * 16 / 5 - 12 bits.
+
+      elsif (Val.Rbase = 10 or else Val.Rbase = 16)
+        and then Num_Bits (Val.Num) < UI_Image_Buffer'Length * 16 / 5 - 12
+      then
+         pragma Assert (Val.Den /= 0);
+
+         --  Use fixed-point format for small scaling values
+
+         if (Val.Rbase = 10 and then Val.Den < 0 and then Val.Den > -3)
+              or else (Val.Rbase = 16 and then Val.Den = -1)
+         then
+            UI_Write (Val.Num * Val.Rbase**(-Val.Den), Decimal);
+            Write_Str (".0");
+
+         --  Write hexadecimal constants in exponential notation with a zero
+         --  unit digit. This matches the Ada canonical form for floating point
+         --  numbers, and also ensures that the underscores end up in the
+         --  correct place.
+
+         elsif Val.Rbase = 16 then
+            UI_Image (Val.Num, Hex);
+            pragma Assert (Val.Rbase = 16);
+
+            Write_Str ("16#0.");
+            Write_Str (UI_Image_Buffer (4 .. UI_Image_Length));
+
+            --  For exponent, exclude 16# # and underscores from length
+
+            UI_Image_Length := UI_Image_Length - 4;
+            UI_Image_Length := UI_Image_Length - UI_Image_Length / 5;
+
+            Write_Char ('E');
+            UI_Write (Int (UI_Image_Length) - Val.Den, Decimal);
+
+         elsif Val.Den = 1 then
+            UI_Write (Val.Num / 10, Decimal);
+            Write_Char ('.');
+            UI_Write (Val.Num mod 10, Decimal);
+
+         elsif Val.Den = 2 then
+            UI_Write (Val.Num / 100, Decimal);
+            Write_Char ('.');
+            UI_Write (Val.Num / 10 mod 10, Decimal);
+            UI_Write (Val.Num mod 10, Decimal);
+
+         --  Else use decimal exponential format
+
+         else
+            --  Write decimal constants with a non-zero unit digit. This
+            --  matches usual scientific notation.
+
+            UI_Image (Val.Num, Decimal);
+            Write_Char (UI_Image_Buffer (1));
+            Write_Char ('.');
+
+            if UI_Image_Length = 1 then
+               Write_Char ('0');
+            else
+               Write_Str (UI_Image_Buffer (2 .. UI_Image_Length));
+            end if;
+
+            Write_Char ('E');
+            UI_Write (Int (UI_Image_Length - 1) - Val.Den, Decimal);
+         end if;
+
+      --  Other constants with a base other than 10 are written using one of
+      --  the following forms, depending on the sign of the number and the
+      --  sign of the exponent (= minus denominator value). See that we are
+      --  replacing the division by a multiplication (updating accordingly the
+      --  sign of the exponent) to generate an expression whose computation
+      --  does not cause a division by 0 when base**exponent is very small.
+
+      --    numerator.0*base**exponent
+      --    numerator.0*base**-exponent
+
+      --  And of course an exponent of 0 can be omitted.
+
+      elsif Val.Rbase /= 0 then
+         if Brackets then
+            Write_Char ('[');
+         end if;
+
+         UI_Write (Val.Num, Decimal);
+         Write_Str (".0");
+
+         if Val.Den /= 0 then
+            Write_Char ('*');
+            Write_Int (Val.Rbase);
+            Write_Str ("**");
+
+            if Val.Den <= 0 then
+               UI_Write (-Val.Den, Decimal);
+            else
+               Write_Str ("(-");
+               UI_Write (Val.Den, Decimal);
+               Write_Char (')');
+            end if;
+         end if;
+
+         if Brackets then
+            Write_Char (']');
+         end if;
+
+      --  Rationals where numerator is divisible by denominator can be output
+      --  as literals after we do the division. This includes the common case
+      --  where the denominator is 1.
+
+      elsif Val.Num mod Val.Den = 0 then
+         UI_Write (Val.Num / Val.Den, Decimal);
+         Write_Str (".0");
+
+      --  Other non-based (rational) constants are written in num/den style
 
       else
-         Write_Char ('(');
+         if Brackets then
+            Write_Char ('[');
+         end if;
+
          UI_Write (Val.Num, Decimal);
          Write_Str (".0/");
          UI_Write (Val.Den, Decimal);
-         Write_Str (".0)");
-      end if;
+         Write_Str (".0");
 
-      --  Add trailing paren for negative values
-
-      if Val.Negative then
-         Write_Char (')');
+         if Brackets then
+            Write_Char (']');
+         end if;
       end if;
    end UR_Write;
+
+   ----------------------
+   -- UR_Write_To_JSON --
+   ----------------------
+
+   --  We defer to the implementation of UR_Write for values that are naturally
+   --  written in a JSON compatible format and write a fraction for the others.
+
+   procedure UR_Write_To_JSON (Real : Ureal) is
+      Val : constant Ureal_Entry := Ureals.Table (Real);
+
+      T : Ureal;
+
+   begin
+      --  Zero is zero
+
+      if Val.Num = 0 then
+         T := Real;
+
+      --  For constants with a denominator of zero, the value is simply the
+      --  numerator value, since we are dividing by base**0, which is 1.
+
+      elsif Val.Den = 0 then
+         T := Real;
+
+      --  Small powers of 2 get written in decimal fixed-point format
+
+      elsif Val.Rbase = 2
+        and then Val.Den <= 3
+        and then Val.Den >= -16
+      then
+         T := Real;
+
+      --  Constants in base 10 can be written in normal Ada literal style
+
+      elsif Val.Rbase = 10 then
+         T := Real;
+
+      --  Rationals where numerator is divisible by denominator can be output
+      --  as literals after we do the division. This includes the common case
+      --  where the denominator is 1.
+
+      elsif Val.Rbase = 0 and then Val.Num mod Val.Den = 0 then
+         T := Real;
+
+      --  Other non-based (rational) constants are written in num/den style
+
+      else
+         Write_Str ("{ ""code"": ""/"", ""operands"": [ ");
+         if Val.Negative then
+            Write_Char ('-');
+         end if;
+         UI_Write (Val.Num, Decimal);
+         Write_Str (".0, ");
+         UI_Write (Val.Den, Decimal);
+         Write_Str (".0 ] }");
+         return;
+      end if;
+
+      UR_Write (T);
+   end UR_Write_To_JSON;
 
    -------------
    -- Ureal_0 --
@@ -1433,14 +1619,50 @@ package body Urealp is
       return UR_100;
    end Ureal_100;
 
+   -------------------
+   -- Ureal_2_10_18 --
+   -------------------
+
+   function Ureal_2_10_18 return Ureal is
+   begin
+      return UR_2_10_18;
+   end Ureal_2_10_18;
+
+   -------------------
+   -- Ureal_9_10_36 --
+   -------------------
+
+   function Ureal_9_10_36 return Ureal is
+   begin
+      return UR_9_10_36;
+   end Ureal_9_10_36;
+
    -----------------
-   -- Ureal_10_36 --
+   -- Ureal_10_76 --
    -----------------
 
-   function Ureal_10_36 return Ureal is
+   function Ureal_10_76 return Ureal is
    begin
-      return UR_10_36;
-   end Ureal_10_36;
+      return UR_10_76;
+   end Ureal_10_76;
+
+   ----------------
+   -- Ureal_2_31 --
+   ----------------
+
+   function Ureal_2_31 return Ureal is
+   begin
+      return UR_2_31;
+   end Ureal_2_31;
+
+   ----------------
+   -- Ureal_2_63 --
+   ----------------
+
+   function Ureal_2_63 return Ureal is
+   begin
+      return UR_2_63;
+   end Ureal_2_63;
 
    ----------------
    -- Ureal_2_80 --
@@ -1450,6 +1672,15 @@ package body Urealp is
    begin
       return UR_2_80;
    end Ureal_2_80;
+
+   -----------------
+   -- Ureal_2_127 --
+   -----------------
+
+   function Ureal_2_127 return Ureal is
+   begin
+      return UR_2_127;
+   end Ureal_2_127;
 
    -----------------
    -- Ureal_2_128 --
@@ -1468,6 +1699,15 @@ package body Urealp is
    begin
       return UR_2_M_80;
    end Ureal_2_M_80;
+
+   -------------------
+   -- Ureal_2_M_127 --
+   -------------------
+
+   function Ureal_2_M_127 return Ureal is
+   begin
+      return UR_2_M_127;
+   end Ureal_2_M_127;
 
    -------------------
    -- Ureal_2_M_128 --
@@ -1496,14 +1736,32 @@ package body Urealp is
       return UR_M_0;
    end Ureal_M_0;
 
+   ---------------------
+   -- Ureal_M_2_10_18 --
+   ---------------------
+
+   function Ureal_M_2_10_18 return Ureal is
+   begin
+      return UR_M_2_10_18;
+   end Ureal_M_2_10_18;
+
+   ---------------------
+   -- Ureal_M_9_10_36 --
+   ---------------------
+
+   function Ureal_M_9_10_36 return Ureal is
+   begin
+      return UR_M_9_10_36;
+   end Ureal_M_9_10_36;
+
    -------------------
-   -- Ureal_M_10_36 --
+   -- Ureal_M_10_76 --
    -------------------
 
-   function Ureal_M_10_36 return Ureal is
+   function Ureal_M_10_76 return Ureal is
    begin
-      return UR_M_10_36;
-   end Ureal_M_10_36;
+      return UR_M_10_76;
+   end Ureal_M_10_76;
 
    -----------------
    -- Ureal_Tenth --

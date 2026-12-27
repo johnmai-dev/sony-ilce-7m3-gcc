@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 B o d y                                  --
 --                                                                          --
---          Copyright (C) 1998-2009, Free Software Foundation, Inc.         --
+--          Copyright (C) 1998-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -36,7 +36,7 @@ with GNAT.OS_Lib;                use GNAT.OS_Lib;
 with GNAT.Heap_Sort_G;
 with GNAT.Table;
 
-with Hostparm;
+with Osint;
 with Switch;                     use Switch;
 with Types;
 
@@ -45,11 +45,8 @@ procedure Gnatchop is
    Config_File_Name : constant String_Access := new String'("gnat.adc");
    --  The name of the file holding the GNAT configuration pragmas
 
-   Gcc : String_Access := new String'("gcc");
+   Gcc : String_Access := null;
    --  May be modified by switch --GCC=
-
-   Gcc_Set : Boolean := False;
-   --  True if a switch --GCC= is used
 
    Gnat_Cmd : String_Access;
    --  Command to execute the GNAT compiler
@@ -141,7 +138,7 @@ procedure Gnatchop is
       --  Line number from GNAT output line
 
       Offset : File_Offset;
-      --  Offset name from GNAT output line
+      --  Offset from GNAT output line
 
       SR_Present : Boolean;
       --  Set True if SR parameter present
@@ -209,10 +206,6 @@ procedure Gnatchop is
    procedure Error_Msg (Message : String; Warning : Boolean := False);
    --  Produce an error message on standard error output
 
-   procedure File_Time_Stamp (Name : C_File_Name; Time : OS_Time);
-   --  Given the name of a file or directory, Name, set the
-   --  time stamp. This function must be used for an unopened file.
-
    function Files_Exist return Boolean;
    --  Check Unit.Table for possible file names that already exist
    --  in the file system. Returns true if files exist, False otherwise
@@ -226,12 +219,6 @@ procedure Gnatchop is
    Maximum_File_Name_Length_String : constant String :=
                                        Integer'Image
                                          (Maximum_File_Name_Length);
-
-   function Locate_Executable
-     (Program_Name    : String;
-      Look_For_Prefix : Boolean := True) return String_Access;
-   --  Locate executable for given program name. This takes into account
-   --  the target-prefix of the current command, if Look_For_Prefix is True.
 
    subtype EOL_Length is Natural range 0 .. 2;
    --  Possible lengths of end of line sequence
@@ -260,27 +247,23 @@ procedure Gnatchop is
    procedure Parse_Offset_Info
      (Chop_File : File_Num;
       Source    : not null access String);
-   --  Parses the output of the compiler indicating the offsets
-   --  and names of the compilation units in Chop_File.
+   --  Parses the output of the compiler indicating the offsets and names of
+   --  the compilation units in Chop_File.
 
    procedure Parse_Token
      (Source    : not null access String;
       Ptr       : in out Positive;
       Token_Ptr : out Positive);
    --  Skips any separators and stores the start of the token in Token_Ptr.
-   --  Then stores the position of the next separator in Ptr.
-   --  On return Source (Token_Ptr .. Ptr - 1) is the token.
+   --  Then stores the position of the next separator in Ptr. On return
+   --  Source (Token_Ptr .. Ptr - 1) is the token.
 
    procedure Read_File
      (FD       : File_Descriptor;
       Contents : out String_Access;
       Success  : out Boolean);
-   --  Reads file associated with FS into the newly allocated
-   --  string Contents.
-   --  [VMS] Success is true iff the number of bytes read is less than or
-   --   equal to the file size.
-   --  [Other] Success is true iff the number of bytes read is equal to
-   --   the file size.
+   --  Reads file associated with FS into the newly allocated string Contents.
+   --  Success is true iff the number of bytes read is equal to the file size.
 
    function Report_Duplicate_Units return Boolean;
    --  Output messages about duplicate units in the input files in Unit.Table
@@ -301,17 +284,17 @@ procedure Gnatchop is
    --  Write all units that result from chopping the Input file
 
    procedure Write_Config_File (Input : File_Num; U : Unit_Num);
-   --  Call to write configuration pragmas (append them to gnat.adc)
-   --  Input is the file number for the chop file and U identifies the
-   --  unit entry for the configuration pragmas.
+   --  Call to write configuration pragmas (append them to gnat.adc). Input is
+   --  the file number for the chop file and U identifies the unit entry for
+   --  the configuration pragmas.
 
    function Get_Config_Pragmas
      (Input : File_Num;
       U     : Unit_Num) return String_Access;
-   --  Call to read configuration pragmas from given unit entry, and
-   --  return a buffer containing the pragmas to be appended to
-   --  following units. Input is the file number for the chop file and
-   --  U identifies the unit entry for the configuration pragmas.
+   --  Call to read configuration pragmas from given unit entry, and return a
+   --  buffer containing the pragmas to be appended to following units. Input
+   --  is the file number for the chop file and U identifies the unit entry for
+   --  the configuration pragmas.
 
    procedure Write_Source_Reference_Pragma
      (Info    : Unit_Info;
@@ -372,18 +355,6 @@ procedure Gnatchop is
       end if;
    end Error_Msg;
 
-   ---------------------
-   -- File_Time_Stamp --
-   ---------------------
-
-   procedure File_Time_Stamp (Name : C_File_Name; Time : OS_Time) is
-      procedure Set_File_Time (Name : C_File_Name; Time : OS_Time);
-      pragma Import (C, Set_File_Time, "__gnat_set_file_time_name");
-
-   begin
-      Set_File_Time (Name, Time);
-   end File_Time_Stamp;
-
    -----------------
    -- Files_Exist --
    -----------------
@@ -403,15 +374,8 @@ procedure Gnatchop is
 
             begin
                if Is_Writable_File (Info.File_Name.all) then
-                  if Hostparm.OpenVMS then
-                     Error_Msg
-                       (Info.File_Name.all
-                        & " already exists, use /OVERWRITE to overwrite");
-                  else
-                     Error_Msg (Info.File_Name.all
-                                 & " already exists, use -w to overwrite");
-                  end if;
-
+                  Error_Msg (Info.File_Name.all
+                              & " already exists, use -w to overwrite");
                   Exists := True;
                end if;
             end;
@@ -520,76 +484,6 @@ procedure Gnatchop is
           Unit.Table (Sorted_Units.Table (U + 1)).File_Name.all;
    end Is_Duplicated;
 
-   -----------------------
-   -- Locate_Executable --
-   -----------------------
-
-   function Locate_Executable
-     (Program_Name    : String;
-      Look_For_Prefix : Boolean := True) return String_Access
-   is
-      Gnatchop_Str    : constant String := "gnatchop";
-      Current_Command : constant String := Normalize_Pathname (Command_Name);
-      End_Of_Prefix   : Natural;
-      Start_Of_Prefix : Positive;
-      Start_Of_Suffix : Positive;
-      Result          : String_Access;
-
-   begin
-      Start_Of_Prefix := Current_Command'First;
-      Start_Of_Suffix := Current_Command'Last + 1;
-      End_Of_Prefix   := Start_Of_Prefix - 1;
-
-      if Look_For_Prefix then
-
-         --  Find Start_Of_Prefix
-
-         for J in reverse Current_Command'Range loop
-            if Current_Command (J) = '/'                 or else
-               Current_Command (J) = Directory_Separator or else
-               Current_Command (J) = ':'
-            then
-               Start_Of_Prefix := J + 1;
-               exit;
-            end if;
-         end loop;
-
-         --  Find End_Of_Prefix
-
-         for J in Start_Of_Prefix ..
-                  Current_Command'Last - Gnatchop_Str'Length + 1
-         loop
-            if Current_Command (J .. J + Gnatchop_Str'Length - 1) =
-                                                                  Gnatchop_Str
-            then
-               End_Of_Prefix := J - 1;
-               exit;
-            end if;
-         end loop;
-      end if;
-
-      if End_Of_Prefix > Current_Command'First then
-         Start_Of_Suffix := End_Of_Prefix + Gnatchop_Str'Length + 1;
-      end if;
-
-      declare
-         Command : constant String :=
-                     Current_Command (Start_Of_Prefix .. End_Of_Prefix)
-                       & Program_Name
-                       & Current_Command (Start_Of_Suffix ..
-                                          Current_Command'Last);
-      begin
-         Result := Locate_Exec_On_Path (Command);
-
-         if Result = null then
-            Error_Msg
-              (Command & ": installation problem, executable not found");
-         end if;
-      end;
-
-      return Result;
-   end Locate_Executable;
-
    ---------------
    -- Parse_EOL --
    ---------------
@@ -627,7 +521,7 @@ procedure Gnatchop is
       Chop_Name   : constant String_Access   := File.Table (Num).Name;
       Save_Stdout : constant File_Descriptor := dup (Standout);
       Offset_Name : Temp_File_Name;
-      Offset_FD   : File_Descriptor;
+      Offset_FD   : File_Descriptor := Invalid_FD;
       Buffer      : String_Access;
       Success     : Boolean;
       Failure     : exception;
@@ -713,10 +607,12 @@ procedure Gnatchop is
 
    exception
       when Failure | Types.Terminate_Program =>
-         Close (Offset_FD);
+         if Offset_FD /= Invalid_FD then
+            Close (Offset_FD);
+         end if;
+
          Delete_File (Offset_Name'Address, Success);
          return False;
-
    end Parse_File;
 
    -----------------------
@@ -747,7 +643,7 @@ procedure Gnatchop is
       begin
          Parse_Token (Source, Parse_Ptr, Token_Ptr);
 
-         if Source'Last  + 1 - Token_Ptr < Literal'Length
+         if Source'Last + 1 - Token_Ptr < Literal'Length
            or else
              Source (Token_Ptr .. Token_Ptr + Literal'Length - 1) /= Literal
          then
@@ -1004,13 +900,12 @@ procedure Gnatchop is
    is
       Length      : constant File_Offset := File_Offset (File_Length (FD));
       --  Include room for EOF char
-      Buffer      : constant String_Access := new String (1 .. Length + 1);
+      Buffer      : String_Access := new String (1 .. Length + 1);
 
       This_Read   : Integer;
       Read_Ptr    : File_Offset := 1;
 
    begin
-
       loop
          This_Read := Read (FD,
            A => Buffer (Read_Ptr)'Address,
@@ -1020,18 +915,20 @@ procedure Gnatchop is
       end loop;
 
       Buffer (Read_Ptr) := EOF;
-      Contents := new String (1 .. Read_Ptr);
-      Contents.all := Buffer (1 .. Read_Ptr);
 
-      --  Things aren't simple on VMS due to the plethora of file types and
-      --  organizations. It seems clear that there shouldn't be more bytes
-      --  read than are contained in the file though.
+      --  The following test can fail if there was an I/O error, in which case
+      --  Success will be set to False.
 
-      if Hostparm.OpenVMS then
-         Success := Read_Ptr <= Length + 1;
+      if Read_Ptr = Length then
+         Contents := Buffer;
+
       else
-         Success := Read_Ptr = Length + 1;
+         Contents := new String (1 .. Read_Ptr);
+         Contents.all := Buffer (1 .. Read_Ptr);
+         Free (Buffer);
       end if;
+
+      Success := Read_Ptr = Length + 1;
    end Read_File;
 
    ----------------------------
@@ -1088,12 +985,7 @@ procedure Gnatchop is
       end loop;
 
       if Duplicates and not Overwrite_Files then
-         if Hostparm.OpenVMS then
-            Put_Line
-              ("use /OVERWRITE to overwrite files and keep last version");
-         else
-            Put_Line ("use -w to overwrite files and keep last version");
-         end if;
+         Put_Line ("use -w to overwrite files and keep last version");
       end if;
 
       return Duplicates;
@@ -1118,8 +1010,8 @@ procedure Gnatchop is
                exit;
 
             when '-' =>
-               Gcc     := new String'(Parameter);
-               Gcc_Set := True;
+               Free (Gcc);
+               Gcc := new String'(Parameter);
 
             when 'c' =>
                Compilation_Mode := True;
@@ -1141,23 +1033,13 @@ procedure Gnatchop is
                   if Param.all /= "" then
                      for J in Param'Range loop
                         if Param (J) not in '0' .. '9' then
-                           if Hostparm.OpenVMS then
-                              Error_Msg ("/FILE_NAME_MAX_LENGTH=nnn" &
-                                         " requires numeric parameter");
-                           else
-                              Error_Msg ("-k# requires numeric parameter");
-                           end if;
-
+                           Error_Msg ("-k# requires numeric parameter");
                            return False;
                         end if;
                      end loop;
 
                   else
-                     if Hostparm.OpenVMS then
-                        Param := new String'("39");
-                     else
-                        Param := new String'("8");
-                     end if;
+                     Param := new String'("8");
                   end if;
 
                   Gnat_Args :=
@@ -1237,7 +1119,12 @@ procedure Gnatchop is
       --  At least one filename must be given
 
       elsif File.Last = 0 then
-         Usage;
+         if Argument_Count = 0 then
+            Usage;
+         else
+            Try_Help;
+         end if;
+
          return False;
 
       --  No directory given, set directory to null, so that we can just
@@ -1273,13 +1160,7 @@ procedure Gnatchop is
          return False;
 
       when Invalid_Parameter =>
-         if Hostparm.OpenVMS then
-            Error_Msg ("/FILE_NAME_MAX_LENGTH=nnn qualifier" &
-                       " requires numeric parameter");
-         else
-            Error_Msg ("-k switch requires numeric parameter");
-         end if;
-
+         Error_Msg ("-k switch requires numeric parameter");
          return False;
    end Scan_Arguments;
 
@@ -1361,6 +1242,9 @@ procedure Gnatchop is
          "[-r] [-p] [-q] [-v] [-w] [-x] [--GCC=xx] file [file ...] [dir]");
 
       New_Line;
+
+      Display_Usage_Version_And_Help;
+
       Put_Line
         ("  -c       compilation mode, configuration pragmas " &
          "follow RM rules");
@@ -1435,8 +1319,7 @@ procedure Gnatchop is
       Success : Boolean;
       TS_Time : OS_Time;
 
-      BOM_Present : Boolean;
-      BOM         : BOM_Kind;
+      BOM : BOM_Kind;
       --  Record presence of UTF8 BOM in input
 
    begin
@@ -1462,8 +1345,7 @@ procedure Gnatchop is
 
       --  Test for presence of BOM
 
-      Read_BOM (Buffer.all, BOM_Length, BOM, False);
-      BOM_Present := BOM /= Unknown;
+      Read_BOM (Buffer.all, BOM_Length, BOM, XML_Support => False);
 
       --  Only chop those units that come from this file
 
@@ -1473,7 +1355,7 @@ procedure Gnatchop is
               (Source    => Buffer,
                Num       => Unit_Number,
                TS_Time   => TS_Time,
-               Write_BOM => BOM_Present and then Unit_Number /= 1,
+               Write_BOM => BOM /= Unknown,
                Success   => Success);
             exit when not Success;
          end if;
@@ -1689,7 +1571,6 @@ procedure Gnatchop is
 
       declare
          E_Name      : constant String := OS_Name (1 .. O_Length);
-         C_Name      : aliased constant String := E_Name & ASCII.NUL;
          OS_Encoding : constant String := Encoding (1 .. E_Length);
          File        : Stream_IO.File_Type;
 
@@ -1725,6 +1606,13 @@ procedure Gnatchop is
             String'Write
               (Stream_IO.Stream (File),
                Source.all (Source'First .. Source'First + BOM_Length - 1));
+
+            --  The BOM is part of the first unit so do not write it twice
+
+            if Num = 1 then
+               Info.Offset := Info.Offset + BOM_Length;
+               Length := Length - BOM_Length;
+            end if;
          end if;
 
          --  Prepend configuration pragmas if necessary
@@ -1757,44 +1645,41 @@ procedure Gnatchop is
          Stream_IO.Close (File);
 
          if Preserve_Mode then
-            File_Time_Stamp (C_Name'Address, TS_Time);
+            Set_File_Last_Modify_Time_Stamp (E_Name, TS_Time);
          end if;
       end;
    end Write_Unit;
 
-      procedure Check_Version_And_Help is new Check_Version_And_Help_G (Usage);
+   procedure Check_Version_And_Help is new Check_Version_And_Help_G (Usage);
 
 --  Start of processing for gnatchop
 
 begin
    --  Add the directory where gnatchop is invoked in front of the path, if
-   --  gnatchop is invoked with directory information. Only do this if the
-   --  platform is not VMS, where the notion of path does not really exist.
+   --  gnatchop is invoked with directory information.
 
-   if not Hostparm.OpenVMS then
-      declare
-         Command : constant String := Command_Name;
+   declare
+      Command : constant String := Command_Name;
 
-      begin
-         for Index in reverse Command'Range loop
-            if Command (Index) = Directory_Separator then
-               declare
-                  Absolute_Dir : constant String :=
-                                   Normalize_Pathname
-                                     (Command (Command'First .. Index));
-                  PATH         : constant String :=
-                                   Absolute_Dir
-                                   & Path_Separator
-                                   & Getenv ("PATH").all;
-               begin
-                  Setenv ("PATH", PATH);
-               end;
+   begin
+      for Index in reverse Command'Range loop
+         if Command (Index) = Directory_Separator then
+            declare
+               Absolute_Dir : constant String :=
+                                Normalize_Pathname
+                                  (Command (Command'First .. Index));
+               PATH         : constant String :=
+                                Absolute_Dir
+                                & Path_Separator
+                                & Getenv ("PATH").all;
+            begin
+               Setenv ("PATH", PATH);
+            end;
 
-               exit;
-            end if;
-         end loop;
-      end;
-   end if;
+            exit;
+         end if;
+      end loop;
+   end;
 
    --  Process command line options and initialize global variables
 
@@ -1809,9 +1694,13 @@ begin
 
    --  Check presence of required executables
 
-   Gnat_Cmd := Locate_Executable (Gcc.all, not Gcc_Set);
+   if Gcc = null then
+      Gcc := Osint.Program_Name ("gcc", "gnatchop");
+   end if;
+   Gnat_Cmd := Locate_Exec_On_Path (Gcc.all);
 
    if Gnat_Cmd = null then
+      Error_Msg (Gcc.all & ": installation problem, executable not found");
       goto No_Files_Written;
    end if;
 

@@ -1,3 +1,5 @@
+/* { dg-add-options stack_size } */
+
 /* Test for a reload bug:
    if you have a memory reference using the indexed addressing
    mode, and the base address is a pseudo containing an address in the frame
@@ -10,6 +12,9 @@
    that clobbers the index.  */
 
 #include <stdarg.h>
+
+void abort (void);
+void exit (int);
 
 #ifdef STACK_SIZE
 /* We need to be careful that we don't blow our stack.  Function f, in the

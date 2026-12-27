@@ -1,6 +1,6 @@
 // 1999-08-16 bkoz
 
-// Copyright (C) 1999, 2000, 2002, 2003, 2005, 2009 Free Software Foundation
+// Copyright (C) 1999-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the
@@ -28,15 +28,11 @@
 void
 test04() 
 {
-  bool test __attribute__((unused)) = true;
   std::string str_01;
   std::string str_tmp;
   const int i_max=250;
 
   std::ostringstream oss_02(str_01, std::ios_base::out);
-
-  std::ios_base::iostate statefail;
-  statefail = std::ios_base::failbit;
 
   // template<_CharT, _Traits>
   //  basic_ostream& operator<<(ostream&, const char*)

@@ -1,8 +1,10 @@
-// { dg-options "-std=c++0x" }
+// { dg-do compile { target c++11 } }
+
+// Allow other errors, too
+// { dg-prune-output "error" }
 
 void f(double);
 int main()
 {
   f({{1}});			// { dg-error "too many braces" }
-  // { dg-error "" "" { target *-*-* } 6 } allow other errors, too
 }

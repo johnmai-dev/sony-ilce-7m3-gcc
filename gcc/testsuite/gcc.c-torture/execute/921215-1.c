@@ -1,6 +1,8 @@
+/* { dg-require-effective-target trampolines } */
+/* { dg-additional-options "-std=gnu89" } */
+
 main()
 {
-#ifndef NO_TRAMPOLINES
   void p(void ((*f) (void ())))
     {
       void r()
@@ -17,7 +19,7 @@ main()
     }
 
   p(q);
-#endif
+
   exit(0);
 }
 

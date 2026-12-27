@@ -1,7 +1,6 @@
 // 1999-10-11 bkoz
 
-// Copyright (C) 1999, 2000, 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2009
-// Free Software Foundation, Inc.
+// Copyright (C) 1999-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the
@@ -36,17 +35,15 @@ public:
   testbuf(): std::streambuf() 
   { }
 
-  bool
+  void
   check_pointers()
-  { 
-    bool test __attribute__((unused)) = true;
-    VERIFY( this->eback() == NULL );
-    VERIFY( this->gptr() == NULL );
-    VERIFY( this->egptr() == NULL );
-    VERIFY( this->pbase() == NULL );
-    VERIFY( this->pptr() == NULL );
-    VERIFY( this->epptr() == NULL );
-    return test;
+  {
+    VERIFY( !this->eback() );
+    VERIFY( !this->gptr() );
+    VERIFY( !this->egptr() );
+    VERIFY( !this->pbase() );
+    VERIFY( !this->pptr() );
+    VERIFY( !this->epptr() );
   }
 
   int_type 
@@ -85,8 +82,6 @@ void test02()
   typedef testbuf::traits_type traits_type;
   typedef testbuf::int_type int_type;
 
-  bool test __attribute__((unused)) = true;
-
   char lit01[] = "chicago underground trio/possible cube on delmark";
   size_t i01 = traits_type::length(lit01);
 
@@ -96,7 +91,7 @@ void test02()
   // default ctor initializes 
   // - all pointer members to null pointers
   // - locale to current global locale
-  VERIFY( buf01.check_pointers() );
+  buf01.check_pointers();
   VERIFY( buf01.getloc() == std::locale() );
 
   // 27.5.2.2.5 Put area

@@ -1,4 +1,4 @@
-// { dg-do run  }
+// { dg-do run { target c++14_down } }
 // Testing exception specifications.
 // Test 1: the original exception succeeds.
 
@@ -9,7 +9,7 @@ void my_term ()  { exit (1); }
 void my_unexp () { throw 42; }
 
 void
-f () throw (char, int, std::bad_exception)
+f () throw (char, int, std::bad_exception)	// { dg-warning "deprecated" "" { target c++11 } }
 {
   throw 'a';
 }
@@ -17,7 +17,7 @@ f () throw (char, int, std::bad_exception)
 int main ()
 {
   std::set_terminate (my_term);
-  std::set_unexpected (my_unexp);
+  std::set_unexpected (my_unexp); // { dg-warning "deprecated" "" { target c++11 } }
 
   try
     {

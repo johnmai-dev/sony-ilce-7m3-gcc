@@ -1,7 +1,9 @@
-extern int abort();
-typedef int (*frob)();
+/* { dg-additional-options "-fpermissive" } */
+extern void abort(void);
+typedef void (*frob)();
 frob f[] = {abort};
-main()
+
+int main(void)
 {
   exit(0);
 }

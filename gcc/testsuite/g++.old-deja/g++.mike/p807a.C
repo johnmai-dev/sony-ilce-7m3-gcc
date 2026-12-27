@@ -15,7 +15,7 @@ public:
 
 class B {
 public:
-	operator A();		// { dg-message "candidates" } fn ref in err msg
+	operator A();		// { dg-message "note" } fn ref in err msg
 };
 
 B b;

@@ -1,11 +1,11 @@
 /* { dg-do compile } */
-/* { dg-options "-O2 --param max-fields-for-field-sensitive=2 -fdump-tree-alias" } */
+/* { dg-options "-O2 --param max-fields-for-field-sensitive=2 -fdump-tree-alias-details" } */
 
 struct Foo {
   int *p, *q;
 };
 
-int foo (int ***x) __attribute__((pure));
+int *foo (int ***x) __attribute__((pure));
 
 int bar (int b)
 {
@@ -19,9 +19,8 @@ int bar (int b)
     q = &f.p;
   else
     q = &f.q;
-  return foo (&q);
+  return *foo (&q);
 }
 
-/* { dg-final { scan-tree-dump "CALLUSED = { f.* i q }" "alias" } } */
-/* { dg-final { cleanup-tree-dump "alias" } } */
+/* { dg-final { scan-tree-dump "CALLUSED\\(\[0-9\]+\\) = { ESCAPED NONLOCAL f.* i q }" "alias" } } */
 

@@ -1,18 +1,17 @@
 # libstdc++ "tool init file" for DejaGNU
 
-# Copyright (C) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010
-# Free Software Foundation, Inc.
+# Copyright (C) 2001-2026 Free Software Foundation, Inc.
 #
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
 # the Free Software Foundation; either version 3 of the License, or
 # (at your option) any later version.
-# 
+#
 # This program is distributed in the hope that it will be useful,
 # but WITHOUT ANY WARRANTY; without even the implied warranty of
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
-# 
+#
 # You should have received a copy of the GNU General Public License
 # along with this program; see the file COPYING3.  If not see
 # <http://www.gnu.org/licenses/>.
@@ -39,8 +38,25 @@
 # ~/.dejagnurc or $DEJAGNU.
 
 proc load_gcc_lib { filename } {
-    global srcdir
+    global srcdir loaded_libs
+
     load_file $srcdir/../../gcc/testsuite/lib/$filename
+    set loaded_libs($filename) ""
+}
+
+#
+# search_for -- looks for a string match in a file
+#
+proc search_for { file pattern } {
+    set fd [open $file r]
+    while { [gets $fd cur_line]>=0 } {
+	if [string match "*$pattern*" $cur_line] then {
+	    close $fd
+	    return 1
+	}
+    }
+    close $fd
+    return 0
 }
 
 # system routines
@@ -51,10 +67,15 @@ load_gcc_lib target-supports.exp
 load_gcc_lib target-supports-dg.exp
 load_lib prune.exp
 load_lib dg-options.exp
+load_gcc_lib scanasm.exp
+load_gcc_lib scandump.exp
+load_gcc_lib scantree.exp
 load_gcc_lib target-libpath.exp
 load_gcc_lib timeout.exp
 load_gcc_lib timeout-dg.exp
 load_gcc_lib wrapper.exp
+load_gcc_lib target-utils.exp
+load_gcc_lib dg-test-cleanup.exp
 
 # Useful for debugging.  Pass the name of a variable and the verbosity
 # threshold (number of -v's on the command line).
@@ -63,19 +84,24 @@ proc v3track { var n } {
     verbose "++ $var is $val" $n
 }
 
+# Copy file to the target.
+proc v3-copy-file {src dst} {
+    if { [catch { set symlink [file readlink $src] } x] } then {
+	remote_download target $src $dst
+    } else {
+	if { [regexp "^/" "$symlink"] } then {
+	    remote_download target $symlink $dst
+	} else {
+	    set dirname [file dirname $f]
+	    remote_download target $dirname/$symlink $dst
+	}
+    }
+}
+
 # Called by v3-init below.  "Static" to this file.
 proc v3-copy-files {srcfiles} {
     foreach f $srcfiles {
-        if { [catch { set symlink [file readlink $f] } x] } then {
-	    remote_download target $f
-        } else {
-            if { [regexp "^/" "$symlink"] } then {
-		remote_download target $symlink
-            } else {
-                set dirname [file dirname $f]
-		remote_download target $dirname/$symlink
-            }
-        }
+	v3-copy-file $f [file tail $f]
     }
 }
 
@@ -84,7 +110,7 @@ proc libstdc++_init { testfile } {
     global env
     global v3-sharedlib v3-libgomp
     global srcdir blddir objdir tool_root_dir
-    global cc cxx cxxflags cxxpchflags cxxldflags
+    global cc cxx cxxflags cxxpchflags cxxldflags cxxvtvflags
     global includes
     global gluefile wrap_flags
     global ld_library_path
@@ -98,6 +124,10 @@ proc libstdc++_init { testfile } {
     # messages as expected.
     setenv LC_ALL C
     setenv LANG C
+
+    # LANGUAGE changes the behavior of GNU gettext(3) and causes
+    # std::messages tests to fail.
+    array unset env LANGUAGE
 
     # Many hosts now default to a non-ASCII C locale, however, so
     # they can set a charset encoding here if they need.
@@ -114,16 +144,16 @@ proc libstdc++_init { testfile } {
     # If a test doesn't have special options, use DEFAULT_CXXFLAGS.
     # Use this variable if the behavior
     #   1) only applies to libstdc++ testing
-    #   2) might need to be negated 
+    #   2) might need to be negated
     # In particular, some tests have to be run without precompiled
     # headers, or without assertions.
 
     if ![info exists DEFAULT_CXXFLAGS] then {
 	set DEFAULT_CXXFLAGS ""
 	# Host specific goo here.
-	if { [string match "powerpc-*-darwin*" $target_triplet] } {
-	    append DEFAULT_CXXFLAGS " -multiply_defined suppress"
-	} 
+	if { [string match "powerpc-ibm-aix*" $target_triplet] } {
+	    append DEFAULT_CXXFLAGS " -Wl,-bmaxdata:0x20000000"
+	}
     }
     v3track DEFAULT_CXXFLAGS 2
 
@@ -131,40 +161,61 @@ proc libstdc++_init { testfile } {
     global dg-do-what-default
     set dg-do-what-default run
 
-    # Copy any required data files.
-    v3-copy-files [glob -nocomplain "$srcdir/data/*.tst"]
-    v3-copy-files [glob -nocomplain "$srcdir/data/*.txt"]
-
     set ld_library_path_tmp ""
 
     # Locate libgcc.a so we don't need to account for different values of
     # SHLIB_EXT on different platforms
     set gccdir [lookfor_file $tool_root_dir gcc/libgcc.a]
     if {$gccdir != ""} {
-        set gccdir [file dirname $gccdir]
+	set gccdir [file dirname $gccdir]
 	append ld_library_path_tmp ":${gccdir}"
     }
     v3track gccdir 3
+
+    # Locate libatomic.
+    set v3-libatomic 0
+    set libatomicdir [lookfor_file $blddir/../libatomic .libs/libatomic.$shlib_ext]
+    if {$libatomicdir != ""} {
+	set v3-libatomic 1
+	set libatomicdir [file dirname $libatomicdir]
+	append ld_library_path_tmp ":${libatomicdir}"
+	verbose -log "libatomic support detected"
+    }
+    v3track libatomicdir 3
 
     # Locate libgomp. This is only required for parallel mode.
     set v3-libgomp 0
     set libgompdir [lookfor_file $blddir/../libgomp .libs/libgomp.$shlib_ext]
     if {$libgompdir != ""} {
 	set v3-libgomp 1
-        set libgompdir [file dirname $libgompdir]
+	set libgompdir [file dirname $libgompdir]
 	append ld_library_path_tmp ":${libgompdir}"
 	verbose -log "libgomp support detected"
     }
     v3track libgompdir 3
 
+    # Locate libvtv. This is only required for --enable-vtable-verify.
+    set v3-libvtv 0
+    set libvtvdir [lookfor_file $blddir/../libvtv .libs/libvtv.$shlib_ext]
+    if {$libvtvdir != ""} {
+	set v3-libvtv 1
+	set libvtvdir [file dirname $libvtvdir]
+	append ld_library_path_tmp ":${libvtvdir}"
+	verbose -log "libvtv support detected"
+    }
+    v3track libvtvdir 3
+
     # Locate libstdc++ shared library. (ie libstdc++.so.)
     set v3-sharedlib 0
     set sharedlibdir [lookfor_file $blddir src/.libs/libstdc++.$shlib_ext]
     if {$sharedlibdir != ""} {
-	if { [string match "*-*-linux*" $target_triplet] && [isnative] } {
+	if { ([string match "*-*-gnu*" $target_triplet]
+	      || [string match "*-*-linux*" $target_triplet]
+	      || [string match "*-*-solaris*" $target_triplet])
+	     && [isnative] } then {
 	    set v3-sharedlib 1
 	    verbose -log "shared library support detected"
-	} 
+	}
     }
     v3track v3-sharedlib 3
 
@@ -179,7 +230,7 @@ proc libstdc++_init { testfile } {
 
     # Compute what needs to be added to the existing LD_LIBRARY_PATH.
     if {$gccdir != ""} {
-	set compiler ${gccdir}/g++
+	set compiler ${gccdir}/xg++
 	set ld_library_path ${ld_library_path_tmp}
 	append ld_library_path ":${blddir}/src/.libs"
 
@@ -206,12 +257,16 @@ proc libstdc++_init { testfile } {
     }
 
     # Set the default timeout for v3 tests.
-    set tool_timeout 600
+    # You can override this in ~/.dejagnurc or a .exp file named by $DEJAGNU.
+    if {![info exists tool_timeout]} {
+      set tool_timeout 360
+    }
 
     # Default settings.
     set cxx [transform "g++"]
-    set cxxflags "-g -O2 -D_GLIBCXX_ASSERT -fmessage-length=0"
+    set cxxflags "-fmessage-length=0 -fno-show-column"
     set cxxpchflags ""
+    set cxxvtvflags ""
     set cxxldflags ""
     set cc [transform "gcc"]
     # Locate testsuite_hooks.h and other testsuite headers.
@@ -222,25 +277,25 @@ proc libstdc++_init { testfile } {
 	# $srcdir so we copy the testsuite headers into the current
 	# directory, and then add that to the search path.
 	foreach src [glob "${srcdir}/util/*.h" \
-		          "${srcdir}/util/*.cc" \
-		          "${srcdir}/util/*.tcc" \
-		          "${srcdir}/util/*.hpp" \
- 		          "${srcdir}/util/*/*.h" \
-		          "${srcdir}/util/*/*.cc" \
-		          "${srcdir}/util/*/*.tcc" \
+			  "${srcdir}/util/*.cc" \
+			  "${srcdir}/util/*.tcc" \
+			  "${srcdir}/util/*.hpp" \
+			  "${srcdir}/util/*/*.h" \
+			  "${srcdir}/util/*/*.cc" \
+			  "${srcdir}/util/*/*.tcc" \
 			  "${srcdir}/util/*/*.hpp" \
-		          "${srcdir}/util/*/*/*.h" \
-		          "${srcdir}/util/*/*/*.cc" \
-		          "${srcdir}/util/*/*/*.tcc" \
+			  "${srcdir}/util/*/*/*.h" \
+			  "${srcdir}/util/*/*/*.cc" \
+			  "${srcdir}/util/*/*/*.tcc" \
 			  "${srcdir}/util/*/*/*.hpp" \
-		          "${srcdir}/util/*/*/*/*.h" \
-		          "${srcdir}/util/*/*/*/*.cc" \
-		          "${srcdir}/util/*/*/*/*.tcc" \
-  			  "${srcdir}/util/*/*/*/*.hpp" \
-		          "${srcdir}/util/*/*/*/*/*.h" \
-		          "${srcdir}/util/*/*/*/*/*.cc" \
-		          "${srcdir}/util/*/*/*/*/*.tcc" \
-  			  "${srcdir}/util/*/*/*/*/*.hpp" ] {
+			  "${srcdir}/util/*/*/*/*.h" \
+			  "${srcdir}/util/*/*/*/*.cc" \
+			  "${srcdir}/util/*/*/*/*.tcc" \
+			  "${srcdir}/util/*/*/*/*.hpp" \
+			  "${srcdir}/util/*/*/*/*/*.h" \
+			  "${srcdir}/util/*/*/*/*/*.cc" \
+			  "${srcdir}/util/*/*/*/*/*.tcc" \
+			  "${srcdir}/util/*/*/*/*/*.hpp" ] {
 	    # Remove everything up to "util/..."
 	    set dst [string range $src [string length "${srcdir}/"] end]
 	    # Create the directory containing the file.
@@ -255,21 +310,29 @@ proc libstdc++_init { testfile } {
 	}
 	set includes "-Iutil"
     } elseif { [file exists $flags_file] } {
-        # If we find a testsuite_flags file, we're testing in the build dir.
+	# If we find a testsuite_flags file, we're testing in the build dir.
 	set cxx [exec sh $flags_file --build-cxx]
 	set cxxflags [exec sh $flags_file --cxxflags]
 	set cxxpchflags [exec sh $flags_file --cxxpchflags]
+	set cxxvtvflags [exec sh $flags_file --cxxvtvflags]
 	set cxxldflags [exec sh $flags_file --cxxldflags]
 	set cc [exec sh $flags_file --build-cc]
 	set includes [exec sh $flags_file --build-includes]
     }
     append cxxflags " "
     append cxxflags [getenv CXXFLAGS]
+
+    if ![regexp ".*-O" $cxxflags] {
+	append cxxflags " -g -O2"
+    }
+
     v3track cxxflags 2
 
+    # Should be as good as -fdiagnostics-color=never, but more compatible
+    setenv GCC_COLORS ""
     # Always use MO files built by this test harness.
-    set cxxflags "$cxxflags -DLOCALEDIR=\".\""
     set ccflags "$cxxflags -DLOCALEDIR=\".\""
+    set cxxflags "$cxxflags -DLOCALEDIR=\".\""
 
     # If a PCH file is available, use it.  We must delay performing
     # this check until $cxx and such have been initialized because we
@@ -290,9 +353,9 @@ proc libstdc++_init { testfile } {
 	    verbose -log "Requested PCH file: $cxxpchflags"
 	    verbose -log "is not working, and will not be used."
 	    set cxxpchflags ""
-	} 
+	}
 	file delete $src
-     } 
+     }
     v3track cxxpchflags 2
 
     global PCH_CXXFLAGS
@@ -318,36 +381,36 @@ proc libstdc++_exit { } {
 proc libstdc++-dg-test { prog do_what extra_tool_flags } {
     # Set up the compiler flags, based on what we're going to do.
     switch $do_what {
-        "preprocess" {
-            set compile_type "preprocess"
-            set output_file "[file rootname [file tail $prog]].i"
-        }
-        "compile" {
-            set compile_type "assembly"
-            set output_file "[file rootname [file tail $prog]].s"
-        }
-        "assemble" {
-            set compile_type "object"
-            set output_file "[file rootname [file tail $prog]].o"
-        }
-        "link" {
-            set compile_type "executable"
-            set output_file "./[file rootname [file tail $prog]].exe"
-        }
-        "run" {
-            set compile_type "executable"
-            # FIXME: "./" is to cope with "." not being in $PATH.
-            # Should this be handled elsewhere?
-            # YES.
-            set output_file "./[file rootname [file tail $prog]].exe"
-            # This is the only place where we care if an executable was
-            # created or not.  If it was, dg.exp will try to run it.
-            catch { remote_file build delete $output_file }
-        }
+	"preprocess" {
+	    set compile_type "preprocess"
+	    set output_file "[file rootname [file tail $prog]].i"
+	}
+	"compile" {
+	    set compile_type "assembly"
+	    set output_file "[file rootname [file tail $prog]].s"
+	}
+	"assemble" {
+	    set compile_type "object"
+	    set output_file "[file rootname [file tail $prog]].o"
+	}
+	"link" {
+	    set compile_type "executable"
+	    set output_file "./[file rootname [file tail $prog]].exe"
+	}
+	"run" {
+	    set compile_type "executable"
+	    # FIXME: "./" is to cope with "." not being in $PATH.
+	    # Should this be handled elsewhere?
+	    # YES.
+	    set output_file "./[file rootname [file tail $prog]].exe"
+	    # This is the only place where we care if an executable was
+	    # created or not.  If it was, dg.exp will try to run it.
+	    catch { remote_file build delete $output_file }
+	}
 	default {
-            perror "$do_what: not a valid dg-do keyword"
-            return ""
-        }
+	    perror "$do_what: not a valid dg-do keyword"
+	    return ""
+	}
     }
 
     # Short-circut a bunch of complicated goo here for the special
@@ -358,15 +421,14 @@ proc libstdc++-dg-test { prog do_what extra_tool_flags } {
     set select_compile "v3_target_compile"
     set options ""
     if { $extra_tool_flags != "" } {
-	verbose -log "extra_tool_flags are:"
-	verbose -log $extra_tool_flags
+	verbose -log "extra_tool_flags are: $extra_tool_flags"
 	if { [string first "-x c" $extra_tool_flags ] != -1 } {
 	    verbose -log "compiling and executing as C, not C++"
 	    set edit_tool_flags $extra_tool_flags
 	    regsub -all ".x c" $edit_tool_flags "" edit_tool_flags
 	    lappend options "additional_flags=$edit_tool_flags"
 	    set select_compile "v3_target_compile_as_c"
-        } else {
+	} else {
 	    lappend options "additional_flags=$extra_tool_flags"
 	}
     }
@@ -374,7 +436,11 @@ proc libstdc++-dg-test { prog do_what extra_tool_flags } {
     # There is a libstdc++_compile made for us by default (via the tool-
     # and-target file), but the defaults are lacking in goodness.
     set comp_output [$select_compile "$prog" "$output_file" "$compile_type" $options];
-    set comp_output [ prune_g++_output $comp_output ];
+
+    set unsupported_message [libstdc++_check_unsupported_p $comp_output]
+    if { $unsupported_message != "" } {
+	set comp_output "::unsupported::$unsupported_message"
+    }
 
     return [list $comp_output $output_file]
 }
@@ -386,16 +452,126 @@ if { [info procs saved-dg-test] == [list] } {
     rename dg-test saved-dg-test
 
     proc dg-test { args } {
+	global additional_prunes
 	global errorInfo
+	global testname_with_flags
 
 	if { [ catch { eval saved-dg-test $args } errmsg ] } {
 	    set saved_info $errorInfo
+	    set additional_prunes ""
+	    if [info exists testname_with_flags] {
+		unset testname_with_flags
+	    }
 	    unset_timeout_vars
 	    error $errmsg $saved_info
 	}
+	set additional_prunes ""
 	unset_timeout_vars
+	if [info exists testname_with_flags] {
+	    unset testname_with_flags
+	}
     }
 }
+
+# These should be adjusted whenever the compiler's default -std is updated
+# or a newer C++ effective target is added.
+set v3_default_std 20
+set v3_max_std 26
+
+# Find the minimum standard required by a test, if higher than $v3_default_std.
+proc v3-minimum-std { test } {
+    global v3_default_std
+    global v3_max_std
+    for {set s $v3_default_std} {$s <= $v3_max_std} {incr s 3} {
+	if [search_for $test "\{ dg-do * \{ target c++$s"] {
+	    return $s
+	} elseif [search_for $test "\{ dg-require-effective-target c++$s"] {
+	    return $s
+	}
+    }
+    return $v3_default_std
+}
+
+# Allow v3_std_list to be set in configuration files, e.g., ~/.dejagnurc
+if ![info exists v3_std_list] {
+    set v3_std_list { }
+}
+# Allow v3_std_list to be set from the environment.
+if [info exists env(GLIBCXX_TESTSUITE_STDS)] {
+    set v3_std_list [split $env(GLIBCXX_TESTSUITE_STDS) ","]
+}
+
+# Allow adjusting which -std we test with -fmodules.
+if ![info exists v3_modules_std] {
+    set v3_modules_std "$v3_max_std"
+}
+
+# Modified dg-runtest that runs tests in multiple standard modes,
+# unless they specifically specify one standard.
+proc v3-dg-runtest { testcases flags default-extra-flags } {
+    global runtests
+    global v3_default_std
+    global v3_max_std
+    global v3_modules_std
+
+    foreach test $testcases {
+	# If we're only testing specific files and this isn't one of them, skip it.
+	if ![runtest_file_p $runtests $test] {
+	    continue
+	}
+
+	# If the testcase specifies a standard, use that one.
+	# If not, run it under several standards, allowing GNU extensions
+	# unless strict_std is requested.
+	if ![search_for $test "// \{ dg-*options*-std=*++"] {
+	    if [search_for $test "{ dg-add-options strict_std }"] {
+		set std_prefix "-std=c++"
+	    } else {
+		set std_prefix "-std=gnu++"
+	    }
+
+	    # See above for the initial value of this list.
+	    global v3_std_list
+	    if { [llength $v3_std_list] > 0 } {
+		set std_list $v3_std_list
+	    } else {
+		# If the test requires a newer C++ version than which
+		# is tested by default, use that C++ version for that
+		# single test.
+		set min_std [v3-minimum-std $test]
+		if { $min_std > $v3_default_std } {
+		    set std_list $min_std
+		    if { $min_std != $v3_max_std } {
+			# Also test the latest version.
+			lappend std_list "$v3_max_std"
+		    }
+		} else {
+		    # Only run each test once with the default -std option.
+		    # This avoids increasing the run time for most testers.
+		    # Libstdc++ developers can override this with v3_std_list.
+		    set std_list $v3_default_std
+		}
+	    }
+	    set option_list { }
+	    foreach x $std_list {
+		if { $x eq "impcx" } then { set x "26 -fimplicit-constexpr" }
+		if { $x eq "modules" } then { set x "$v3_modules_std -fmodules -flang-info-include-translate" }
+		lappend option_list "${std_prefix}$x"
+	    }
+	} else {
+	    verbose "using -std option specified in [file tail $test]" 2
+	    set option_list { "" }
+	}
+
+	set nshort [file tail [file dirname $test]]/[file tail $test]
+
+	foreach flags_t $option_list {
+	    verbose "Testing $nshort, $flags $flags_t" 1
+	    dg-test $test "$flags $flags_t" ${default-extra-flags}
+	}
+    }
+}
+
 
 # True if the library supports wchar_t.
 set v3-wchar_t 0
@@ -409,17 +585,22 @@ set v3-symver 0
 # Called from libstdc++-dg-test above.  Calls back into system's
 # target_compile to actually do the work.
 proc v3_target_compile { source dest type options } {
-    global gluefile 
+    global gluefile
     global wrap_flags
     global cxx
     global cxxflags
+    global cxxvtvflags
     global cxxldflags
     global includes
     global STATIC_LIBCXXFLAGS
+    global tool
+
+    lappend options "additional_flags=-fdiagnostics-plain-output"
+    lappend options "additional_flags=-Wabi=20";
 
     if { [target_info needs_status_wrapper] != "" && [info exists gluefile] } {
-        lappend options "libs=${gluefile}"
-        lappend options "ldflags=${wrap_flags}"
+	lappend options "libs=${gluefile}"
+	lappend options "ldflags=${wrap_flags}"
     }
 
     set cxx_final $cxx
@@ -427,6 +608,7 @@ proc v3_target_compile { source dest type options } {
     set cxx_final [concat $cxx_final $cxxlibglossflags]
     set cxx_final [concat $cxx_final $STATIC_LIBCXXFLAGS]
     set cxx_final [concat $cxx_final $cxxflags]
+    set cxx_final [concat $cxx_final $cxxvtvflags]
     set cxx_final [concat $cxx_final $includes]
 
     # Flag setting based on type argument.
@@ -440,17 +622,62 @@ proc v3_target_compile { source dest type options } {
 	}
     }
 
+    # For Windows and Darwin we might want to create a temporary file.
+    # Note that it needs deleting.
+    set file_to_delete ""
+    # Small adjustment for Windows hosts.
+    if { $dest == "/dev/null"
+	  && [info exists ::env(OS)] && [string match "Windows*" $::env(OS)] } {
+	if { $type == "executable" } {
+	    set dest "x.exe"
+	    set file_to_delete ${dest}
+	} else {
+	    # Windows uses special file named "nul" as a substitute for
+	    # /dev/null
+	    set dest "nul"
+	}
+    }
+
+    # Using /dev/null as the executable name does not work on Darwin when
+    # debug is enabled, since the debug linker does not accept /dev/null as
+    # a valid executable name.
+    if { $dest == "/dev/null" && [istarget *-*-darwin*]
+         && $type == "executable" } {
+	set dest dev-null-[pid].exe
+	set file_to_delete ${dest}
+    }
+
     lappend options "compiler=$cxx_final"
     lappend options "timeout=[timeout_value]"
 
-    return [target_compile $source $dest $type $options]
+    global v3_additional_files
+    # There will be an empty file at the begining of the list so trim it off.
+    foreach file [split [string trim $v3_additional_files] " "] {
+	global srcdir
+	v3-copy-file "$srcdir/data/$file" $file
+    }
+    set v3_additional_files {}
+
+    set comp_output [target_compile $source $dest $type $options]
+
+    # Strip versioned namespace from the compiler output,
+    # so that dg-error and dg-warning patterns can ignore it:
+    regsub -all "std::__8::" $comp_output "std::" comp_output
+
+    if { $type == "executable" && $file_to_delete != "" } {
+	file delete $file_to_delete
+	if { [istarget *-*-darwin*] && [file exists $file_to_delete.dSYM] } {
+	    file delete -force $file_to_delete.dSYM
+	}
+    }
+    return $comp_output
 }
 
 
 # Called from libstdc++-dg-test above, but only for "C" compilation.
 # Calls back into system's target_compile to actually do the work.
 proc v3_target_compile_as_c { source dest type options } {
-    global gluefile 
+    global gluefile
     global wrap_flags
     global includes
     global flags_file
@@ -458,10 +685,11 @@ proc v3_target_compile_as_c { source dest type options } {
     global cc
     global cxxflags
     global STATIC_LIBCXXFLAGS
+    global tool
 
     if { [target_info needs_status_wrapper] != "" && [info exists gluefile] } {
-        lappend options "libs=${gluefile}"
-        lappend options "ldflags=${wrap_flags}"
+	lappend options "libs=${gluefile}"
+	lappend options "ldflags=${wrap_flags}"
     }
 
     set tname [target_info name]
@@ -494,15 +722,15 @@ proc v3_target_compile_as_c { source dest type options } {
 	set crossbase "${comp_base_dir}/${machine}/include/c++/${version}"
 	set crosstarget "${crossbase}/${machine}"
 	set cc_final [concat $cc_final "-I$crossbase -I$crosstarget"]
-	# For a native compiler, the header files will be located at 
+	# For a native compiler, the header files will be located at
 	# the top level.
 	set includesbase "${comp_base_dir}/include/c++/${version}"
 	set includestarget "${includesbase}/${machine}"
 	set cc_final [concat $cc_final "-I$includesbase -I$includestarget"]
 
-        set libdir "-L${comp_base_dir}/lib"
+	set libdir "-L${comp_base_dir}/lib"
     } else {
-        set libdir "-L${blddir}/libsupc++/.libs"
+	set libdir "-L${blddir}/libsupc++/.libs"
 	set libdir [concat $libdir "-L${blddir}/src/.libs"]
     }
 
@@ -511,7 +739,9 @@ proc v3_target_compile_as_c { source dest type options } {
     lappend options "compiler=$cc_final"
     lappend options "timeout=[timeout_value]"
 
-    return [target_compile $source $dest $type $options]
+    set comp_output [target_compile $source $dest $type $options]
+
+    return $comp_output
 }
 
 # Build the support objects linked in with the libstdc++ tests.  In
@@ -519,6 +749,7 @@ proc v3_target_compile_as_c { source dest type options } {
 proc v3-build_support { } {
     global env
     global srcdir
+    global blddir
     global v3-wchar_t
     global v3-threads
     global v3-symver
@@ -528,6 +759,7 @@ proc v3-build_support { } {
     set v3-wchar_t 0
     set v3-threads 0
     set v3-symver 0
+    set v3-modules 0
     set libtest_objs ""
 
     set config_src "config.cc"
@@ -567,18 +799,50 @@ proc v3-build_support { } {
 	}
     }
 
+    global v3_std_list
+    global v3_modules_std
+    if { "modules" in $v3_std_list } {
+	verbose -log "modules testing requested"
+	set v3-modules 1
+    }
+
+    # If we're doing modules testing, compile module std, std.compat, and the
+    # bits/stdc++.h header unit.
+    if { ${v3-modules} == 1 } {
+	set std_file "$blddir/include/bits/std.cc"
+	set std_compat_file "$blddir/include/bits/std.compat.cc"
+
+	if { ([v3_target_compile bits/stdc++.h /dev/null object \
+		   [list "additional_flags=-std=gnu++$v3_modules_std -fmodules -g -w -fsearch-include-path"]]
+	      != "") } {
+	    error "could not compile bits/stdc++.h"
+	}
+	if { ([v3_target_compile $std_file std.o object \
+		   [list "additional_flags=-std=gnu++$v3_modules_std -fmodules -g -w"]]
+	      != "") } {
+	    error "could not compile std.cc"
+	}
+	if { ([v3_target_compile $std_compat_file std.compat.o object \
+		   [list "additional_flags=-std=gnu++$v3_modules_std -fmodules -g -w"]]
+	      != "") } {
+	    error "could not compile std.compat.cc"
+	}
+	append libtest_objs "std.o std.compat.o "
+    }
+
     # Build the support objects.
     set source_files [list testsuite_abi.cc testsuite_allocator.cc \
 			  testsuite_character.cc testsuite_hooks.cc \
-	       	          io/verified_cmd_line_input.cc \
+			  io/verified_cmd_line_input.cc \
 			  io/prog_bar.cc performance/time/elapsed_timer.cc ]
     foreach f $source_files {
 	set obj [file rootname $f].o
 	set object_file [file tail $obj]
 	# Compile with "-w" so that warnings issued by the compiler
 	# do not prevent compilation.
+	# Disable LTO so that ar/ranlib don't need the LTO plugin.
 	if { [v3_target_compile $srcdir/util/$f $object_file "object" \
-		  [list "incdir=$srcdir" "additional_flags=-w"]]
+		  [list "incdir=$srcdir" "additional_flags=-w -fno-lto -fno-freestanding"]]
 	     != "" } {
 	    error "could not compile $f"
 	}
@@ -617,7 +881,7 @@ proc v3-build_support { } {
 	    # Compile with "-w" so that warnings issued by the compiler
 	    # do not prevent compilation.
 	    if { [v3_target_compile $srcdir/util/$f $object_file "sharedlib" \
-	     [list "incdir=$srcdir" "additional_flags=-w -shared -fPIC -DPIC"]]
+	     [list "incdir=$srcdir" "additional_flags=-fno-inline -w -shared -fPIC -DPIC -std=gnu++98 -fno-freestanding"]]
 		 != "" } {
 		error "could not compile $f"
 	    }
@@ -625,35 +889,45 @@ proc v3-build_support { } {
     }
 }
 
-proc check_v3_target_fileio { } {
-    global et_fileio_saved
-    global et_fileio_target_name
-    global tool	
+# Implement an target check for property PROP by invoking
+# the Tcl command ARGS and seeing if it returns true.
 
-    if { ![info exists et_fileio_target_name] } {
-	set et_fileio_target_name ""
-    }
+proc check_v3_target_prop_cached { prop args } {
+    global et_cache
 
-    # If the target has changed since we set the cached value, clear it.
-    set current_target [current_target_name]
-    if { $current_target != $et_fileio_target_name } {
-	verbose "check_v3_target_fileio: `$et_fileio_target_name'" 2
-	set et_fileio_target_name $current_target
-	if [info exists et_fileio_saved] {
-	    verbose "check_v3_target_fileio: removing cached result" 2
-	    unset et_fileio_saved
+    set target [current_target_name]
+    if {![info exists et_cache($prop,$target)]} {
+	verbose "check_v3_target_prop_cached $prop: checking $target" 2
+	if {[string is true -strict $args] || [string is false -strict $args]} {
+	    error {check_v3_target_prop_cached condition already evaluated; did you pass [...] instead of the expected {...}?}
+	} else {
+	    set code [catch {uplevel eval $args} result]
+	    if {$code != 0 && $code != 2} {
+		verbose "check_v3_target_prop_cached $prop: evaluation failed for $target" 2
+		return -code $code $result
+	    }
+	    set et_cache($prop,$target) $result
 	}
+    } else {
+	verbose "check_v3_target_prop_cached $prop $target: using cached result" 2
     }
 
-    if [info exists et_fileio_saved] {
-	verbose "check_v3_target_fileio: using cached result" 2
-    } else {
-	set et_fileio_saved 0
+    set value $et_cache($prop,$target)
+    verbose "check_v3_target_prop_cached $prop: returning $value for $target" 2
+    return $value
+}
+
+proc check_v3_target_fileio { } {
+    return [check_v3_target_prop_cached et_fileio {
+	global tool
+	global srcdir
 
 	# Set up, compile, and execute a C++ test program that tries to use
 	# the file functions
 	set src fileio[pid].cc
 	set exe fileio[pid].x
+	set testfile "cin_unget-1.[pid].txt"
+	v3-copy-file "$srcdir/data/cin_unget-1.txt" "$testfile"
 
 	set f [open $src "w"]
 	puts $f "#include <sys/types.h>"
@@ -661,25 +935,31 @@ proc check_v3_target_fileio { } {
 	puts $f "#include <fcntl.h>"
 	puts $f "#include <unistd.h>"
 	puts $f "#include <errno.h>"
-	puts $f "using namespace std;"	
+	puts $f "#include <string.h>"
+	puts $f "using namespace std;"
 	puts $f "int main ()"
 	puts $f "{"
-	puts $f "  int fd  = open (\".\", O_RDONLY);"
+	puts $f "  int fd  = open (\"$testfile\", O_RDONLY);"
 	puts $f "  int ret = 0;"
+	puts $f "  char buf\[10\];"
 	puts $f "  if (fd == -1)"
-	puts $f "  {"
-	puts $f "    int err = errno;"
-	puts $f "    if (err == EIO || err == ENOSYS)"
-	puts $f "      ret = 1;"
-	puts $f "  }"
+	puts $f "    ret = 1;"
 	puts $f "  else"
 	puts $f "  {"
-	puts $f "    if (lseek (fd, 0, SEEK_CUR) == -1)"
+	puts $f "    if (lseek (fd, -1, SEEK_CUR) != -1 || errno != EINVAL)"
+	puts $f "      ret = 1;"
+	puts $f "    errno = 0;"
+	puts $f "    if (lseek (fd, 0, SEEK_CUR) != 0"
+	puts $f "        || read (fd, buf, 4) != 4"
+	puts $f "        || memcmp (buf, \"1234\", 4) != 0"
+	puts $f "        || lseek (fd, -2, SEEK_CUR) != 2"
+	puts $f "        || read (fd, buf, 2) != 2"
+	puts $f "        || memcmp (buf, \"34\", 2) != 0)"
 	puts $f "      ret = 1;"
 	puts $f "    close (fd);"
 	puts $f "  }"
 	puts $f "  return ret;"
-	puts $f "}" 
+	puts $f "}"
 	close $f
 
 	set lines [v3_target_compile $src $exe executable ""]
@@ -694,46 +974,24 @@ proc check_v3_target_fileio { } {
 	    verbose "check_v3_target_fileio: status is <$status>" 2
 
 	    if { $status == "pass" } {
-		set et_fileio_saved 1
+		return 1
 	    }
 	} else {
 	    verbose "check_v3_target_fileio: compilation failed" 2
 	}
-    }
-    return $et_fileio_saved
+	return 0
+    }]
 }
 
 # Eventually we want C90/C99 determining and switching from this.
 proc check_v3_target_c_std { } {
-    global et_c_std_saved
-    global et_c_std_target_name
-    global tool	
-
-    if { ![info exists et_c_std_target_name] } {
-	set et_c_std_target_name ""
-    }
-
-    # If the target has changed since we set the cached value, clear it.
-    set current_target [current_target_name]
-    if { $current_target != $et_c_std_target_name } {
-	verbose "check_v3_target_c_std: `$et_c_std_target_name'" 2
-	set et_c_std_target_name $current_target
-	if [info exists et_c_std_saved] {
-	    verbose "check_v3_target_c_std: removing cached result" 2
-	    unset et_c_std_saved
-	}
-    }
-
-    if [info exists et_c_std_saved] {
-	verbose "check_v3_target_c_std: using cached result" 2
-    } else {
-	set et_c_std_saved 0
-
+    return [check_v3_target_prop_cached et_c_std {
+	global tool
 	# Set up, compile, and execute a C++ test program that tries to use
 	# C99 functionality.
-        # For math bits, could use check_effective_target_c99_math.
-	set src fileio[pid].cc
-	set exe fileio[pid].x
+	# For math bits, could use check_effective_target_c99_math.
+	set src c_std[pid].cc
+	set exe c_std[pid].x
 
 	set f [open $src "w"]
 	puts $f "#include <tr1/cmath>"
@@ -745,7 +1003,7 @@ proc check_v3_target_c_std { } {
 	puts $f "  "
 	puts $f "  using std::wctomb;"
 	puts $f "  return i;"
-	puts $f "}" 
+	puts $f "}"
 	close $f
 
 	set lines [v3_target_compile $src $exe executable ""]
@@ -760,13 +1018,13 @@ proc check_v3_target_c_std { } {
 	    verbose "check_v3_target_c_std: status is <$status>" 2
 
 	    if { $status == "pass" } {
-		set et_c_std_saved 1
+		return 1
 	    }
 	} else {
 	    verbose "check_v3_target_c_std: compilation failed" 2
 	}
-    }
-    return $et_c_std_saved
+	return 0
+    }]
 }
 
 proc check_v3_target_sharedlib { } {
@@ -775,698 +1033,722 @@ proc check_v3_target_sharedlib { } {
 }
 
 proc check_v3_target_time { } {
-    global et_time_saved
-    global et_time_target_name
-    global tool	
-
-    if { ![info exists et_time_target_name] } {
-	set et_time_target_name ""
-    }
-
-    # If the target has changed since we set the cached value, clear it.
-    set current_target [current_target_name]
-    if { $current_target != $et_time_target_name } {
-	verbose "check_v3_target_time: `$et_time_target_name'" 2
-	set et_time_target_name $current_target
-	if [info exists et_time_saved] {
-	    verbose "check_v3_target_time: removing cached result" 2
-	    unset et_time_saved
-	}
-    }
-
-    if [info exists et_time_saved] {
-	verbose "check_v3_target_time: using cached result" 2
-    } else {
-	set et_time_saved 0
-
+    return [check_v3_target_prop_cached et_target_time {
+	global tool
 	# Set up and compile a C++ test program that tries to use
 	# the time function
 	set src time[pid].cc
-	set exe time[pid].x
 
 	set f [open $src "w"]
 	puts $f "#include <time.h>"
-	puts $f "using namespace std;"	
+	puts $f "using namespace std;"
 	puts $f "int main ()"
 	puts $f "{"
-	puts $f "  time (0);"	
-	puts $f "}" 
+	puts $f "  time (0);"
+	puts $f "}"
 	close $f
 
-	set lines [v3_target_compile $src $exe executable ""]
+	set lines [v3_target_compile $src /dev/null executable ""]
 	file delete $src
 
 	if [string match "" $lines] {
 	    # No error message, compilation succeeded.
 	    verbose "check_v3_target_time: compilation succeeded" 2
-	    remote_file build delete $exe
-	    set et_time_saved 1
+	    return 1
 	} else {
 	    verbose "check_v3_target_time: compilation failed" 2
+	    return 0
 	}
-    }
-    return $et_time_saved
+    }]
 }
 
-proc check_v3_target_namedlocale { } {
-    global et_namedlocale_saved
-    global et_namedlocale_target_name
-    global tool	
-
-    if { ![info exists et_namedlocale_target_name] } {
-	set et_namedlocale_target_name ""
-    }
-
-    # If the target has changed since we set the cached value, clear it.
-    set current_target [current_target_name]
-    if { $current_target != $et_namedlocale_target_name } {
-	verbose "check_v3_target_namedlocale: `$et_namedlocale_target_name'" 2
-	set et_namedlocale_target_name $current_target
-	if [info exists et_namedlocale_saved] {
-	    verbose "check_v3_target_namedlocale: removing cached result" 2
-	    unset et_namedlocale_saved
-	}
-    }
-
-    if [info exists et_namedlocale_saved] {
-	verbose "check_v3_target_namedlocale: using cached result" 2
-    } else {
-	set et_namedlocale_saved 0
-
+proc check_v3_target_namedlocale { locale } {
+    set key "et_namedlocale $locale"
+    return [check_v3_target_prop_cached $key {
+	global tool
 	# Set up, compile, and execute a C++ test program that tries to use
-	# all the required named locales.
-	set src nlocale[pid].cc
+	# the required named locale.
 	set exe nlocale[pid].x
+	set src nlocale[pid].cc
 
 	set f [open $src "w"]
 	puts $f "#include <locale>"
-	puts $f "using namespace std;"	
+	puts $f "#include <cstdio>"
+	puts $f "#include <cstring>"
+	puts $f "using namespace std;"
+	puts $f "char *transform_locale(const char *name)"
+	puts $f "{"
+	puts $f "    char *result = new char\[strlen(name)+6\];"
+	puts $f "    strcpy(result, name);"
+	puts $f "#if defined __FreeBSD__ || defined __DragonFly__ || defined __NetBSD__"
+	puts $f "    /* fall-through */"
+	puts $f "#elif defined __GLIBC__"
+	puts $f "    if (strstr(result, \"ISO8859-15\")) {"
+	puts $f "        strcat(result, \"@euro\");"
+	puts $f "    }"
+	puts $f "#endif"
+	puts $f "    return result;"
+	puts $f "}"
 	puts $f "int main ()"
 	puts $f "{"
-	puts $f "  try"	
-	puts $f "  {" 
-	puts $f "     locale(\"\");"
-	puts $f "     locale(\"de_DE\");"
-	puts $f "     locale(\"de_DE.ISO-8859-15@euro\");"
-	puts $f "     locale(\"de_DE@euro\");"
-	puts $f "     locale(\"en_GB\");"
-	puts $f "     locale(\"en_HK\");"
-	puts $f "     locale(\"en_PH\");"
-	puts $f "     locale(\"en_US\");"
-	puts $f "     locale(\"en_US.ISO-8859-1\");"
-	puts $f "     locale(\"en_US.ISO-8859-15\");"
-	puts $f "     locale(\"en_US.UTF-8\");"
-	puts $f "     locale(\"es_ES\");"
-	puts $f "     locale(\"es_MX\");"
-	puts $f "     locale(\"fr_FR\");"
-	puts $f "     locale(\"fr_FR@euro\");"
-	puts $f "     locale(\"is_IS\");"
-	puts $f "     locale(\"is_IS.UTF-8\");"
-	puts $f "     locale(\"it_IT\");"
-	puts $f "     locale(\"ja_JP.eucjp\");"
-	puts $f "     locale(\"ru_RU.ISO-8859-5\");"
-	puts $f "     locale(\"ru_RU.UTF-8\");"
-	puts $f "     locale(\"se_NO.UTF-8\");"
-	puts $f "     locale(\"ta_IN\");"
-	puts $f "     locale(\"zh_TW\");"
-	puts $f "     return 0;"
+	puts $f "  const char *namedloc = transform_locale(\"$locale\");"
+	puts $f "  try"
+	puts $f "  {"
+	puts $f "    locale((const char*)namedloc);"
+	puts $f "    delete\[\] namedloc;"
+	puts $f "    return 0;"
 	puts $f "  }"
 	puts $f "  catch(...)"
 	puts $f "  {"
-	puts $f "     return 1;"
-	puts $f "  }"	
+	puts $f "    printf(\"locale '%s' not supported\\n\", namedloc);"
+	puts $f "    delete\[\] namedloc;"
+	puts $f "    return 1;"
+	puts $f "  }"
 	puts $f "}"
 	close $f
 
 	set lines [v3_target_compile $src $exe executable ""]
 	file delete $src
 
-	if [string match "" $lines] {
-	    # No error message, compilation succeeded.
-	    set result [${tool}_load "./$exe" "" ""]
-	    set status [lindex $result 0]
-	    remote_file build delete $exe
-
-	    verbose "check_v3_target_namedlocale: status is <$status>" 2
-
-	    if { $status == "pass" } {
-		set et_namedlocale_saved 1
-	    }
-	} else {
-	    verbose "check_v3_target_namedlocale: compilation failed" 2
+	if ![string match "" $lines] {
+	  verbose "check_v3_target_namedlocale: compilation failed" 2
+	  return 0
 	}
-    }
-    return $et_namedlocale_saved
+
+	set result [${tool}_load "./$exe" "" ""]
+	set status [lindex $result 0]
+
+	verbose "check_v3_target_namedlocale <$locale>: status is <$status>" 2
+
+	if { $status == "pass" } {
+	    return 1
+	  }
+	return 0
+    }]
 }
 
+# Returns 1 if the tokens in CODE can be preprocessed successfully using FLAGS,
+# returns 0 otherwise.
+proc v3_try_preprocess { name code flags } {
+    global tool
+    global cxxflags
+
+    # Set up and preprocess a C++ translation unit.
+    set src $name[pid].cc
+
+    set f [open $src "w"]
+    puts $f $code
+    close $f
+
+    set cxxflags_saved $cxxflags
+    set cxxflags "$flags"
+
+    set lines [v3_target_compile $src /dev/null preprocess ""]
+    set cxxflags $cxxflags_saved
+    file delete $src
+
+    if [string match "" $lines] {
+	verbose "v3_try_preprocess $name: preprocessing passed" 3
+	# No error message, preprocessing succeeded.
+	return 1
+    }
+    verbose "v3_try_preprocess $name: preprocessing failed" 2
+    return 0
+}
+
+# Return 1 if COND evaluates to true in the preprocessor, 0 otherwise.
+# The <bits/c++config.h> config header is included, and INC, if given,
+# is pasted between it and the condition evaluation, so it can be used
+# for additional #include's.
+proc v3_check_preprocessor_condition { name cond { inc "" } } {
+    global cxxflags
+    global DEFAULT_CXXFLAGS
+
+    set code "
+	#include <bits/c++config.h>
+	$inc
+	#if ! ($cond)
+	#error '$cond' is false
+	#endif
+	"
+    set flags "$cxxflags $DEFAULT_CXXFLAGS -Werror"
+
+    return [v3_try_preprocess $name $code $flags]
+}
+
+# Return 1 if libstdc++ defines macro for the current target, 0 otherwise.
+proc check_v3_target_cpp_feature_test { cond } {
+    global v3_max_std
+    global cxxflags
+    set cxxflags_saved $cxxflags
+    # Use the latest standard, so that all feature test macros are defined.
+    # We need to do it here, because this check happens before v3-dg-runtest
+    # runs its loop to test multiple times with different -std options.
+    set cxxflags "$cxxflags -std=gnu++$v3_max_std"
+    set inc "#include <version>"
+    set result [v3_check_preprocessor_condition cpp_feature_test "$cond" $inc]
+    set cxxflags $cxxflags_saved
+    return $result
+}
+
+# Return 1 if Debug Mode is active, 0 otherwise.
 proc check_v3_target_debug_mode { } {
     global cxxflags
-    global et_debug_mode
-    global tool	
-
-    if { ![info exists et_debug_mode_target_name] } {
-	set et_debug_mode_target_name ""
-    }
-
-    # If the target has changed since we set the cached value, clear it.
-    set current_target [current_target_name]
-    if { $current_target != $et_debug_mode_target_name } {
-	verbose "check_v3_target_debug_mode: `$et_debug_mode_target_name'" 2
-	set et_debug_mode_target_name $current_target
-	if [info exists et_debug_mode] {
-	    verbose "check_v3_target_debug_mode: removing cached result" 2
-	    unset et_debug_mode
-	}
-    }
-
-    if [info exists et_debug_mode] {
-	verbose "check_v3_target_debug_mode: using cached result" 2
-    } else {
-	set et_debug_mode 0
-
-	# Set up and compile a C++ test program that depends
-	# on debug mode working.
-	set src debug_mode[pid].cc
-	set exe debug_mode[pid].exe
-
-	set f [open $src "w"]
-	puts $f "#include <string>"
-	puts $f "using namespace std;"	
-	puts $f "int main()"
-	puts $f "{ return 0; }"
-	close $f
-
-	set cxxflags_saved $cxxflags
-	set cxxflags "$cxxflags -Werror -O0 -D_GLIBCXX_DEBUG"
-	set lines [v3_target_compile $src $exe executable ""]
-	set cxxflags $cxxflags_saved
-	file delete $src
-
-	if [string match "" $lines] {
-	    # No error message, compilation succeeded.
-	    set et_debug_mode 1
-	}
-    }
-    verbose "check_v3_target_debug_mode: $et_debug_mode" 2
-    return $et_debug_mode
+    return [check_v3_target_prop_cached et_debug_mode {
+	set code "
+	#include <bits/c++config.h>
+	#if ! defined _GLIBCXX_DEBUG
+	# error no debug mode
+	#endif
+	"
+	return [v3_try_preprocess debug_mode $code $cxxflags]
+    }]
 }
 
+# Define "debug_mode" as an effective-target keyword.
+proc check_effective_target_debug_mode { } {
+    return [check_v3_target_debug_mode]
+}
+
+# Return 1 if normal mode is active, 0 otherwise.
+# i.e. neither Debug Mode nor Parallel Mode is active.
+proc check_v3_target_normal_mode { } {
+    global cxxflags
+    return [check_v3_target_prop_cached et_normal_mode {
+	set code "
+	#if defined _GLIBCXX_DEBUG
+	# error debug mode
+	#endif
+	#if defined _GLIBCXX_PARALLEL
+	# error parallel mode
+	#endif
+	"
+	return [v3_try_preprocess normal_mode $code $cxxflags]
+    }]
+}
+
+# Return 1 if unversioned namespace is in use, 0 otherwise.
+# i.e. the library uses namespace std:: not std::__8:: or similar.
+proc check_v3_target_normal_namespace { } {
+    return [check_v3_target_prop_cached et_normal_namespace {
+	set cond "!_GLIBCXX_INLINE_VERSION"
+	return [v3_check_preprocessor_condition normal_namespace $cond]
+    }]
+}
+
+# Return 1 if the libgomp is being used, 0 otherwise.
 proc check_v3_target_parallel_mode { } {
-    global cxxflags
-    global v3-libgomp
-    global et_parallel_mode
-
-    global tool	
-
-    if { ![info exists et_parallel_mode_target_name] } {
-	set et_parallel_mode_target_name ""
-    }
-
-    # If the target has changed since we set the cached value, clear it.
-    set current_target [current_target_name]
-    if { $current_target != $et_parallel_mode_target_name } {
-	verbose "check_v3_target_parallel_mode: `$et_parallel_mode_target_name'" 2
-	set et_parallel_mode_target_name $current_target
-	if [info exists et_parallel_mode] {
-	    verbose "check_v3_target_parallel_mode: removing cached result" 2
-	    unset et_parallel_mode
-	}
-    }
-
-    if [info exists et_parallel_mode] {
-	verbose "check_v3_target_parallel_mode: using cached result" 2
-    } else {
-	set et_parallel_mode 0
-
-	# If 'make check-parallel' is running the test succeeds.
+    return [check_v3_target_prop_cached et_parallel_mode {
+	global cxxflags
+	global v3-libgomp
+	# If 'make check-parallel' is running then the test succeeds.
 	if { ${v3-libgomp} == 1 && [regexp "libgomp" $cxxflags] } {
-	    set et_parallel_mode 1
+	    return 1
 	}
-    }
-    verbose "check_v3_target_parallel_mode: $et_parallel_mode" 2
-    return $et_parallel_mode
+	return 0
+    }]
 }
 
+# Return 1 if the C99 stdint facilities are available, 0 otherwise.
 proc check_v3_target_cstdint { } {
-    global cxxflags
-    global DEFAULT_CXXFLAGS
-    global et_cstdint
+    return [check_v3_target_prop_cached et_cstdint {
+	set cond "defined _GLIBCXX_USE_C99_STDINT"
+	return [v3_check_preprocessor_condition cstdint $cond]
+    }]
+}
 
-    global tool	
+# Return 1 if the C99 math facilities are available, 0 otherwise.
+proc check_v3_target_cmath { } {
+    return [check_v3_target_prop_cached et_c99_math {
+	set cond "defined _GLIBCXX_USE_C99_MATH_FUNCS"
+	return [v3_check_preprocessor_condition cmath $cond]
+    }]
+}
 
-    if { ![info exists et_cstdint_target_name] } {
-	set et_cstdint_target_name ""
-    }
+proc check_v3_target_thread_fence { } {
+    return [check_v3_target_prop_cached et_thread_fence {
+	global cxxflags
+	global DEFAULT_CXXFLAGS
 
-    # If the target has changed since we set the cached value, clear it.
-    set current_target [current_target_name]
-    if { $current_target != $et_cstdint_target_name } {
-	verbose "check_v3_target_cstdint: `$et_cstdint_target_name'" 2
-	set et_cstdint_target_name $current_target
-	if [info exists et_cstdint] {
-	    verbose "check_v3_target_cstdint: removing cached result" 2
-	    unset et_cstdint
-	}
-    }
-
-    if [info exists et_cstdint] {
-	verbose "check_v3_target_cstdint: using cached result" 2
-    } else {
-	set et_cstdint 0
-
-	# Set up and compile a C++0x test program that depends
-	# on the C99 stdint facilities to be available.
-	set src cstdint[pid].cc
-	set exe cstdint[pid].exe
+	# Set up and link a C++11 test program that depends
+	# on the thread fence to be available.
+	set src thread_fence[pid].cc
 
 	set f [open $src "w"]
-	puts $f "#include <tr1/cstdint>"
-	puts $f "int main()"
-	puts $f "#ifdef _GLIBCXX_USE_C99_STDINT_TR1"
-	puts $f "{ return 0; }"
-	puts $f "#endif"
+	puts $f "
+	int main() {
+	__atomic_thread_fence (__ATOMIC_SEQ_CST);
+	return 0;
+	}"
 	close $f
 
 	set cxxflags_saved $cxxflags
-	set cxxflags "$cxxflags $DEFAULT_CXXFLAGS -Werror"
+	set cxxflags "$cxxflags $DEFAULT_CXXFLAGS -Werror -std=gnu++11"
 
-	set lines [v3_target_compile $src $exe executable ""]
+	set lines [v3_target_compile $src /dev/null executable ""]
 	set cxxflags $cxxflags_saved
 	file delete $src
 
 	if [string match "" $lines] {
-	    # No error message, compilation succeeded.
-	    set et_cstdint 1
+	    # No error message, linking succeeded.
+	    return 1
 	} else {
-	    verbose "check_v3_target_cstdint: compilation failed" 2
+	    verbose "check_v3_target_thread_fence: compilation failed" 2
+	    return 0
 	}
-    }
-    verbose "check_v3_target_cstdint: $et_cstdint" 2
-    return $et_cstdint
+    }]
 }
 
+proc check_v3_target_atomic_cmpxchg_word { } {
+    return [check_v3_target_prop_cached et_atomic_cmpxchg_word {
+	global cxxflags
+	global DEFAULT_CXXFLAGS
+
+	# Set up and link a C++11 test program that depends on
+	# atomic-compare-exchange being available for a pointer-sized
+	# integer.  It should be sufficient as gcc can derive all
+	# other operations when a target implements this operation.
+	set src atomic_cmpxchg_word[pid].cc
+
+	set f [open $src "w"]
+	puts $f "
+	__UINTPTR_TYPE__ i, j, k;
+	int main() {
+	__atomic_compare_exchange (&i, &j, &k, 1, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+	return 0;
+	}"
+	close $f
+
+	set cxxflags_saved $cxxflags
+	set cxxflags "$cxxflags $DEFAULT_CXXFLAGS -Werror -std=gnu++11"
+
+	set lines [v3_target_compile $src /dev/null executable ""]
+	set cxxflags $cxxflags_saved
+	file delete $src
+
+	if [string match "" $lines] {
+	    # No error message, linking succeeded.
+	    return 1
+	} else {
+	    verbose "check_v3_target_atomic_cmpxchg_word: compilation failed" 2
+	    return 0
+	}
+    }]
+}
+
+# Return 1 if atomics_bool and atomic_int are always lock-free, 0 otherwise.
 proc check_v3_target_atomic_builtins { } {
-    global cxxflags
-    global DEFAULT_CXXFLAGS
-    global et_cstdint
+    return [check_v3_target_prop_cached et_atomic_builtins {
+	set cond "__GCC_ATOMIC_BOOL_LOCK_FREE > 1 && __GCC_ATOMIC_INT_LOCK_FREE > 1"
+	return [v3_check_preprocessor_condition atomic_builtins $cond]
+    }]
+}
 
-    global tool	
+# Define "atomic_builtins" as an effective-target keyword.
+proc check_effective_target_atomic_builtins { } {
+    return [check_v3_target_atomic_builtins]
+}
 
-    if { ![info exists et_atomic_builtins_target_name] } {
-	set et_atomic_builtins_target_name ""
-    }
+# Return 1 if C++11 [threads] facilities are available via gthreads,
+# 0 otherwise.
+proc check_v3_target_gthreads { } {
+    return [check_v3_target_prop_cached et_gthreads {
+	set cond "defined _GLIBCXX_HAS_GTHREADS"
+	return [v3_check_preprocessor_condition gthreads $cond]
+    }]
+}
 
-    # If the target has changed since we set the cached value, clear it.
-    set current_target [current_target_name]
-    if { $current_target != $et_atomic_builtins_target_name } {
-	verbose "check_v3_target_atomic_builtins: `$et_atomic_builtins_target_name'" 2
-	set et_atomic_builtins_target_name $current_target
-	if [info exists et_atomic_builtins] {
-	    verbose "check_v3_target_atomic_builtins: removing cached result" 2
-	    unset et_atomic_builtins
+# Define "gthreads" as an effective-target keyword.
+proc check_effective_target_gthreads { } {
+    return [check_v3_target_gthreads]
+}
+
+# Return 1 if C++11 timed mutexes are available via gthreads, 0 otherwise.
+proc check_v3_target_gthreads_timed { } {
+    return [check_v3_target_prop_cached et_gthreads_timed {
+	if [check_v3_target_gthreads] {
+	    set cond "_GTHREAD_USE_MUTEX_TIMEDLOCK"
+	    return [v3_check_preprocessor_condition gthreads_timed $cond]
+	} else {
+	    return 0
 	}
-    }
+    }]
+}
 
-    if [info exists et_atomic_builtins] {
-	verbose "check_v3_target_atomic_builtins: using cached result" 2
-    } else {
-	set et_atomic_builtins 0
+# Define "gthreads_timed" as an effective-target keyword.
+proc check_effective_target_gthreads_timed { } {
+    return [check_v3_target_gthreads_timed]
+}
 
-	# Set up and compile a C++0x test program that depends
-	# on the atomic builtin facilities to be available.
-	set src atomic_builtins[pid].cc
-	set exe atomic_builtins[pid].exe
+# Return 1 if either nanosleep or sleep is available, 0 otherwise.
+proc check_v3_target_sleep { } {
+    return [check_v3_target_prop_cached et_sleep {
+	set cond "defined _GLIBCXX_USE_NANOSLEEP"
+	set cond "$cond || defined _GLIBCXX_USE_WIN32_SLEEP"
+	set cond "$cond || defined _GLIBCXX_HAVE_SLEEP"
+	return [v3_check_preprocessor_condition sleep $cond]
+    }]
+}
+
+# Return 1 if __gthread_yield is available, 0 otherwise.
+proc check_v3_target_sched_yield { } {
+    return [check_v3_target_prop_cached et_sched_yield {
+	set cond "defined _GLIBCXX_USE_SCHED_YIELD"
+	return [v3_check_preprocessor_condition sched_yield $cond]
+    }]
+}
+
+# Return 1 if the [string.conversions] facilities are available, 0 otherwise.
+proc check_v3_target_string_conversions { } {
+    return [check_v3_target_prop_cached et_string_conversions {
+	set cond "_GLIBCXX_USE_C99_STDIO && _GLIBCXX_USE_C99_STDLIB"
+	set cond "$cond && _GLIBCXX_USE_C99_WCHAR"
+	set cond "$cond && !defined _GLIBCXX_HAVE_BROKEN_VSWPRINTF"
+	return [v3_check_preprocessor_condition string_conversions $cond]
+    }]
+}
+
+# Return 1 if a standard-conforming swprintf is available, 0 otherwise.
+proc check_v3_target_swprintf { } {
+    return [check_v3_target_prop_cached et_swprintf {
+	set cond "! defined _GLIBCXX_HAVE_BROKEN_VSWPRINTF"
+	return [v3_check_preprocessor_condition swprintf $cond]
+    }]
+}
+
+# Return 1 if text and binary I/O are the same, 0 otherwise.
+proc check_v3_target_binary_io { } {
+    return [check_v3_target_prop_cached et_binary_io {
+	set cond "! defined _GLIBCXX_HAVE_DOS_BASED_FILESYSTEM"
+	return [v3_check_preprocessor_condition binary_io $cond]
+    }]
+}
+
+# Return 1 if get_nprocs or pthreads_num_processors_np or a suitable sysconf
+# is available, 0 otherwise.
+proc check_v3_target_nprocs { } {
+    return [check_v3_target_prop_cached et_nprocs {
+	set cond "defined _GLIBCXX_USE_GET_NPROCS"
+	set cond "$cond || defined _GLIBCXX_USE_GET_NPROCS_WIN32"
+	set cond "$cond || defined _GLIBCXX_USE_PTHREADS_NUM_PROCESSORS_NP"
+	set cond "$cond || defined _GLIBCXX_USE_SYSCTL_HW_NCPU"
+	set cond "$cond || defined _GLIBCXX_USE_SC_NPROCESSORS_ONLN"
+	set cond "$cond || defined _GLIBCXX_USE_SC_NPROC_ONLN"
+	return [v3_check_preprocessor_condition nprocs $cond]
+    }]
+}
+
+# Return 1 if linking with -static-libstdc++ works, 0 otherwise.
+proc check_v3_target_static_libstdcxx { } {
+    return [check_v3_target_prop_cached et_static_libstdcxx {
+	global cxxflags
+	global DEFAULT_CXXFLAGS
+	# Set up and link a C++0x test program that depends
+	# on static linking
+	set src static-maybe[pid].cc
 
 	set f [open $src "w"]
-	puts $f "#include <bits/c++config.h>"
-	puts $f "int main()"
-	puts $f "#ifdef _GLIBCXX_ATOMIC_BUILTINS_4"
-	puts $f "{ return 0; }"
+	puts $f "#include <iostream>"
+	puts $f "int main() {"
+	puts $f "int i(415);"
+	puts $f "std::cout<< i << std::endl;"
+	puts $f "return 0; }"
+	puts $f ""
+	close $f
+
+	set cxxflags_saved $cxxflags
+	set cxxflags "$cxxflags $DEFAULT_CXXFLAGS -static-libstdc++"
+
+	set lines [v3_target_compile $src /dev/null executable ""]
+	set cxxflags $cxxflags_saved
+	file delete $src
+
+	if [string match "" $lines] {
+	    # No error message, link succeeded.
+	    return 1
+	} else {
+	    verbose "check_v3_target_static_libstdcxx: compilation failed" 2
+	    return 0
+	}
+    }]
+}
+
+proc check_v3_target_little_endian { } {
+    return [check_effective_target_le]
+}
+
+# Return 1 if the Filesystem TS is supported, 0 otherwise.
+# Cache the result.
+proc check_v3_target_filesystem_ts { } {
+    return [check_v3_target_prop_cached et_filesystem_ts {
+	global cxxflags
+	global DEFAULT_CXXFLAGS
+	# Set up and preprocess a C++ test program that depends
+	# on the Filesystem TS feature-test macro being defined.
+	set src filesystem_ts[pid].cc
+
+	set f [open $src "w"]
+	puts $f "#include <experimental/filesystem>"
+	puts $f "#if ! __cpp_lib_experimental_filesystem"
+	puts $f "#  error No Filesystem TS support"
 	puts $f "#endif"
 	close $f
 
 	set cxxflags_saved $cxxflags
 	set cxxflags "$cxxflags $DEFAULT_CXXFLAGS -Werror"
 
-	set lines [v3_target_compile $src $exe executable ""]
+	set lines [v3_target_compile $src /dev/null preprocess ""]
 	set cxxflags $cxxflags_saved
 	file delete $src
 
 	if [string match "" $lines] {
-	    # No error message, compilation succeeded.
-	    set et_atomic_builtins 1
-	} else {
-	    verbose "check_v3_target_atomic_builtins: compilation failed" 2
+	    # No error message, preprocessing succeeded.
+	    return 1
 	}
-    }
-    verbose "check_v3_target_atomic_builtins: $et_atomic_builtins" 2
-    return $et_atomic_builtins
+	return 0
+    }]
 }
 
-proc check_v3_target_gthreads { } {
-    global cxxflags
-    global DEFAULT_CXXFLAGS
-    global et_gthreads
+# Return 1 if the libstdc++ filesystem create_symlinks implementation
+# is not an always-failing dummy.
+proc check_v3_target_fs_symlinks { } {
+    set inc "#include <testsuite_fs.h>"
+    set cond "!defined NO_SYMLINKS"
+    return [v3_check_preprocessor_condition fs_symlinks $cond $inc]
+}
 
-    global tool
+# Return 1 if the libstdc++ filesystem implementation of space is not an
+# always-failing dummy.
+proc check_v3_target_fs_space { } {
+    set inc "#include <testsuite_fs.h>"
+    set cond "!defined NO_SPACE"
+    return [v3_check_preprocessor_condition fs_space $cond $inc]
+}
 
-    if { ![info exists et_gthreads_target_name] } {
-        set et_gthreads_target_name ""
-    }
+# Return 1 if the libstdc++ filesystem implementation of
+# last_write_time is not an always-failing dummy.
+proc check_v3_target_fs_last_write_time { } {
+    set inc "#include <testsuite_fs.h>"
+    set cond "!defined NO_LAST_WRITE_TIME"
+    return [v3_check_preprocessor_condition fs_last_write_time $cond $inc]
+}
 
-    # If the target has changed since we set the cached value, clear it.
-    set current_target [current_target_name]
-    if { $current_target != $et_gthreads_target_name } {
-        verbose "check_v3_target_gthreads: `$et_gthreads_target_name'" 2
-        set et_gthreads_target_name $current_target
-        if [info exists et_gthreads] {
-            verbose "check_v3_target_gthreads: removing cached result" 2
-            unset et_gthreads
-        }
-    }
+# Return 1 if the "cxx11" ABI is in use using the current flags, 0 otherwise.
+# Any flags provided by RUNTESTFLAGS or a target board will be used here.
+# Flags added in the test by dg-options or dg-add-options will not be used.
+proc check_effective_target_cxx11_abi { } {
+    set cond "_GLIBCXX_USE_CXX11_ABI"
+    return [v3_check_preprocessor_condition cxx11_abi $cond]
+}
 
-    if [info exists et_gthreads] {
-        verbose "check_v3_target_gthreads: using cached result" 2
-    } else {
-        set et_gthreads 0
+# Return 1 if std::random_device should be usable using the current flags,
+# 0 otherwise.
+proc check_effective_target_random_device { } {
+    set cond "_GLIBCXX_USE_RANDOM_TR1"
+    return [v3_check_preprocessor_condition random_device $cond]
+}
 
-        # Set up and compile a C++0x test program that depends
-        # on the gthreads facilities to be available.
-        set src gthreads[pid].cc
-        set exe gthreads[pid].exe
+# Return 1 if tbb parallel backend is available, 0 otherwise.
+proc check_effective_target_tbb_backend { } {
+    return [check_v3_target_prop_cached et_tbb {
+        # Set up and compile a C++ test program that depends on tbb
+        set src tbb_backend[pid].cc
+        set exe tbb_backend[pid].x
 
         set f [open $src "w"]
-	puts $f "#include <bits/c++config.h>"
-        puts $f "int main()"
-        puts $f "#ifdef _GLIBCXX_HAS_GTHREADS"
-        puts $f "{ return 0; }"
+        puts $f "#include <tbb/tbb.h>"
+        puts $f "#if TBB_INTERFACE_VERSION < 10000"
+        puts $f "#  error Intel(R) Threading Building Blocks 2018 is required; older versions are not supported."
         puts $f "#endif"
+        puts $f "int main ()"
+        puts $f "{"
+        puts $f "  return 0;"
+        puts $f "}"
         close $f
 
-        set cxxflags_saved $cxxflags
-        set cxxflags "$cxxflags $DEFAULT_CXXFLAGS -Werror"
-
-        set lines [v3_target_compile $src $exe executable ""]
-        set cxxflags $cxxflags_saved
+        set lines [v3_target_compile $src $exe executable "additional_flags=-std=c++17 additional_flags=-ltbb
+                                                           additional_flags=-DTBB_SUPPRESS_DEPRECATED_MESSAGES=1"]
         file delete $src
 
         if [string match "" $lines] {
             # No error message, compilation succeeded.
-            set et_gthreads 1
-        } else {
-            verbose "check_v3_target_gthreads: compilation failed" 2
+            verbose "check_et_tbb_backend: `1'" 2
+            return 1
         }
-    }
-    verbose "check_v3_target_gthreads: $et_gthreads" 2
-    return $et_gthreads
+        verbose "check_et_tbb_backend: `0'" 2
+        return 0
+    }]
 }
 
-proc check_v3_target_nanosleep { } {
-    global cxxflags
-    global DEFAULT_CXXFLAGS
-    global et_nanosleep
-
-    global tool
-
-    if { ![info exists et_nanosleep_target_name] } {
-        set et_nanosleep_target_name ""
-    }
-
-    # If the target has changed since we set the cached value, clear it.
-    set current_target [current_target_name]
-    if { $current_target != $et_nanosleep_target_name } {
-        verbose "check_v3_target_nanosleep: `$et_nanosleep_target_name'" 2
-        set et_nanosleep_target_name $current_target
-        if [info exists et_nanosleep] {
-            verbose "check_v3_target_nanosleep: removing cached result" 2
-            unset et_nanosleep
-        }
-    }
-
-    if [info exists et_nanosleep] {
-        verbose "check_v3_target_nanosleep: using cached result" 2
-    } else {
-        set et_nanosleep 0
-	
-	# Set up and compile a C++0x test program that depends
-        # on the nanosleep facilities to be available.
-        set src nanosleep[pid].cc
-        set exe nanosleep[pid].exe
-
-        set f [open $src "w"]
-        puts $f "#include <bits/c++config.h>"
-        puts $f "int main()"
-        puts $f "#ifdef _GLIBCXX_USE_NANOSLEEP"
-        puts $f "{ return 0; }"
-        puts $f "#endif"
-        close $f
-
-        set cxxflags_saved $cxxflags
-        set cxxflags "$cxxflags $DEFAULT_CXXFLAGS -Werror"
-
-        set lines [v3_target_compile $src $exe executable ""]
-        set cxxflags $cxxflags_saved
-        file delete $src
-
-        if [string match "" $lines] {
-            # No error message, compilation succeeded.
-            set et_nanosleep 1
-        } else {
-            verbose "check_v3_target_nanosleep: compilation failed" 2
-        }
-    }
-    verbose "check_v3_target_nanosleep: $et_nanosleep" 2
-    return $et_nanosleep
+# Return 1 if futex syscall is available
+proc check_effective_target_futex { } {
+    return [check_v3_target_prop_cached et_futex {
+	set cond "_GLIBCXX_HAVE_LINUX_FUTEX"
+	return [v3_check_preprocessor_condition futex $cond]
+    }]
 }
 
-proc check_v3_target_sched_yield { } {
-    global cxxflags
-    global DEFAULT_CXXFLAGS
-    global et_sched_yield
-
-    global tool
-
-    if { ![info exists et_sched_yield_target_name] } {
-        set et_sched_yield_target_name ""
-    }
-
-    # If the target has changed since we set the cached value, clear it.
-    set current_target [current_target_name]
-    if { $current_target != $et_sched_yield_target_name } {
-        verbose "check_v3_target_sched_yield: `$et_sched_yield_target_name'" 2
-        set et_sched_yield_target_name $current_target
-        if [info exists et_sched_yield] {
-            verbose "check_v3_target_sched_yield: removing cached result" 2
-            unset et_sched_yield
-        }
-    }
-
-    if [info exists et_sched_yield] {
-        verbose "check_v3_target_sched_yield: using cached result" 2
-    } else {
-        set et_sched_yield 0
-
-        # Set up and compile a C++0x test program that depends
-        # on the sched_yield facility to be available.
-        set src sched_yield[pid].cc
-        set exe sched_yield[pid].exe
-
-        set f [open $src "w"]
-        puts $f "#include <bits/c++config.h>"
-        puts $f "int main()"
-        puts $f "#ifdef _GLIBCXX_USE_SCHED_YIELD"
-        puts $f "{ return 0; }"
-        puts $f "#endif"
-        close $f
-
-        set cxxflags_saved $cxxflags
-        set cxxflags "$cxxflags $DEFAULT_CXXFLAGS -Werror"
-
-        set lines [v3_target_compile $src $exe executable ""]
-        set cxxflags $cxxflags_saved
-        file delete $src
-
-        if [string match "" $lines] {
-            # No error message, compilation succeeded.
-            set et_sched_yield 1
-        } else {
-            verbose "check_v3_target_sched_yield: compilation failed" 2
-        }
-    }
-    verbose "check_v3_target_sched_yield: $et_sched_yield" 2
-    return $et_sched_yield
+# Return 1 if float and double have the IEEE binary32 and binary64 formats.
+proc check_effective_target_ieee_floats { } {
+    return [check_v3_target_prop_cached et_ieee_floats {
+	set cond "_GLIBCXX_FLOAT_IS_IEEE_BINARY32 && _GLIBCXX_DOUBLE_IS_IEEE_BINARY64"
+	return [v3_check_preprocessor_condition ieee_floats $cond]
+    }]
 }
 
-proc check_v3_target_string_conversions { } {
-    global cxxflags
-    global DEFAULT_CXXFLAGS
-    global et_string_conversions
-
-    global tool
-
-    if { ![info exists et_string_conversions_target_name] } {
-        set et_string_conversions_target_name ""
-    }
-
-    # If the target has changed since we set the cached value, clear it.
-    set current_target [current_target_name]
-    if { $current_target != $et_string_conversions_target_name } {
-        verbose "check_v3_target_string_conversions: `$et_string_conversions_target_name'" 2
-        set et_string_conversions_target_name $current_target
-        if [info exists et_string_conversions] {
-            verbose "check_v3_target_string_conversions: removing cached result" 2
-            unset et_string_conversions
-        }
-    }
-
-    if [info exists et_string_conversions] {
-        verbose "check_v3_target_string_conversions: using cached result" 2
-    } else {
-        set et_string_conversions 0
-	
-	# Set up and compile a C++0x test program that depends
-        # on the string_conversions facilities to be available.
-        set src string_conversions[pid].cc
-        set exe string_conversions[pid].exe
-
-        set f [open $src "w"]
-        puts $f "#include <bits/c++config.h>"
-        puts $f "int main()"
-        puts $f "#if defined(_GLIBCXX_USE_C99) && !defined(_GLIBCXX_HAVE_BROKEN_VSWPRINTF)"
-        puts $f "{ return 0; }"
-        puts $f "#endif"
-        close $f
-
-        set cxxflags_saved $cxxflags
-        set cxxflags "$cxxflags $DEFAULT_CXXFLAGS -Werror"
-
-        set lines [v3_target_compile $src $exe executable ""]
-        set cxxflags $cxxflags_saved
-        file delete $src
-
-        if [string match "" $lines] {
-            # No error message, compilation succeeded.
-            set et_string_conversions 1
-        } else {
-            verbose "check_v3_target_string_conversions: compilation failed" 2
-        }
-    }
-    verbose "check_v3_target_string_conversions: $et_string_conversions" 2
-    return $et_string_conversions
+# Return 1 if Networking TS net::ip features are available.
+proc check_effective_target_net_ts_ip { } {
+    return [check_v3_target_prop_cached et_net_ts_ip {
+	set cond "__has_include(<netinet/in.h>)"
+	return [v3_check_preprocessor_condition net_ts_ip $cond]
+    }]
 }
 
-proc check_v3_target_swprintf { } {
-    global cxxflags
-    global DEFAULT_CXXFLAGS
-    global et_swprintf
-
-    global tool
-
-    if { ![info exists et_swprintf_target_name] } {
-        set et_swprintf_target_name ""
-    }
-
-    # If the target has changed since we set the cached value, clear it.
-    set current_target [current_target_name]
-    if { $current_target != $et_swprintf_target_name } {
-        verbose "check_v3_target_swprintf: `$et_swprintf_target_name'" 2
-        set et_swprintf_target_name $current_target
-        if [info exists et_swprintf] {
-            verbose "check_v3_target_swprintf: removing cached result" 2
-            unset et_swprintf
-        }
-    }
-
-    if [info exists et_swprintf] {
-        verbose "check_v3_target_swprintf: using cached result" 2
-    } else {
-        set et_swprintf 0
-	
-	# Set up and compile a C++0x test program that depends
-        # on a standard swprintf function to be available.
-        set src swprintf[pid].cc
-        set exe swprintf[pid].exe
-
-        set f [open $src "w"]
-        puts $f "#include <bits/c++config.h>"
-        puts $f "int main()"
-        puts $f "#if !defined(_GLIBCXX_HAVE_BROKEN_VSWPRINTF)"
-        puts $f "{ return 0; }"
-        puts $f "#endif"
-        close $f
-
-        set cxxflags_saved $cxxflags
-        set cxxflags "$cxxflags $DEFAULT_CXXFLAGS -Werror"
-
-        set lines [v3_target_compile $src $exe executable ""]
-        set cxxflags $cxxflags_saved
-        file delete $src
-
-        if [string match "" $lines] {
-            # No error message, compilation succeeded.
-            set et_swprintf 1
-        } else {
-            verbose "check_v3_target_swprintf: compilation failed" 2
-        }
-    }
-    verbose "check_v3_target_swprintf: $et_swprintf" 2
-    return $et_swprintf
+# Return 1 if libstdc++ was built as --enable-libstdcxx-allocator=new
+proc check_effective_target_std_allocator_new { } {
+    return [check_v3_target_prop_cached et_std_alloc_new {
+	set cond "_GLIBCXX_USE_ALLOCATOR_NEW"
+	return [v3_check_preprocessor_condition std_alloc_new $cond]
+    }]
 }
 
-proc check_v3_target_binary_io { } {
-    global cxxflags
-    global DEFAULT_CXXFLAGS
-    global et_binary_io
+# Return 1 if RTTI is enabled by the current test flags.
+proc check_effective_target_rtti { } {
+    return [check_v3_target_prop_cached et_rtti {
+	set cond "__cpp_rtti"
+	return [v3_check_preprocessor_condition rtti $cond]
+    }]
+}
 
-    global tool
+# Return 1 if a hosted implementation is available (i.e. not freestanding).
+proc check_effective_target_hosted { } {
+    return [check_v3_target_prop_cached et_hosted {
+	set cond "_GLIBCXX_HOSTED"
+	return [v3_check_preprocessor_condition hosted $cond]
+    }]
+}
 
-    if { ![info exists et_binary_io_target_name] } {
-        set et_binary_io_target_name ""
+# Return 1 if std::chrono::tzdb is supported.
+proc check_effective_target_tzdb { } {
+    # Check the feature test macro (which depends on hosted and ABI macros).
+    if {![check_v3_target_cpp_feature_test "__cpp_lib_chrono >= 201803L"]} {
+	return 0
+    }
+    # Also require that we have tzdata available on-disk or in-memory.
+    return [check_v3_target_prop_cached et_tzdb {
+	set cond "defined _GLIBCXX_ZONEINFO_DIR || _GLIBCXX_STATIC_TZDATA"
+	return [v3_check_preprocessor_condition tzdb $cond]
+    }]
+}
+
+set additional_prunes ""
+
+if { [info exists env(GCC_RUNTEST_PARALLELIZE_DIR)] \
+     && [info procs runtest_file_p] != [list] \
+     && [info procs gcc_parallelize_saved_runtest_file_p] == [list] } then {
+    global gcc_runtest_parallelize_counter
+    global gcc_runtest_parallelize_counter_minor
+    global gcc_runtest_parallelize_enable
+    global gcc_runtest_parallelize_dir
+    global gcc_runtest_parallelize_last
+
+    set gcc_runtest_parallelize_counter 0
+    set gcc_runtest_parallelize_counter_minor 0
+    set gcc_runtest_parallelize_enable 1
+    set gcc_runtest_parallelize_dir [getenv GCC_RUNTEST_PARALLELIZE_DIR]
+    set gcc_runtest_parallelize_last 0
+
+    proc gcc_parallel_test_run_p { testcase } {
+	global gcc_runtest_parallelize_counter
+	global gcc_runtest_parallelize_counter_minor
+	global gcc_runtest_parallelize_enable
+	global gcc_runtest_parallelize_dir
+	global gcc_runtest_parallelize_last
+
+	if { $gcc_runtest_parallelize_enable == 0 } {
+	    return 1
+	}
+
+	# Only test the filesystem every 10th iteration
+	incr gcc_runtest_parallelize_counter_minor
+	if { $gcc_runtest_parallelize_counter_minor == 10 } {
+	    set gcc_runtest_parallelize_counter_minor 0
+	}
+	if { $gcc_runtest_parallelize_counter_minor != 1 } {
+	    #verbose -log "gcc_parallel_test_run_p $testcase $gcc_runtest_parallelize_counter $gcc_runtest_parallelize_last"
+	    return $gcc_runtest_parallelize_last
+	}
+
+	set path $gcc_runtest_parallelize_dir/$gcc_runtest_parallelize_counter
+
+	if {![catch {open $path {RDWR CREAT EXCL} 0600} fd]} {
+	    close $fd
+	    set gcc_runtest_parallelize_last 1
+	    #verbose -log "gcc_parallel_test_run_p $testcase $gcc_runtest_parallelize_counter 1"
+	    incr gcc_runtest_parallelize_counter
+	    return 1
+	}
+	set gcc_runtest_parallelize_last 0
+	#verbose -log "gcc_parallel_test_run_p $testcase $gcc_runtest_parallelize_counter 0"
+	incr gcc_runtest_parallelize_counter
+	return 0
     }
 
-    # If the target has changed since we set the cached value, clear it.
-    set current_target [current_target_name]
-    if { $current_target != $et_binary_io_target_name } {
-        verbose "check_v3_target_binary_io: `$et_binary_io_target_name'" 2
-        set et_binary_io_target_name $current_target
-        if [info exists et_binary_io] {
-            verbose "check_v3_target_binary_io: removing cached result" 2
-            unset et_binary_io
-        }
+    proc gcc_parallel_test_enable { val } {
+	global gcc_runtest_parallelize_enable
+	set gcc_runtest_parallelize_enable $val
     }
 
-    if [info exists et_binary_io] {
-        verbose "check_v3_target_binary_io: using cached result" 2
+    rename runtest_file_p gcc_parallelize_saved_runtest_file_p
+    proc runtest_file_p { runtests testcase } {
+	if ![gcc_parallelize_saved_runtest_file_p $runtests $testcase] {
+	    return 0
+	}
+	return [gcc_parallel_test_run_p $testcase]
+    }
+
+} else {
+
+    proc gcc_parallel_test_run_p { testcase } {
+	return 1
+    }
+
+    proc gcc_parallel_test_enable { val } {
+    }
+
+}
+
+# Utility functions, invoked via dg-final.
+
+# Compare output file written by test to expected result.
+# With two arguments the comparison is done via 'diff arg1 arg2'.
+# With one argument the comparison is done via 'diff arg1.tst arg1.txt'.
+proc file-io-diff { args } {
+    set nargs [llength $args]
+    if { $nargs < 1 } {
+	error "too few arguments to file-io-diff"
+    }
+    if { $nargs > 2 } {
+	error "too many arguments to file-io-diff"
+    }
+
+    set testcase [testname-for-summary]
+    set description "$testcase file-io-diff $args"
+
+    if { $nargs == 1 } {
+	set file1 [lindex $args 0]
+	set file2 "${file1}.txt"
+	append file1 ".tst"
     } else {
-        set et_binary_io 0
-	
-	# Set up and compile a C++0x test program that depends
-        # on text and binary I/O being the same.
-        set src binary_io[pid].cc
-        set exe binary_io[pid].exe
-
-        set f [open $src "w"]
-        puts $f "#include <bits/c++config.h>"
-        puts $f "int main()"
-        puts $f "#if !defined(_GLIBCXX_HAVE_DOS_BASED_FILESYSTEM)"
-        puts $f "{ return 0; }"
-        puts $f "#endif"
-        close $f
-
-        set cxxflags_saved $cxxflags
-        set cxxflags "$cxxflags $DEFAULT_CXXFLAGS -Werror"
-
-        set lines [v3_target_compile $src $exe executable ""]
-        set cxxflags $cxxflags_saved
-        file delete $src
-
-        if [string match "" $lines] {
-            # No error message, compilation succeeded.
-            set et_binary_io 1
-        } else {
-            verbose "check_v3_target_binary_io: compilation failed" 2
-        }
+	set file1 [lindex $args 0]
+	set file2 [lindex $args 1]
     }
-    verbose "check_v3_target_binary_io: $et_binary_io" 2
-    return $et_binary_io
+
+    if { [catch { exec diff -u $file1 $file2 } msg] } {
+	fail $description
+	verbose -log "'diff':\n$msg"
+    } else {
+	pass $description
+    }
+    return
 }

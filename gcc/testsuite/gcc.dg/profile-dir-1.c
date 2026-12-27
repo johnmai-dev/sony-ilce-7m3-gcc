@@ -1,7 +1,7 @@
 /* { dg-do compile } */
-/* { dg-options "-O -fprofile-generate=. -fdump-tree-tree_profile" } */
-/* { dg-require-host-local "" } */
-/* { dg-final { scan-tree-dump " ./profile-dir-1.gcda" "tree_profile" } } */
+/* { dg-require-profiling "-fprofile-generate" } */
+/* { dg-options "-O -fprofile-generate=. -fdump-ipa-cgraph" } */
+/* { dg-final { scan-ipa-dump "Using data file \.\/.*#profile-dir-1.gcda" "cgraph" } } */
 
 int
 main(void)
@@ -9,5 +9,3 @@ main(void)
   return 0;
 }
 
-/* { dg-final { cleanup-coverage-files } } */
-/* { dg-final { cleanup-tree-dump "tree_profile" } } */

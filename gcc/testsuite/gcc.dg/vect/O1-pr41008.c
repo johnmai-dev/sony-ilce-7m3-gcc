@@ -1,4 +1,5 @@
 /* { dg-do compile } */
+/* { dg-additional-options "-O1" } */
 
 double heating[2][2];
 
@@ -19,5 +20,4 @@ void map_do()
   foo (jsav, ksav);
 }
 
-/* { dg-final { cleanup-tree-dump "vect" } } */
 

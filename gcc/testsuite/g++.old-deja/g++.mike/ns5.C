@@ -1,6 +1,6 @@
 // { dg-do assemble  }
 namespace A {
-  int i = 1;
+  int i = 1;			// { dg-message "A::i" }
 }
 
-int j = i;		// { dg-error "" } 
+int j = i;		// { dg-error "'i' was not declared in this scope; did you mean 'A::i'" } 

@@ -1,5 +1,7 @@
 // PR c++/38796
-// { dg-options -std=c++0x }
+// { dg-do compile { target c++11 } }
+
+#define SA(X) static_assert ((X), #X)
 
 struct A
 {
@@ -11,38 +13,46 @@ struct A
 struct B
 {
 private:
-  B() = default;		// { dg-error "access" }
+  B() = default;
 };
+
+SA(__has_trivial_constructor(B));
 
 struct C
 {
 protected:
-  ~C() = default;		// { dg-error "access" }
+  ~C() = default;
 };
+
+SA(__has_trivial_destructor(C));
 
 struct D
 {
 private:
-  D& operator= (const D&) = default; // { dg-error "access" }
+  D& operator= (const D&) = default;
 };
+
+SA(__has_trivial_assign(D));
 
 struct E
 {
-  explicit E (const E&) = default; // { dg-error "explicit" }
+  explicit E (const E&) = default;
 };
+
+SA(__has_trivial_copy(E));
 
 struct F
 {
-  F(F&) = default;		// { dg-error "non-const" }
+  F(F&) = default;
 };
 
 struct G: public F
 {
-  // Can't be const because F copy ctor isn't.
-  G(const G&) = default;	// { dg-error "const" }
+  G(const G&) = default;  // { dg-error "implicitly deleted" "" { target c++17_down } }
+			  // { dg-warning "implicitly deleted" "" { target c++20 } .-1 }
 };
 
 struct H
 {
-  virtual ~H() = default;	// { dg-error "declared virtual" }
+  virtual ~H() = default;
 };

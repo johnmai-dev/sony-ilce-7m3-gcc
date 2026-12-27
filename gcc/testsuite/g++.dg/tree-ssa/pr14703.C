@@ -1,5 +1,6 @@
 /* { dg-do compile } */
 /* { dg-options "-O2 -fdump-tree-optimized -fno-ipa-reference" } */
+/* { dg-skip-if "requires hosted libstdc++ for iostream" { ! hostedlib } } */
 #include <iostream>
 
 namespace {
@@ -46,4 +47,3 @@ int main()
    ::std::cerr << "fibcst<90>() == " << fibconst<90>() << "\n";
 }
 // { dg-final { scan-tree-dump-not "fibconst" "optimized" } }
-// { dg-final { cleanup-tree-dump "optimized" } }

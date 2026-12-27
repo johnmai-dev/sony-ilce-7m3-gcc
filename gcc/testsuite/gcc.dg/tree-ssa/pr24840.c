@@ -1,5 +1,5 @@
 /* { dg-do compile } */
-/* { dg-options "-O2" } */
+/* { dg-options "-std=gnu17 -O2" } */
 
 typedef struct
 {
@@ -7,6 +7,7 @@ typedef struct
 } Object;
 
 void Err_Handler () __attribute__ ((__noreturn__));
+void Wrong_Type (Object, int);
 
 int
 P_Error (int argc, Object * argv)

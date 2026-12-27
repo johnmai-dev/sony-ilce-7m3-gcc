@@ -9,12 +9,20 @@
 
 
 
-#if defined( SOLARIS_INT_TYPES_CHECK )
-#if (defined(_STDC_C99) || !defined(_STRICT_STDC) || defined(__GNUC__)) && !defined(_NO_LONGLONG)
-typedef	long long		int64_t;
+#if defined( SOLARIS_INT8_T_CHECK )
+#if !defined(_LEGACY_INT8_T)
+typedef signed char int8_t;
+#else
+typedef char int8_t;
 #endif
-
-#if defined(_LP64) || ((defined(_STDC_C99) || !defined(_STRICT_STDC) || defined(__GNUC__)) && !defined(_NO_LONGLONG))
-typedef int64_t			intmax_t;
+#if !defined(_LEGACY_INT8_T)
+typedef signed char int_fast8_t;
+#else
+typedef char int_fast8_t;
 #endif
-#endif  /* SOLARIS_INT_TYPES_CHECK */
+#if !defined(_LEGACY_INT8_T)
+typedef signed char int_least8_t;
+#else
+typedef char int_least8_t;
+#endif
+#endif  /* SOLARIS_INT8_T_CHECK */

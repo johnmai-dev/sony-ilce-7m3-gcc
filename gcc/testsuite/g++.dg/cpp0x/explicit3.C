@@ -1,5 +1,5 @@
 // Test for "contextually converted to bool"
-// { dg-options "-std=c++0x" }
+// { dg-do compile { target c++11 } }
 
 struct A
 {
@@ -44,7 +44,7 @@ int main()
   bool b = a;			// { dg-error "" }
   f(a);				// { dg-error "" }
   B b2 = { a };			// { dg-error "" }
-  a + true;			// { dg-message "" }
-  b ? a : true;			// { dg-message "" }
-  a ? a : true;			// { dg-message "" }
+  a + true;			// { dg-error "5:no match" }
+  b ? a : true;			// { dg-error "5:?:" }
+  a ? a : true;			// { dg-error "5:?:" }
 }

@@ -4683,7 +4683,7 @@
 
 	* gcc.c-torture/compile/limits-fndefn.c: Add dg-timeout-factor.
 
-2009-08-25 Ville Voutilainen <ville.voutilainen@gmail.com>
+2009-08-25  Ville Voutilainen  <ville.voutilainen@gmail.com>
 
 	* g++.dg/cpp0x/alignof.C: New. Tests that the alignof
 	keyword works in the same manner as __alignof.
@@ -6853,7 +6853,7 @@
 	* gcc.dg/tree-ssa/fre-vce-1.c: Cleanup "fre" tree dump.
 	* gcc.dg/vect/vect-shift-2.c: Cleanup "vect" tree dump.
 	* gcc.dg/vect/vect.exp (VECT_SLP_CFLAGS): Initialize with original
-	DEFAULT_VECTFLAGS.
+	DEFAULT_VECTCFLAGS.
 
 2009-06-21  Ira Rosen  <irar@il.ibm.com>
 	    Revital Eres  <eres@il.ibm.com>
@@ -12669,7 +12669,6 @@
 
 	PR c/36489
 	* gcc.dg/pr36489.c: New test.
-
 
 Copyright (C) 2009 Free Software Foundation, Inc.
 

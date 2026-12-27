@@ -3,6 +3,6 @@
 
 struct A
 {
-    static const int i = i;  // { dg-error "not declared" }
-    int x[i];                // { dg-error "integral constant-expression" }
+    static const int i = j;  // { dg-error "not declared" }
+    int x[i];		     // { dg-error "11:size of array .x. is not an integral constant-expression" }
 };

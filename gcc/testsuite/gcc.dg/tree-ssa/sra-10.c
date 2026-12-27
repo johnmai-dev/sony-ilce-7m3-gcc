@@ -1,5 +1,5 @@
 /* { dg-do compile } */
-/* { dg-options "-O1 -fdump-tree-optimized -fdump-tree-esra-details" } */
+/* { dg-options "-O1 -fdump-tree-optimized" } */
 
 struct S
 {
@@ -16,4 +16,3 @@ void foo (struct S *s, int i)
 }
 
 /* { dg-final { scan-tree-dump-times "disappear" 0 "optimized"} } */
-/* { dg-final { cleanup-tree-dump "optimized" } } */

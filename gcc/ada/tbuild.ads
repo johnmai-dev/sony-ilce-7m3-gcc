@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 S p e c                                  --
 --                                                                          --
---          Copyright (C) 1992-2009, Free Software Foundation, Inc.         --
+--          Copyright (C) 1992-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -23,29 +23,27 @@
 --                                                                          --
 ------------------------------------------------------------------------------
 
---  This package contains various utility procedures to assist in
---  building specific types of tree nodes.
+--  This package contains various utility procedures to assist in building
+--  specific types of tree nodes.
 
-with Namet; use Namet;
-with Sinfo; use Sinfo;
-with Types; use Types;
+with Namet;          use Namet;
+with Sinfo.Nodes;    use Sinfo.Nodes;
+with Types;          use Types;
+with Uintp;          use Uintp;
 
 package Tbuild is
 
-   function Checks_Off (N : Node_Id) return Node_Id;
-   pragma Inline (Checks_Off);
-   --  Returns an N_Unchecked_Expression node whose expression is the given
-   --  argument. The results is a subexpression identical to the argument,
-   --  except that it will be analyzed and resolved with checks off.
-
    function Convert_To (Typ : Entity_Id; Expr : Node_Id) return Node_Id;
-   --  Returns an expression that represents the result of a checked convert
-   --  of expression Exp to type T. If the base type of Exp is T, then no
-   --  conversion is required, and Exp is returned unchanged. Otherwise an
-   --  N_Type_Conversion node is constructed to convert the expression.
-   --  If an N_Type_Conversion node is required, Relocate_Node is used on
-   --  Exp. This means that it is safe to replace a node by a Convert_To
-   --  of itself to some other type.
+   --  Returns an expression that is a type conversion of expression Expr to
+   --  type Typ. If the type of Expr is Typ, then no conversion is required.
+   --  Otherwise an N_Type_Conversion node is constructed to convert the
+   --  expression. Relocate_Node is applied to Expr, so that it is safe to
+   --  replace a node by a Convert_To of itself to some other type.
+
+   procedure Convert_To_And_Rewrite (Typ : Entity_Id; Expr : Node_Id);
+   pragma Inline (Convert_To_And_Rewrite);
+   --  Like the function, except that there is an extra step of calling
+   --  Rewrite on the Expr node and replacing it with the converted result.
 
    procedure Discard_Node (N : Node_Or_Entity_Id);
    pragma Inline (Discard_Node);
@@ -61,6 +59,10 @@ package Tbuild is
    --  effect (e.g. a call to the parser to parse a list of compilation
    --  units), but the List_Id value is not required.
 
+   function Make_Assertion_Level
+     (Loc : Source_Ptr; Nam : Name_Id) return Entity_Id;
+   --  Create a new Defining_Identifier node for an Assertion_Level
+
    function Make_Byte_Aligned_Attribute_Reference
      (Sloc           : Source_Ptr;
       Prefix         : Node_Id;
@@ -70,10 +72,13 @@ package Tbuild is
    --  Must_Be_Byte_Aligned is set in the attribute reference node. The
    --  Attribute_Name must be Name_Address or Name_Unrestricted_Access.
 
-   function Make_DT_Access
-     (Loc : Source_Ptr; Rec : Node_Id; Typ : Entity_Id) return Node_Id;
-   --  Create an access to the Dispatch Table by using the Tag field of a
-   --  tagged record : Acc_Dt (Rec.tag).all
+   function Make_Float_Literal
+     (Loc         : Source_Ptr;
+      Radix       : Uint;
+      Significand : Uint;
+      Exponent    : Uint) return Node_Id;
+   --  Create a real literal for the floating point expression value
+   --  Significand * Radix ** Exponent. Radix must be greater than 1.
 
    function Make_Implicit_Exception_Handler
      (Sloc              : Source_Ptr;
@@ -125,6 +130,10 @@ package Tbuild is
    --  all cases, and the second only for while loops), and if one of these
    --  restrictions is being violated, an error message is posted on Node.
 
+   function Make_Increment
+     (Loc : Source_Ptr; Index : Entity_Id; Typ : Entity_Id) return Node_Id;
+   --  Return an assignment statement of the form "Index := Typ'Succ (Index);"
+
    function Make_Integer_Literal
      (Loc    : Source_Ptr;
       Intval : Int) return Node_Id;
@@ -141,8 +150,7 @@ package Tbuild is
    function Make_Pragma
      (Sloc                         : Source_Ptr;
       Chars                        : Name_Id;
-      Pragma_Argument_Associations : List_Id := No_List;
-      Debug_Statement              : Node_Id := Empty) return Node_Id;
+      Pragma_Argument_Associations : List_Id := No_List) return Node_Id;
    --  A convenient form of Make_Pragma not requiring a Pragma_Identifier
    --  argument (this argument is built from the value given for Chars).
 
@@ -167,30 +175,44 @@ package Tbuild is
       Condition : Node_Id := Empty;
       Reason    : RT_Exception_Code) return Node_Id;
    pragma Inline (Make_Raise_Storage_Error);
-   --  A convenient form of Make_Raise_Storage_Error where the Reason
-   --  is given simply as an enumeration value, rather than a Uint code.
+   --  A convenient form of Make_Raise_Storage_Error where the Reason is given
+   --  simply as an enumeration value, rather than a Uint code.
 
    function Make_String_Literal
      (Sloc   : Source_Ptr;
       Strval : String) return Node_Id;
-   --  A convenient form of Make_String_Literal, where the string value
-   --  is given as a normal string instead of a String_Id value.
+   --  A convenient form of Make_String_Literal, where the string value is
+   --  given as a normal string instead of a String_Id value.
+
+   function Make_Suppress_Block
+     (Loc   : Source_Ptr;
+      Check : Name_Id;
+      Stmts : List_Id) return Node_Id;
+   --  Build a block with a pragma Suppress on Check. Stmts is the statements
+   --  list that needs protection against the check activation.
 
    function Make_Temporary
      (Loc          : Source_Ptr;
       Id           : Character;
-      Related_Node : Node_Id := Empty) return Node_Id;
-   --  Create a defining identifier to capture the value of an expression
-   --  or aggregate, and link it to the expression that it replaces, in
-   --  order to provide better CodePeer reports. The defining identifier
-   --  name is obtained by Make_Internal_Name (Id).
+      Related_Node : Node_Id := Empty) return Entity_Id;
+   --  This function should be used for all cases where a defining identifier
+   --  is to be built with a name to be obtained by New_Internal_Name (here Id
+   --  is the character passed as the argument to New_Internal_Name). Loc is
+   --  the location for the Sloc value of the resulting Entity. Note that this
+   --  can be used for all kinds of temporary defining identifiers used in
+   --  expansion (objects, subtypes, functions etc).
+   --
+   --  Related_Node is used when the defining identifier is for an object that
+   --  captures the value of an expression (e.g. an aggregate). It should be
+   --  set whenever possible to point to the expression that is being captured.
+   --  This is provided to get better error messages, e.g. from CodePeer.
 
    function Make_Unsuppress_Block
      (Loc   : Source_Ptr;
       Check : Name_Id;
       Stmts : List_Id) return Node_Id;
-   --  Build a block with a pragma Suppress on 'Check'. Stmts is the
-   --  statements list that needs protection against the check
+   --  Build a block with a pragma Unsuppress on Check. Stmts is the statements
+   --  list that needs protection against the check suppression.
 
    function New_Constraint_Error (Loc : Source_Ptr) return Node_Id;
    --  This function builds a tree corresponding to the Ada statement
@@ -229,14 +251,21 @@ package Tbuild is
    --  positive, or if Suffix_Index is negative 1, then a unique serialized
    --  suffix is added. If Suffix_Index is zero, then no index is appended.
 
-   --  Suffix is also a single upper case letter other than O,Q,U,W,X and is a
-   --  required parameter (T is permitted). The constructed name is stored
-   --  using Name_Find so that it can be located using a subsequent Name_Find
-   --  operation (i.e. it is properly hashed into the names table). The upper
-   --  case letter given as the Suffix argument ensures that the name does
-   --  not clash with any Ada identifier name. These generated names are
-   --  permitted, but not required, to be made public by setting the flag
-   --  Is_Public in the associated entity.
+   --  Suffix is also a single upper case letter other than O,Q,U,W,X (T is
+   --  allowed in this context), or a string of such upper case letters. In
+   --  the case of a string, an initial underscore may be given.
+   --
+   --  The constructed name is stored using Name_Find so that it can be located
+   --  using a subsequent Name_Find operation (i.e. it is properly hashed into
+   --  the names table). The upper case letter given as the Suffix argument
+   --  ensures that the name does not clash with any Ada identifier name. These
+   --  generated names are permitted, but not required, to be made public by
+   --  setting the flag Is_Public in the associated entity.
+   --
+   --  Note: it is dubious to make them public if they have serial numbers,
+   --  since we are counting on the serial numbers being the same for the
+   --  clients with'ing a package and the actual compilation of the package
+   --  with full expansion. This is a dubious assumption ???
 
    function New_External_Name
      (Suffix       : Character;
@@ -251,6 +280,11 @@ package Tbuild is
    --  not clash with any Ada identifier name. These generated names are
    --  permitted, but not required, to be made public by setting the flag
    --  Is_Public in the associated entity.
+   --
+   --  Note: it is dubious to make these public since they have serial numbers,
+   --  which means we are counting on the serial numbers being the same for the
+   --  clients with'ing a package and the actual compilation of the package
+   --  with full expansion. This is a dubious assumption ???
 
    function New_Internal_Name (Id_Char : Character) return Name_Id;
    --  Id_Char is an upper case letter other than O,Q,U,W (which are reserved
@@ -266,24 +300,26 @@ package Tbuild is
    --  the Name_Find procedure later on. Names created by New_Internal_Name
    --  are guaranteed to be consistent from one compilation to another (i.e.
    --  if the identical unit is compiled with a semantically consistent set
-   --  of sources, the numbers will be consistent. This means that it is fine
+   --  of sources, the numbers will be consistent). This means that it is fine
    --  to use these as public symbols.
+   --
+   --  Note: Nearly all uses of this function are via calls to Make_Temporary,
+   --  but there are just a few cases where it is called directly.
+   --
+   --  Note: despite the guarantee of consistency stated above, it is dubious
+   --  to make these public since they have serial numbers, which means we are
+   --  counting on the serial numbers being the same for the clients with'ing
+   --  a package and the actual compilation of the package with full expansion.
+   --  This is a dubious assumption ???
 
    function New_Occurrence_Of
      (Def_Id : Entity_Id;
       Loc    : Source_Ptr) return Node_Id;
-   --  New_Occurrence_Of creates an N_Identifier node which is an occurrence
-   --  of the defining identifier which is passed as its argument. The Entity
-   --  and Etype of the result are set from the given defining identifier as
-   --  follows: Entity is simply a copy of Def_Id. Etype is a copy of Def_Id
-   --  for types, and a copy of the Etype of Def_Id for other entities.
-
-   function New_Reference_To
-     (Def_Id : Entity_Id;
-      Loc    : Source_Ptr) return Node_Id;
-   --  This is like New_Occurrence_Of, but it does not set the Etype field.
-   --  It is used from the expander, where Etype fields are generally not set,
-   --  since they are set when the expanded tree is reanalyzed.
+   --  New_Occurrence_Of creates an N_Identifier node that is an occurrence of
+   --  the defining identifier Def_Id. The Entity of the result is Def_Id. The
+   --  Etype of the result is Def_Id for types, and Etype (Def_Id) otherwise.
+   --  Is_Static_Expression is set if this call creates an occurrence of an
+   --  enumeration literal.
 
    function New_Suffixed_Name
      (Related_Id : Name_Id;
@@ -294,14 +330,37 @@ package Tbuild is
    --  fixed-point small is called typ_SMALL where typ is the name of the
    --  fixed-point type (as passed in Related_Id), and Suffix is "SMALL".
 
+   function Sel_Comp (Pre, Sel : String; Loc : Source_Ptr) return Node_Id;
+   function Sel_Comp (Pre : Node_Id; Sel : String) return Node_Id;
+   --  Create a selected component of the form Pre.Sel; that is, Pre is the
+   --  prefix, and Sel is the selector name.
+
    function OK_Convert_To (Typ : Entity_Id; Expr : Node_Id) return Node_Id;
-   --  Like Convert_To, except that a conversion node is always generated,
-   --  and the Conversion_OK flag is set on this conversion node.
+   --  Like Convert_To, except that a conversion node is always generated, and
+   --  the Conversion_OK flag is set on this conversion node.
 
    function Unchecked_Convert_To
      (Typ  : Entity_Id;
       Expr : Node_Id) return Node_Id;
-   --  Like Convert_To, but if a conversion is actually needed, constructs
-   --  an N_Unchecked_Type_Conversion node to do the required conversion.
+   --  Like Convert_To, but if a conversion is actually needed, constructs an
+   --  N_Unchecked_Type_Conversion node to do the required conversion. Unlike
+   --  Convert_To, a new node is not required if Expr is already of the correct
+   --  BASE type, and if a new node is created, the Parent of Expr is copied to
+   --  it.
+
+   -------------------------------------
+   -- Subprograms for Use by Gnat1drv --
+   -------------------------------------
+
+   function  Make_Id (Str : Text_Buffer) return Node_Id;
+   function  Make_SC (Pre, Sel : Node_Id) return Node_Id;
+   procedure Set_NOD (Unit : Node_Id);
+   procedure Set_NSA (Asp  : Name_Id; OK : out Boolean);
+   procedure Set_NUA (Attr : Name_Id; OK : out Boolean);
+   procedure Set_NUP (Prag : Name_Id; OK : out Boolean);
+   --  Subprograms for call to Get_Target_Parameters in Gnat1drv, see spec
+   --  of package Targparm for full description of these four subprograms.
+   --  These have to be declared at the top level of a package (accessibility
+   --  issues), and Gnat1drv is a procedure, so they can't go there.
 
 end Tbuild;

@@ -1,7 +1,8 @@
 /* This was an ICE caused by the compiler-generated stack save/restore
    statements around s[b].  */
-/* { dg-do compile} */
+/* { dg-do compile } */
 /* { dg-options "-O1 -fprofile-arcs" } */
+/* { dg-require-profiling "-fprofile-generate" } */
 
 int
 foo (int a, int b)
@@ -13,5 +14,3 @@ foo (int a, int b)
     return 0;
   }
 }
-
-/* { dg-final { cleanup-coverage-files } } */

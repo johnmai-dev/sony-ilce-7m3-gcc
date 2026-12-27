@@ -1,6 +1,6 @@
 // { dg-require-namedlocale "" }
 
-// Copyright (C) 2003, 2005, 2009 Free Software Foundation
+// Copyright (C) 2003-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the
@@ -36,8 +36,7 @@ std::locale::id MyFacet::id;
 void test01(int iters)
 {
   using namespace std;
-  bool test __attribute__((unused)) = true;
-  
+ 
   for (int i = 0; i < iters; ++i)
     {
       try
@@ -46,7 +45,7 @@ void test01(int iters)
 	  locale loc2 = locale("");
 	  VERIFY( !has_facet<MyFacet>(loc2) );
 	  
-	  loc1.combine<MyFacet>(loc2);
+	  loc1.combine<MyFacet>(loc2); // { dg-warning "nodiscard" "" { target c++11 } }
 	  VERIFY( false );
 	}
       catch (std::runtime_error&)

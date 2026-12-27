@@ -1,5 +1,5 @@
 /* { dg-do compile } */
-/* { dg-options "-O1 -fdump-tree-dom2" } */
+/* { dg-options "-Wno-old-style-definition -O1 -fdump-tree-dom2" } */
 
 extern void abort (void);
 struct rtx_def;
@@ -8,6 +8,7 @@ struct rtx_def
 {
   int code;
 };
+void
 foo (reg)
      rtx reg;
 {
@@ -18,4 +19,3 @@ foo (reg)
                                                                                 
 /* There should be no IF conditionals.  */
 /* { dg-final { scan-tree-dump-times "if " 0 "dom2"} } */
-/* { dg-final { cleanup-tree-dump "dom2" } } */

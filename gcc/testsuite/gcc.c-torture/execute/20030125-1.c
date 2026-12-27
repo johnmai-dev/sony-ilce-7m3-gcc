@@ -1,4 +1,7 @@
 /* Verify whether math functions are simplified.  */
+/* { dg-require-effective-target c99_runtime } */
+/* { dg-require-weak "" } */
+void abort(void);
 double sin(double);
 double floor(double);
 float 
@@ -16,7 +19,8 @@ q1(float a)
 {
 	return floor(a);
 }
-main()
+int
+main(void)
 {
 #ifdef __OPTIMIZE__
 	if (t(0)!=0)
@@ -28,27 +32,27 @@ main()
 #endif
 	return 0;
 }
-__attribute__ ((noinline))
+__attribute__ ((weak))
 double
 floor(double a)
 {
 	abort ();
 }
-__attribute__ ((noinline))
+__attribute__ ((weak))
 float
 floorf(float a)
 {
 	return a;
 }
-__attribute__ ((noinline))
+__attribute__ ((weak))
 double
 sin(double a)
 {
-	abort ();
+	return a;
 }
-__attribute__ ((noinline))
+__attribute__ ((weak))
 float
 sinf(float a)
 {
-	return a;
+	abort ();
 }

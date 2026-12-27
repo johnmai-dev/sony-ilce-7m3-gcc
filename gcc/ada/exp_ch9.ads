@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 S p e c                                  --
 --                                                                          --
---          Copyright (C) 1992-2009, Free Software Foundation, Inc.         --
+--          Copyright (C) 1992-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -50,45 +50,28 @@ package Exp_Ch9 is
    --  Task_Id of the associated task as the parameter. The caller is
    --  responsible for analyzing and resolving the resulting tree.
 
-   function Build_Corresponding_Record
-     (N    : Node_Id;
-      Ctyp : Node_Id;
-      Loc  : Source_Ptr) return Node_Id;
-   --  Common to tasks and protected types. Copy discriminant specifications,
-   --  build record declaration. N is the type declaration, Ctyp is the
-   --  concurrent entity (task type or protected type).
+   function Build_Master_Declaration (Loc : Source_Ptr) return Node_Id;
+   --  For targets supporting tasks, generate:
+   --      _Master : constant Integer := Current_Master.all;
+   --  For targets where tasks or tasking hierarchies are prohibited, generate:
+   --      _Master : constant Master_Id := 3;
 
-   function Build_Entry_Names (Conc_Typ : Entity_Id) return Node_Id;
-   --  Create the statements which populate the entry names array of a task or
-   --  protected type. The statements are wrapped inside a block due to a local
-   --  declaration.
+   procedure Build_Master_Entity (Obj_Or_Typ : Entity_Id);
+   --  Given the name of an object or a type which is either a task, contains
+   --  tasks or designates tasks, create a _master in the appropriate scope
+   --  which captures the value of Current_Master. Mark the nearest enclosing
+   --  body or block as being a task master.
 
-   procedure Build_Master_Entity (E : Entity_Id);
-   --  Given an entity E for the declaration of an object containing tasks
-   --  or of a type declaration for an allocator whose designated type is a
-   --  task or contains tasks, this routine marks the appropriate enclosing
-   --  context as a master, and also declares a variable called _Master in
-   --  the current declarative part which captures the value of Current_Master
-   --  (if not already built by a prior call). We build this object (instead
-   --  of just calling Current_Master) for two reasons. First it is clearly
-   --  more efficient to call Current_Master only once for a bunch of tasks
-   --  in the same declarative part, and second it makes things easier in
-   --  generating the initialization routines, since they can just reference
-   --  the object _Master by name, and they will get the proper Current_Master
-   --  value at the outer level, and copy in the parameter value for the outer
-   --  initialization call if the call is for a nested component). Note that
-   --  in the case of nested packages, we only really need to make one such
-   --  object at the outer level, but it is much easier to generate one per
-   --  declarative part.
-
-   function Build_Private_Protected_Declaration (N : Node_Id) return Entity_Id;
-   --  A subprogram body without a previous spec that appears in a protected
-   --  body must be expanded separately to create a subprogram declaration
-   --  for it, in order to resolve internal calls to it from other protected
-   --  operations. It would seem that no locking version of the operation is
-   --  needed, but in fact, in Ada 2005 the subprogram may be used in a call-
-   --  back, and therefore a protected version of the operation must be
-   --  generated as well.
+   procedure Build_Master_Renaming
+     (Ptr_Typ : Entity_Id;
+      Ins_Nod : Node_Id := Empty);
+   --  Given an access type Ptr_Typ whose designated type is either a task or
+   --  contains tasks, create a renaming of the form:
+   --
+   --     <Ptr_Typ>M : Master_Id renames _Master;
+   --
+   --  where _master denotes the task master of the enclosing context. Ins_Nod
+   --  is used to provide a specific insertion node for the renaming.
 
    function Build_Protected_Sub_Specification
      (N        : Node_Id;
@@ -120,13 +103,11 @@ package Exp_Ch9 is
    --  Activate_Tasks with this entity as the single parameter is inserted at
    --  the start of the statements of the activator.
 
-   procedure Build_Task_Allocate_Block
-     (Actions : List_Id;
-      N       : Node_Id;
-      Args    : List_Id);
-   --  This routine is used in the case of allocators where the designated type
-   --  is a task or contains tasks. In this case, the normal initialize call
-   --  is replaced by:
+   function Build_Task_Allocate_Block
+     (N          : Node_Id;
+      Init_Stmts : List_Id) return List_Id;
+   --  This function is used for allocators where the designated type is a task
+   --  or contains tasks. In this case, the initialization call is replaced by:
    --
    --    blockname : label;
    --    blockname : declare
@@ -138,7 +119,7 @@ package Exp_Ch9 is
    --       end;
    --
    --    begin
-   --       Init (Args);
+   --       Init_Stmts;
    --       Activate_Tasks (_Chain);
    --    at end
    --       _Expunge;
@@ -147,20 +128,10 @@ package Exp_Ch9 is
    --  to get the task or tasks created and initialized. The expunge call
    --  ensures that any tasks that get created but not activated due to an
    --  exception are properly expunged (it has no effect in the normal case).
-   --  The argument N is the allocator, and Args is the list of arguments for
+   --  The argument N is the allocator, and Init_Stmts is a list containing
    --  the initialization call, constructed by the caller, which uses the
    --  Master_Id of the access type as the _Master parameter, and _Chain
    --  (defined above) as the _Chain parameter.
-
-   procedure Build_Task_Allocate_Block_With_Init_Stmts
-     (Actions    : List_Id;
-      N          : Node_Id;
-      Init_Stmts : List_Id);
-   --  Ada 2005 (AI-287): Similar to previous routine, but used to expand
-   --  allocated aggregates with default initialized components. Init_Stmts
-   --  contains the list of statements required to initialize the allocated
-   --  aggregate. It replaces the call to Init (Args) done by
-   --  Build_Task_Allocate_Block.
 
    function Build_Wrapper_Spec
      (Subp_Id : Entity_Id;
@@ -197,8 +168,7 @@ package Exp_Ch9 is
      (Sloc  : Source_Ptr;
       Ent   : Entity_Id;
       Index : Node_Id;
-      Ttyp  : Entity_Id)
-      return  Node_Id;
+      Ttyp  : Entity_Id) return  Node_Id;
    --  Returns an expression to compute a task entry index given the name of
    --  the entry or entry family. For the case of a task entry family, the
    --  Index parameter contains the expression for the subscript. Ttyp is the
@@ -239,8 +209,15 @@ package Exp_Ch9 is
    procedure Expand_N_Delay_Until_Statement      (N : Node_Id);
    procedure Expand_N_Entry_Body                 (N : Node_Id);
    procedure Expand_N_Entry_Call_Statement       (N : Node_Id);
-   procedure Expand_N_Entry_Declaration          (N : Node_Id);
    procedure Expand_N_Protected_Body             (N : Node_Id);
+
+   procedure Expand_N_Entry_Declaration
+     (N            : Node_Id;
+      Was_Deferred : Boolean := False);
+   --  Expands an entry declaration, building a record type to hold all the
+   --  parameter values. Was_Deferred is True when this expansion was deferred
+   --  because the underlying type of some formal was not available to build
+   --  the record.
 
    procedure Expand_N_Protected_Type_Declaration (N : Node_Id);
    --  Expands protected type declarations. This results, among other things,
@@ -252,12 +229,13 @@ package Exp_Ch9 is
    --  allows these two nodes to be found from the type, without benefit of
    --  further attributes, using Corresponding_Record.
 
-   procedure Expand_N_Requeue_Statement          (N : Node_Id);
-   procedure Expand_N_Selective_Accept           (N : Node_Id);
-   procedure Expand_N_Single_Task_Declaration    (N : Node_Id);
-   procedure Expand_N_Task_Body                  (N : Node_Id);
-   procedure Expand_N_Task_Type_Declaration      (N : Node_Id);
-   procedure Expand_N_Timed_Entry_Call           (N : Node_Id);
+   procedure Expand_N_Requeue_Statement            (N : Node_Id);
+   procedure Expand_N_Selective_Accept             (N : Node_Id);
+   procedure Expand_N_Single_Protected_Declaration (N : Node_Id);
+   procedure Expand_N_Single_Task_Declaration      (N : Node_Id);
+   procedure Expand_N_Task_Body                    (N : Node_Id);
+   procedure Expand_N_Task_Type_Declaration        (N : Node_Id);
+   procedure Expand_N_Timed_Entry_Call             (N : Node_Id);
 
    procedure Expand_Protected_Body_Declarations
      (N       : Node_Id;
@@ -268,12 +246,8 @@ package Exp_Ch9 is
    --  is the entity for the corresponding protected type declaration.
 
    function External_Subprogram (E : Entity_Id) return Entity_Id;
-   --  return the external version of a protected operation, which locks
+   --  Return the external version of a protected operation, which locks
    --  the object before invoking the internal protected subprogram body.
-
-   function First_Protected_Operation (D : List_Id) return Node_Id;
-   --  Given the declarations list for a protected body, find the
-   --  first protected operation body.
 
    procedure Install_Private_Data_Declarations
      (Loc      : Source_Ptr;
@@ -339,6 +313,10 @@ package Exp_Ch9 is
      (Protect_Rec : Entity_Id) return List_Id;
    --  Given the entity of the record type created for a protected type, build
    --  a list of statements needed for proper initialization of the object.
+
+   procedure Mark_Construct_As_Task_Master (N : Node_Id);
+   --  Mark the innermost N_Block_Statement, N_Subprogram_Body or N_Task_Body
+   --  that is either N or enclosing N as being a task master.
 
    function Next_Protected_Operation (N : Node_Id) return Node_Id;
    --  Given a protected operation node (a subprogram or entry body), find the

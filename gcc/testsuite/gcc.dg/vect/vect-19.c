@@ -1,4 +1,6 @@
+/* { dg-additional-options "-fdump-tree-optimized-details-blocks" } */
 /* { dg-require-effective-target vect_int } */
+/* { dg-add-options bind_pic_locally } */
 
 #include <stdarg.h>
 #include "tree-vect.h"
@@ -79,9 +81,10 @@ main1 ()
     }
 
   /* check results:  */
+#pragma GCC novector
   for (i = 0; i <N; i++)
     {
-      if (ia[i] != ib[i] ^ ic[i])
+      if (ia[i] != (ib[i] ^ ic[i]))
         abort ();
     }
 
@@ -93,9 +96,10 @@ main1 ()
     }
 
   /* check results:  */
+#pragma GCC novector
   for (i = 0; i <N; i++)
     {
-      if (ca[i] != cb[i] ^ cc[i])
+      if (ca[i] != (cb[i] ^ cc[i]))
         abort ();
     }
 
@@ -107,9 +111,10 @@ main1 ()
     }
 
   /* check results:  */
+#pragma GCC novector
   for (i = 0; i <N; i++)
     {
-      if (sa[i] != sb[i] ^ sc[i])
+      if (sa[i] != (sb[i] ^ sc[i]))
         abort ();
     }
 
@@ -125,4 +130,4 @@ int main (void)
 
 /* { dg-final { scan-tree-dump-times "vectorized 3 loops" 1 "vect" { xfail vect_no_bitwise } } } */
 /* { dg-final { scan-tree-dump-times "Vectorizing an unaligned access" 0 "vect" } } */
-/* { dg-final { cleanup-tree-dump "vect" } } */
+/* { dg-final { scan-tree-dump-not "Invalid sum" "optimized" } } */

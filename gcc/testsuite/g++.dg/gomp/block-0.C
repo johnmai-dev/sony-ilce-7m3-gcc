@@ -1,5 +1,5 @@
 // { dg-do compile }
-// { dg-options "-fopenmp -fdump-tree-omplower" }
+// { dg-options "-fopenmp -fdump-tree-omplower -Wno-deprecated-openmp" }
 
 void bar();
 void foo()
@@ -22,12 +22,13 @@ void foo()
     bar ();
   #pragma omp parallel sections
     {
-      bar ();
-      bar ();
+      {
+	bar ();
+	bar ();
+      }
     #pragma omp section
       bar ();
     }
 }
 
 // { dg-final { scan-tree-dump-times "terminate" 10 "omplower" } }
-// { dg-final { cleanup-tree-dump "omplower" } }

@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 S p e c                                  --
 --                                                                          --
---          Copyright (C) 1992-2009, Free Software Foundation, Inc.         --
+--          Copyright (C) 1992-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -27,7 +27,7 @@
 --  the semantic restrictions required for the categorization pragmas:
 --
 --    Preelaborate
---    Pure,
+--    Pure
 --    Remote_Call_Interface
 --    Remote_Types
 --    Shared_Passive
@@ -43,6 +43,7 @@ package Sem_Cat is
    function Has_Stream_Attribute_Definition
      (Typ          : Entity_Id;
       Nam          : TSS_Name_Type;
+      Real_Rep     : out Node_Id;
       At_Any_Place : Boolean := False) return Boolean;
    --  True when there is a attribute definition clause specifying attribute
    --  Nam for Typ. In Ada 2005 mode, returns True only when the attribute
@@ -53,6 +54,14 @@ package Sem_Cat is
    --  (to test for presence of an attribute definition clause for one
    --  specific type, excluding inherited definitions, the flags
    --  Has_Specified_Stream_* can be used instead).
+
+   --  The stream operation may be specified by an attribute definition
+   --  clause in the source, or by an aspect that generates such an
+   --  attribute definition. For an aspect, the generated attribute
+   --  definition may be placed at the freeze point of the full view of
+   --  the type, but the aspect specification makes the operation visible
+   --  to a client wherever the partial view is visible. This real
+   --  representation is returned in the Real_Rep parameter.
 
    function In_Preelaborated_Unit return Boolean;
    --  Determines if the current scope is within a preelaborated compilation
@@ -110,7 +119,7 @@ package Sem_Cat is
    --  the checks cannot be made before knowing if the object is imported.
 
    procedure Validate_RCI_Declarations (P : Entity_Id);
-   --  Apply semantic checks given in  E2.3(10-14)
+   --  Apply semantic checks given in E2.3(10-14)
 
    procedure Validate_RCI_Subprogram_Declaration (N : Node_Id);
    --  Check RCI subprogram declarations for illegal inlining and formals not
@@ -118,10 +127,10 @@ package Sem_Cat is
 
    procedure Validate_Remote_Access_To_Class_Wide_Type (N : Node_Id);
    --  Checks that Storage_Pool and Storage_Size attribute references are
-   --  not applied to remote access-to-class-wide types. And the expected
-   --  type for an allocator shall not be a remote access-to-class-wide
-   --  type. And a remote access-to-class-wide type shall not be an actual
-   --  parameter for a generic formal access type. RM E.2.3(22).
+   --  not applied to remote access-to-class-wide types. Also checks that the
+   --  expected type for an allocator cannot be a remote access-to-class-wide
+   --  type. Also checks that a remote access-to-class-wide type cannot be an
+   --  actual parameter for a generic formal access type. RM E.2.2(17).
 
    procedure Validate_RT_RAT_Component (N : Node_Id);
    --  Given N, the package library unit declaration node, we should check
@@ -143,10 +152,10 @@ package Sem_Cat is
    --  T is the entity of the declared type.
 
    procedure Validate_Static_Object_Name (N : Node_Id);
-   --  In the elaboration code of a preelaborated library unit, check
-   --  that we do not have the evaluation of a primary that is a name of
-   --  an object, unless the name is a static expression (RM 10.2.1(8)).
-   --  Non-static constant and variable are the targets, generic parameters
+   --  In the elaboration code of a preelaborated library unit, check that we
+   --  do not have the evaluation of a primary that is a name of an object,
+   --  unless the name is a static expression (RM 10.2.1(8)). Non-static
+   --  constant and variable are the targets, generic parameters are not
    --  are not included because the generic declaration and body are
    --  preelaborable.
 

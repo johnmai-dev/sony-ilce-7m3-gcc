@@ -1,9 +1,8 @@
-/* This test fails on HC11/HC12 when it is compiled without -mshort because 
-   the 'r0' array is too large.  Force to use 16-bit ints for it.  */
 /* { dg-do assemble } */
-/* { dg-xfail-if "" { m6811-*-* m6812-*-* } { "*" } { "-mshort" } } */
+/* { dg-skip-if "Array too big" { "pdp11-*-*" } { "-mint32" } } */
+/* { dg-require-stack-size "8196*4" } */
 
-foo ()
+void foo (void)
 {
   int r0[8186 ];
   int r1[2 ];

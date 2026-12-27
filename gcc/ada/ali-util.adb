@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 B o d y                                  --
 --                                                                          --
---          Copyright (C) 1992-2009, Free Software Foundation, Inc.         --
+--          Copyright (C) 1992-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -29,10 +29,13 @@ with Opt;     use Opt;
 with Output;  use Output;
 with Osint;   use Osint;
 with Scans;   use Scans;
+with Fname;   use Fname;
 with Scng;
 with Sinput.C;
-with Snames;  use Snames;
+with Stringt;
 with Styleg;
+
+with System.OS_Lib; use System.OS_Lib;
 
 package body ALI.Util is
 
@@ -40,17 +43,12 @@ package body ALI.Util is
    --  empty, because we don't want to report any errors when computing
    --  a source checksum.
 
-   procedure Post_Scan;
+   procedure Post_Scan is null;
 
-   procedure Error_Msg (Msg : String; Flag_Location : Source_Ptr);
-
-   procedure Error_Msg_S (Msg : String);
-
-   procedure Error_Msg_SC (Msg : String);
-
-   procedure Error_Msg_SP (Msg : String);
-
-   procedure Obsolescent_Check (S : Source_Ptr);
+   procedure Error_Msg (Msg : String; Flag_Location : Source_Ptr) is null;
+   procedure Error_Msg_S (Msg : String) is null;
+   procedure Error_Msg_SC (Msg : String) is null;
+   procedure Error_Msg_SP (Msg : String) is null;
 
    --  Instantiation of Styleg, needed to instantiate Scng
 
@@ -61,8 +59,7 @@ package body ALI.Util is
    --  Get_File_Checksum).
 
    package Scanner is new Scng
-     (Post_Scan, Error_Msg, Error_Msg_S, Error_Msg_SC, Error_Msg_SP,
-      Obsolescent_Check, Style);
+     (Post_Scan, Error_Msg, Error_Msg_S, Error_Msg_SC, Error_Msg_SP, Style);
 
    type Header_Num is range 0 .. 1_000;
 
@@ -86,54 +83,15 @@ package body ALI.Util is
       return Checksum1 = Checksum2 and then Checksum1 /= Checksum_Error;
    end Checksums_Match;
 
-   ---------------
-   -- Error_Msg --
-   ---------------
-
-   procedure Error_Msg (Msg : String; Flag_Location : Source_Ptr) is
-      pragma Warnings (Off, Msg);
-      pragma Warnings (Off, Flag_Location);
-   begin
-      null;
-   end Error_Msg;
-
-   -----------------
-   -- Error_Msg_S --
-   -----------------
-
-   procedure Error_Msg_S (Msg : String) is
-      pragma Warnings (Off, Msg);
-   begin
-      null;
-   end Error_Msg_S;
-
-   ------------------
-   -- Error_Msg_SC --
-   ------------------
-
-   procedure Error_Msg_SC (Msg : String) is
-      pragma Warnings (Off, Msg);
-   begin
-      null;
-   end Error_Msg_SC;
-
-   ------------------
-   -- Error_Msg_SP --
-   ------------------
-
-   procedure Error_Msg_SP (Msg : String) is
-      pragma Warnings (Off, Msg);
-   begin
-      null;
-   end Error_Msg_SP;
-
    -----------------------
    -- Get_File_Checksum --
    -----------------------
 
    function Get_File_Checksum (Fname : File_Name_Type) return Word is
-      Full_Name    : File_Name_Type;
-      Source_Index : Source_File_Index;
+      Full_Name           : File_Name_Type;
+      Source_Index        : Source_File_Index;
+      Ada_Version_Current : Ada_Version_Type;
+      Internal_Unit       : constant Boolean := Is_Internal_File_Name (Fname);
 
    begin
       Full_Name := Find_File (Fname, Osint.Source);
@@ -148,19 +106,20 @@ package body ALI.Util is
 
       Source_Index := Sinput.C.Load_File (Get_Name_String (Full_Name));
 
-      if Source_Index = No_Source_File then
+      if Source_Index <= No_Source_File then
          return Checksum_Error;
       end if;
 
       Scanner.Initialize_Scanner (Source_Index);
 
-      --  Make sure that the project language reserved words are not
-      --  recognized as reserved words, but as identifiers. The byte info for
-      --  those names have been set if we are in gnatmake.
+      --  The runtime files are precompiled with an implicitly defined Ada
+      --  version that we set here to improve the parsing required to compute
+      --  the checksum.
 
-      Set_Name_Table_Byte (Name_Project,  0);
-      Set_Name_Table_Byte (Name_Extends,  0);
-      Set_Name_Table_Byte (Name_External, 0);
+      if Internal_Unit then
+         Ada_Version_Current := Ada_Version;
+         Ada_Version := Ada_Version_Runtime;
+      end if;
 
       --  Scan the complete file to compute its checksum
 
@@ -168,6 +127,12 @@ package body ALI.Util is
          Scanner.Scan;
          exit when Token = Tok_EOF;
       end loop;
+
+      --  Restore the Ada version if we changed it
+
+      if Internal_Unit then
+         Ada_Version := Ada_Version_Current;
+      end if;
 
       return Scans.Checksum;
    end Get_File_Checksum;
@@ -178,7 +143,7 @@ package body ALI.Util is
 
    function Hash (F : File_Name_Type) return Header_Num is
    begin
-      return Header_Num (Int (F) rem Header_Num'Range_Length);
+      return Header_Num (Int (F) mod Header_Num'Range_Length);
    end Hash;
 
    ---------------------------
@@ -193,7 +158,7 @@ package body ALI.Util is
       --  This loop is empty and harmless the first time in.
 
       for J in Source.First .. Source.Last loop
-         Set_Name_Table_Info (Source.Table (J).Sfile, 0);
+         Set_Name_Table_Int (Source.Table (J).Sfile, 0);
          Source.Table (J).Source_Found := False;
       end loop;
 
@@ -201,30 +166,11 @@ package body ALI.Util is
       Interfaces.Reset;
    end Initialize_ALI_Source;
 
-   -----------------------
-   -- Obsolescent_Check --
-   -----------------------
+   ----------------------
+   -- Read_Withed_ALIs --
+   ----------------------
 
-   procedure Obsolescent_Check (S : Source_Ptr) is
-      pragma Warnings (Off, S);
-   begin
-      null;
-   end Obsolescent_Check;
-
-   ---------------
-   -- Post_Scan --
-   ---------------
-
-   procedure Post_Scan is
-   begin
-      null;
-   end Post_Scan;
-
-   --------------
-   -- Read_ALI --
-   --------------
-
-   procedure Read_ALI (Id : ALI_Id) is
+   procedure Read_Withed_ALIs (Id : ALI_Id) is
       Afile  : File_Name_Type;
       Text   : Text_Buffer_Ptr;
       Idread : ALI_Id;
@@ -233,72 +179,80 @@ package body ALI.Util is
       --  Process all dependent units
 
       for U in ALIs.Table (Id).First_Unit .. ALIs.Table (Id).Last_Unit loop
-         for
-           W in Units.Table (U).First_With .. Units.Table (U).Last_With
-         loop
+         for W in Units.Table (U).First_With .. Units.Table (U).Last_With loop
             Afile := Withs.Table (W).Afile;
 
             --  Only process if not a generic (Afile /= No_File) and if
             --  file has not been processed already.
 
             if Afile /= No_File
-              and then Get_Name_Table_Info (Afile) = 0
+              and then Get_Name_Table_Int (Afile) = 0
             then
                Text := Read_Library_Info (Afile);
 
-               --  Return with an error if source cannot be found. We used to
-               --  skip this check when we did not compile library generics
-               --  separately, but we now always do, so there is no special
-               --  case here anymore.
+               --  Unless in GNATprove mode, return with an error if source
+               --  cannot be found. We used to skip this check when we did not
+               --  compile library generics separately, but we now always do,
+               --  so there is no special case here anymore.
 
                if Text = null then
-                  Error_Msg_File_1 := Afile;
-                  Error_Msg_File_2 := Withs.Table (W).Sfile;
-                  Error_Msg ("{ not found, { must be compiled");
-                  Set_Name_Table_Info (Afile, Int (No_Unit_Id));
-                  return;
-               end if;
 
-               --  Enter in ALIs table
-
-               Idread :=
-                 Scan_ALI
-                   (F         => Afile,
-                    T         => Text,
-                    Ignore_ED => False,
-                    Err       => False);
-
-               Free (Text);
-
-               if ALIs.Table (Idread).Compile_Errors then
-                  Error_Msg_File_1 := Withs.Table (W).Sfile;
-                  Error_Msg ("{ had errors, must be fixed, and recompiled");
-                  Set_Name_Table_Info (Afile, Int (No_Unit_Id));
-
-               elsif ALIs.Table (Idread).No_Object then
-                  Error_Msg_File_1 := Withs.Table (W).Sfile;
-                  Error_Msg ("{ must be recompiled");
-                  Set_Name_Table_Info (Afile, Int (No_Unit_Id));
-               end if;
-
-               --  If the Unit is an Interface to a Stand-Alone Library,
-               --  set the Interface flag in the Withs table, so that its
-               --  dependant are not considered for elaboration order.
-
-               if ALIs.Table (Idread).SAL_Interface then
-                  Withs.Table (W).SAL_Interface  := True;
-                  Interface_Library_Unit := True;
-
-                  --  Set the entry in the Interfaces hash table, so that other
-                  --  units that import this unit will set the flag in their
-                  --  entry in the Withs table.
-
-                  Interfaces.Set (Afile, True);
+                  if not GNATprove_Mode then
+                     Error_Msg_File_1 := Afile;
+                     Error_Msg_File_2 := Withs.Table (W).Sfile;
+                     Error_Msg ("{ not found, { must be compiled");
+                     Set_Name_Table_Int (Afile, Int (No_Unit_Id));
+                     return;
+                  end if;
 
                else
-                  --  Otherwise, recurse to get new dependents
+                  --  Enter in ALIs table
 
-                  Read_ALI (Idread);
+                  Idread :=
+                    Scan_ALI
+                      (F         => Afile,
+                       T         => Text,
+                       Err       => False);
+
+                  Free (Text);
+
+                  if ALIs.Table (Idread).Compile_Errors
+                    and then not GNATprove_Mode
+                  then
+                     Error_Msg_File_1 := Withs.Table (W).Sfile;
+                     Error_Msg ("{ had errors, must be fixed, and recompiled");
+                     Set_Name_Table_Int (Afile, Int (No_Unit_Id));
+
+                  --  In GNATprove mode, object files are never generated, so
+                  --  No_Object=True is not considered an error.
+
+                  elsif ALIs.Table (Idread).No_Object
+                    and then not GNATprove_Mode
+                  then
+                     Error_Msg_File_1 := Withs.Table (W).Sfile;
+                     Error_Msg ("{ must be recompiled");
+                     Set_Name_Table_Int (Afile, Int (No_Unit_Id));
+                  end if;
+
+                  --  If the Unit is an Interface to a Stand-Alone Library,
+                  --  set the Interface flag in the Withs table, so that its
+                  --  dependant are not considered for elaboration order.
+
+                  if ALIs.Table (Idread).SAL_Interface then
+                     Withs.Table (W).SAL_Interface := True;
+                     Interface_Library_Unit := True;
+
+                     --  Set the entry in the Interfaces hash table, so that
+                     --  other units that import this unit will set the flag
+                     --  in their entry in the Withs table.
+
+                     Interfaces.Set (Afile, True);
+
+                  else
+                     --  Otherwise, recurse to get new dependents
+
+                     Read_Withed_ALIs (Idread);
+                  end if;
                end if;
 
             --  If the ALI file has already been processed and is an interface,
@@ -309,7 +263,7 @@ package body ALI.Util is
             end if;
          end loop;
       end loop;
-   end Read_ALI;
+   end Read_Withed_ALIs;
 
    ----------------------
    -- Set_Source_Table --
@@ -331,10 +285,10 @@ package body ALI.Util is
             --  If this is the first time we are seeing this source file,
             --  then make a new entry in the source table.
 
-            if Get_Name_Table_Info (F) = 0 then
+            if Get_Name_Table_Int (F) = 0 then
                Source.Increment_Last;
                S := Source.Last;
-               Set_Name_Table_Info (F, Int (S));
+               Set_Name_Table_Int (F, Int (S));
                Source.Table (S).Sfile := F;
                Source.Table (S).All_Timestamps_Match := True;
 
@@ -355,6 +309,7 @@ package body ALI.Util is
                   if Stamp (Stamp'First) /= ' ' then
                      Source.Table (S).Stamp := Stamp;
                      Source.Table (S).Source_Found := True;
+                     Source.Table (S).Stamp_File := F;
 
                   --  If we could not find the file, then the stamp is set
                   --  from the dependency table entry (to be possibly reset
@@ -363,6 +318,7 @@ package body ALI.Util is
                   else
                      Source.Table (S).Stamp := Sdep.Table (D).Stamp;
                      Source.Table (S).Source_Found := False;
+                     Source.Table (S).Stamp_File := ALIs.Table (A).Afile;
 
                      --  In All_Sources mode, flag error of file not found
 
@@ -376,15 +332,16 @@ package body ALI.Util is
                --  is off, so simply initialize the stamp from the Sdep entry
 
                else
-                  Source.Table (S).Source_Found := False;
                   Source.Table (S).Stamp := Sdep.Table (D).Stamp;
+                  Source.Table (S).Source_Found := False;
+                  Source.Table (S).Stamp_File := ALIs.Table (A).Afile;
                end if;
 
             --  Here if this is not the first time for this source file,
             --  so that the source table entry is already constructed.
 
             else
-               S := Source_Id (Get_Name_Table_Info (F));
+               S := Source_Id (Get_Name_Table_Int (F));
 
                --  Update checksum flag
 
@@ -403,13 +360,19 @@ package body ALI.Util is
                   --  source file even if Check_Source_Files is false, since
                   --  if we find it, then we can use it to resolve which of the
                   --  two timestamps in the ALI files is likely to be correct.
+                  --  We only look in the current directory, because when
+                  --  Check_Source_Files is false, other search directories are
+                  --  likely to be incorrect.
 
-                  if not Check_Source_Files then
+                  if not Check_Source_Files
+                    and then Is_Regular_File (Get_Name_String (F))
+                  then
                      Stamp := Source_File_Stamp (F);
 
                      if Stamp (Stamp'First) /= ' ' then
                         Source.Table (S).Stamp := Stamp;
                         Source.Table (S).Source_Found := True;
+                        Source.Table (S).Stamp_File := F;
                      end if;
                   end if;
 
@@ -428,6 +391,7 @@ package body ALI.Util is
                   else
                      if Sdep.Table (D).Stamp > Source.Table (S).Stamp then
                         Source.Table (S).Stamp := Sdep.Table (D).Stamp;
+                        Source.Table (S).Stamp_File := ALIs.Table (A).Afile;
                      end if;
                   end if;
                end if;
@@ -435,7 +399,7 @@ package body ALI.Util is
 
             --  Set the checksum value in the source table
 
-            S := Source_Id (Get_Name_Table_Info (F));
+            S := Source_Id (Get_Name_Table_Int (F));
             Source.Table (S).Checksum := Sdep.Table (D).Checksum;
          end if;
 
@@ -466,7 +430,7 @@ package body ALI.Util is
 
    begin
       for D in ALIs.Table (A).First_Sdep .. ALIs.Table (A).Last_Sdep loop
-         Src := Source_Id (Get_Name_Table_Info (Sdep.Table (D).Sfile));
+         Src := Source_Id (Get_Name_Table_Int (Sdep.Table (D).Sfile));
 
          if Opt.Minimal_Recompilation
            and then Sdep.Table (D).Stamp /= Source.Table (Src).Stamp
@@ -475,18 +439,31 @@ package body ALI.Util is
             --  of the source file in the table if checksums match.
 
             --  ??? It is probably worth updating the ALI file with a new
-            --  field to avoid recomputing it each time.
+            --  field to avoid recomputing it each time. In any case we ensure
+            --  that we don't gobble up string table space by doing a mark
+            --  release around this computation.
+
+            Stringt.Mark;
 
             if Checksums_Match
                  (Get_File_Checksum (Sdep.Table (D).Sfile),
                   Source.Table (Src).Checksum)
             then
+               if Verbose_Mode then
+                  Write_Str ("   ");
+                  Write_Str (Get_Name_String (Sdep.Table (D).Sfile));
+                  Write_Str (": up to date, different timestamps " &
+                             "but same checksum");
+                  Write_Eol;
+               end if;
+
                Sdep.Table (D).Stamp := Source.Table (Src).Stamp;
             end if;
 
+            Stringt.Release;
          end if;
 
-         if (not Read_Only) or else Source.Table (Src).Source_Found then
+         if not Read_Only or else Source.Table (Src).Source_Found then
             if not Source.Table (Src).Source_Found
               or else Sdep.Table (D).Stamp /= Source.Table (Src).Stamp
             then

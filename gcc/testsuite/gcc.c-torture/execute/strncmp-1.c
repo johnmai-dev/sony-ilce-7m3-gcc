@@ -1,3 +1,4 @@
+/* { dg-xfail-if "kernel strncmp does not perform unsigned comparisons" { vxworks_kernel } } */
 /* Copyright (C) 2002  Free Software Foundation.
 
    Test strncmp with various combinations of pointer alignments and lengths to
@@ -7,6 +8,9 @@
 
 #include <string.h>
 #include <stddef.h>
+
+void abort (void);
+void exit (int);
 
 #ifndef MAX_OFFSET
 #define MAX_OFFSET (sizeof (long long))
@@ -41,7 +45,8 @@ test (const unsigned char *s1, const unsigned char *s2, size_t len, int expected
     abort ();
 }
 
-main ()
+int
+main (void)
 {
   size_t off1, off2, len, i;
   unsigned char *buf1, *buf2;

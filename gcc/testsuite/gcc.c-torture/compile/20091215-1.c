@@ -1,3 +1,6 @@
+/* { dg-require-effective-target untyped_assembly } */
+/* { dg-additional-options "-std=gnu89" } */
+
 void bar ();
 
 void

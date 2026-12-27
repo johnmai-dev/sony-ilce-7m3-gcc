@@ -13,4 +13,3 @@ public:
 template<class St, class Base>
 class DecBasic : public NoValueCommand<St,Base,StringLiterals::dec> {
 };
-

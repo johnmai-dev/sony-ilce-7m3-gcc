@@ -1,12 +1,12 @@
-/* { dg-do compile */
-/* { dg-options "-O2 -mno-fused-madd -ftree-vectorize" } */
+/* { dg-do compile } */
+/* { dg-options "-O2 -ffp-contract=off -ftree-vectorize" } */
 /* { dg-final { scan-assembler "fpmpy" } } */
 
 /* fpma and fpms will show in either way because there are no
    specific vector add/sub instructions.  So we just check for fpmpy.  */
 
 #define N 16
-extern bar(float *, float *, float *, float *);
+extern void bar(float *, float *, float *, float *);
 void foo()
 {
 	int i;

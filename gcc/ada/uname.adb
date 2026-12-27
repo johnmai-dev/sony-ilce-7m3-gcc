@@ -6,56 +6,71 @@
 --                                                                          --
 --                                 B o d y                                  --
 --                                                                          --
---          Copyright (C) 1992-2009  Free Software Foundation, Inc.         --
+--          Copyright (C) 1992-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
 -- ware  Foundation;  either version 3,  or (at your option) any later ver- --
 -- sion.  GNAT is distributed in the hope that it will be useful, but WITH- --
 -- OUT ANY WARRANTY;  without even the  implied warranty of MERCHANTABILITY --
--- or FITNESS FOR A PARTICULAR PURPOSE.                                     --
---                                                                          --
--- As a special exception under Section 7 of GPL version 3, you are granted --
--- additional permissions described in the GCC Runtime Library Exception,   --
--- version 3.1, as published by the Free Software Foundation.               --
---                                                                          --
--- You should have received a copy of the GNU General Public License and    --
--- a copy of the GCC Runtime Library Exception along with this program;     --
--- see the files COPYING3 and COPYING.RUNTIME respectively.  If not, see    --
--- <http://www.gnu.org/licenses/>.                                          --
+-- or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License --
+-- for  more details.  You should have  received  a copy of the GNU General --
+-- Public License  distributed with GNAT; see file COPYING3.  If not, go to --
+-- http://www.gnu.org/licenses for a complete copy of the license.          --
 --                                                                          --
 -- GNAT was originally developed  by the GNAT team at  New York University. --
 -- Extensive contributions were provided by Ada Core Technologies Inc.      --
 --                                                                          --
 ------------------------------------------------------------------------------
 
-with Atree;    use Atree;
-with Casing;   use Casing;
-with Einfo;    use Einfo;
+with Atree;          use Atree;
+with Casing;         use Casing;
+with Einfo.Utils;    use Einfo.Utils;
 with Hostparm;
-with Lib;      use Lib;
-with Nlists;   use Nlists;
-with Output;   use Output;
-with Sinfo;    use Sinfo;
-with Sinput;   use Sinput;
+with Lib;            use Lib;
+with Nlists;         use Nlists;
+with Output;         use Output;
+with Sinfo.Nodes;    use Sinfo.Nodes;
+with Sinfo.Utils;    use Sinfo.Utils;
+with Sinput;         use Sinput;
 
 package body Uname is
+
+   function Has_Prefix (X, Prefix : String) return Boolean;
+   --  True if Prefix is at the beginning of X. For example,
+   --  Has_Prefix("a-filename.ads", Prefix => "a-") is True.
+
+   function Encoded_Library_Unit_Name (N : Unit_Name_Type) return String;
+   --  Returns the name of the library unit N as a string without a %s or %b
+   --  suffix.
+
+   function Is_Predefined_Unit_Name
+     (Name : String; Renamings_Included : Boolean := True) return Boolean;
+   --  Same as Fname.Is_Predefined_File_Name, except it works with the name of
+   --  the unit, rather than the file name.
 
    -------------------
    -- Get_Body_Name --
    -------------------
 
    function Get_Body_Name (N : Unit_Name_Type) return Unit_Name_Type is
+      Buffer : Bounded_String;
    begin
-      Get_Name_String (N);
-
-      pragma Assert (Name_Len > 2
-                       and then Name_Buffer (Name_Len - 1) = '%'
-                       and then Name_Buffer (Name_Len) = 's');
-
-      Name_Buffer (Name_Len) := 'b';
-      return Name_Find;
+      Append (Buffer, N);
+      pragma Assert (Is_Spec_Name (N));
+      Buffer.Chars (Buffer.Length) := 'b';
+      return Name_Find (Buffer);
    end Get_Body_Name;
+
+   -------------------------------
+   -- Encoded_Library_Unit_Name --
+   -------------------------------
+
+   function Encoded_Library_Unit_Name (N : Unit_Name_Type) return String is
+      S : constant String := Get_Name_String (N);
+   begin
+      return S (S'First .. S'Last - 2);
+   end Encoded_Library_Unit_Name;
 
    -----------------------------------
    -- Get_External_Unit_Name_String --
@@ -66,10 +81,8 @@ package body Uname is
       Newlen : Natural;
 
    begin
-      --  Get unit name and eliminate trailing %s or %b
-
-      Get_Name_String (N);
-      Name_Len := Name_Len - 2;
+      Name_Len := 0;
+      Add_Str_To_Name_Buffer (Encoded_Library_Unit_Name (N));
 
       --  Find number of components
 
@@ -110,19 +123,19 @@ package body Uname is
    --------------------------
 
    function Get_Parent_Body_Name (N : Unit_Name_Type) return Unit_Name_Type is
+      Buffer : Bounded_String;
    begin
-      Get_Name_String (N);
+      Append (Buffer, N);
 
-      while Name_Buffer (Name_Len) /= '.' loop
-         pragma Assert (Name_Len > 1); -- not a child or subunit name
-         Name_Len := Name_Len - 1;
+      while Buffer.Chars (Buffer.Length) /= '.' loop
+         pragma Assert (Buffer.Length > 1); -- not a child or subunit name
+         Buffer.Length := Buffer.Length - 1;
       end loop;
 
-      Name_Buffer (Name_Len) := '%';
-      Name_Len := Name_Len + 1;
-      Name_Buffer (Name_Len) := 'b';
-      return Name_Find;
+      Buffer.Chars (Buffer.Length) := '%';
+      Append (Buffer, 'b');
 
+      return Name_Find (Buffer);
    end Get_Parent_Body_Name;
 
    --------------------------
@@ -130,22 +143,22 @@ package body Uname is
    --------------------------
 
    function Get_Parent_Spec_Name (N : Unit_Name_Type) return Unit_Name_Type is
+      Buffer : Bounded_String;
    begin
-      Get_Name_String (N);
+      Append (Buffer, N);
 
-      while Name_Buffer (Name_Len) /= '.' loop
-         if Name_Len = 1 then
+      while Buffer.Chars (Buffer.Length) /= '.' loop
+         if Buffer.Length = 1 then
             return No_Unit_Name;
          else
-            Name_Len := Name_Len - 1;
+            Buffer.Length := Buffer.Length - 1;
          end if;
       end loop;
 
-      Name_Buffer (Name_Len) := '%';
-      Name_Len := Name_Len + 1;
-      Name_Buffer (Name_Len) := 's';
-      return Name_Find;
+      Buffer.Chars (Buffer.Length) := '%';
+      Append (Buffer, 's');
 
+      return Name_Find (Buffer);
    end Get_Parent_Spec_Name;
 
    -------------------
@@ -153,15 +166,12 @@ package body Uname is
    -------------------
 
    function Get_Spec_Name (N : Unit_Name_Type) return Unit_Name_Type is
+      Buffer : Bounded_String;
    begin
-      Get_Name_String (N);
-
-      pragma Assert (Name_Len > 2
-                       and then Name_Buffer (Name_Len - 1) = '%'
-                       and then Name_Buffer (Name_Len) = 'b');
-
-      Name_Buffer (Name_Len) := 's';
-      return Name_Find;
+      Append (Buffer, N);
+      pragma Assert (Is_Body_Name (N));
+      Buffer.Chars (Buffer.Length) := 's';
+      return Name_Find (Buffer);
    end Get_Spec_Name;
 
    -------------------
@@ -170,13 +180,8 @@ package body Uname is
 
    function Get_Unit_Name (N : Node_Id) return Unit_Name_Type is
 
-      Unit_Name_Buffer : String (1 .. Hostparm.Max_Name_Length);
-      --  Buffer used to build name of unit. Note that we cannot use the
-      --  Name_Buffer in package Name_Table because we use it to read
-      --  component names.
-
-      Unit_Name_Length : Natural := 0;
-      --  Length of name stored in Unit_Name_Buffer
+      Unit_Name_Buffer : Bounded_String;
+      --  Buffer used to build name of unit
 
       Node : Node_Id;
       --  Program unit node
@@ -199,9 +204,7 @@ package body Uname is
 
       procedure Add_Char (C : Character) is
       begin
-         --  Should really check for max length exceeded here???
-         Unit_Name_Length := Unit_Name_Length + 1;
-         Unit_Name_Buffer (Unit_Name_Length) := C;
+         Append (Unit_Name_Buffer, C);
       end Add_Char;
 
       --------------
@@ -210,11 +213,7 @@ package body Uname is
 
       procedure Add_Name (Name : Name_Id) is
       begin
-         Get_Name_String (Name);
-
-         for J in 1 .. Name_Len loop
-            Add_Char (Name_Buffer (J));
-         end loop;
+         Append (Unit_Name_Buffer, Name);
       end Add_Name;
 
       -------------------
@@ -222,8 +221,6 @@ package body Uname is
       -------------------
 
       procedure Add_Node_Name (Node : Node_Id) is
-         Kind : constant Node_Kind := Nkind (Node);
-
       begin
          --  Just ignore an error node (someone else will give a message)
 
@@ -233,86 +230,86 @@ package body Uname is
          --  Otherwise see what kind of node we have
 
          else
-            case Kind is
-
-               when N_Identifier                      |
-                    N_Defining_Identifier             |
-                    N_Defining_Operator_Symbol        =>
-
+            case Nkind (Node) is
+               when N_Defining_Identifier
+                  | N_Defining_Operator_Symbol
+                  | N_Identifier
+               =>
                   --  Note: it is of course an error to have a defining
                   --  operator symbol at this point, but this is not where
-                  --  the error is signalled, so we handle it nicely here!
+                  --  the error is signalled, so we handle it nicely here.
 
                   Add_Name (Chars (Node));
 
-               when N_Defining_Program_Unit_Name      =>
+               when N_Defining_Program_Unit_Name =>
                   Add_Node_Name (Name (Node));
                   Add_Char ('.');
                   Add_Node_Name (Defining_Identifier (Node));
 
-               when N_Selected_Component              |
-                    N_Expanded_Name                   =>
+               when N_Expanded_Name
+                  | N_Selected_Component
+               =>
                   Add_Node_Name (Prefix (Node));
                   Add_Char ('.');
                   Add_Node_Name (Selector_Name (Node));
 
-               when N_Subprogram_Specification        |
-                    N_Package_Specification           =>
+               when N_Package_Specification
+                  | N_Subprogram_Specification
+               =>
                   Add_Node_Name (Defining_Unit_Name (Node));
 
-               when N_Subprogram_Body                 |
-                    N_Subprogram_Declaration          |
-                    N_Package_Declaration             |
-                    N_Generic_Declaration             =>
+               when N_Generic_Declaration
+                  | N_Package_Declaration
+                  | N_Subprogram_Body
+                  | N_Subprogram_Declaration
+               =>
                   Add_Node_Name (Specification (Node));
 
-               when N_Generic_Instantiation           =>
+               when N_Generic_Instantiation =>
                   Add_Node_Name (Defining_Unit_Name (Node));
 
-               when N_Package_Body                    =>
+               when N_Package_Body =>
                   Add_Node_Name (Defining_Unit_Name (Node));
 
-               when N_Task_Body                       |
-                    N_Protected_Body                  =>
+               when N_Protected_Body
+                  | N_Task_Body
+               =>
                   Add_Node_Name (Defining_Identifier (Node));
 
-               when N_Package_Renaming_Declaration    =>
+               when N_Package_Renaming_Declaration =>
                   Add_Node_Name (Defining_Unit_Name (Node));
 
                when N_Subprogram_Renaming_Declaration =>
                   Add_Node_Name (Specification (Node));
 
-               when N_Generic_Renaming_Declaration   =>
+               when N_Generic_Renaming_Declaration =>
                   Add_Node_Name (Defining_Unit_Name (Node));
 
-               when N_Subprogram_Body_Stub            =>
+               when N_Subprogram_Body_Stub =>
                   Add_Node_Name (Get_Parent (Node));
                   Add_Char ('.');
                   Add_Node_Name (Specification (Node));
 
-               when N_Compilation_Unit                =>
+               when N_Compilation_Unit =>
                   Add_Node_Name (Unit (Node));
 
-               when N_Package_Body_Stub               =>
+               when N_Package_Body_Stub
+                  | N_Protected_Body_Stub
+                  | N_Task_Body_Stub
+               =>
                   Add_Node_Name (Get_Parent (Node));
                   Add_Char ('.');
                   Add_Node_Name (Defining_Identifier (Node));
 
-               when N_Task_Body_Stub                  |
-                    N_Protected_Body_Stub             =>
-                  Add_Node_Name (Get_Parent (Node));
-                  Add_Char ('.');
-                  Add_Node_Name (Defining_Identifier (Node));
-
-               when N_Subunit                         =>
+               when N_Subunit =>
                   Add_Node_Name (Name (Node));
                   Add_Char ('.');
                   Add_Node_Name (Proper_Body (Node));
 
-               when N_With_Clause                     =>
+               when N_With_Clause =>
                   Add_Node_Name (Name (Node));
 
-               when N_Pragma                          =>
+               when N_Pragma =>
                   Add_Node_Name (Expression (First
                     (Pragma_Argument_Associations (Node))));
 
@@ -321,15 +318,15 @@ package body Uname is
                --  with these error situations here, and produce a reasonable
                --  unit name using the defining identifier.
 
-               when N_Task_Type_Declaration           |
-                    N_Single_Task_Declaration         |
-                    N_Protected_Type_Declaration      |
-                    N_Single_Protected_Declaration    =>
+               when N_Protected_Type_Declaration
+                  | N_Single_Protected_Declaration
+                  | N_Single_Task_Declaration
+                  | N_Task_Type_Declaration
+               =>
                   Add_Node_Name (Defining_Identifier (Node));
 
                when others =>
                   raise Program_Error;
-
             end case;
          end if;
       end Add_Node_Name;
@@ -349,9 +346,7 @@ package body Uname is
          return N;
       end Get_Parent;
 
-   -------------------------------------------
-   -- Start of Processing for Get_Unit_Name --
-   -------------------------------------------
+   --  Start of processing for Get_Unit_Name
 
    begin
       Node := N;
@@ -368,8 +363,8 @@ package body Uname is
          Node := Declaration_Node (Entity (Node));
       end if;
 
-      if Nkind (Node) = N_Package_Specification
-        or else Nkind (Node) in N_Subprogram_Specification
+      if Nkind (Node) in N_Package_Specification
+                       | N_Subprogram_Specification
       then
          Node := Parent (Node);
       end if;
@@ -380,42 +375,38 @@ package body Uname is
       Add_Char ('%');
 
       case Nkind (Node) is
-         when N_Generic_Declaration             |
-              N_Subprogram_Declaration          |
-              N_Package_Declaration             |
-              N_With_Clause                     |
-              N_Pragma                          |
-              N_Generic_Instantiation           |
-              N_Package_Renaming_Declaration    |
-              N_Subprogram_Renaming_Declaration |
-              N_Generic_Renaming_Declaration    |
-              N_Single_Task_Declaration         |
-              N_Single_Protected_Declaration    |
-              N_Task_Type_Declaration           |
-              N_Protected_Type_Declaration      =>
-
+         when N_Generic_Declaration
+            | N_Generic_Instantiation
+            | N_Generic_Renaming_Declaration
+            | N_Package_Declaration
+            | N_Package_Renaming_Declaration
+            | N_Pragma
+            | N_Protected_Type_Declaration
+            | N_Single_Protected_Declaration
+            | N_Single_Task_Declaration
+            | N_Subprogram_Declaration
+            | N_Subprogram_Renaming_Declaration
+            | N_Task_Type_Declaration
+            | N_With_Clause
+         =>
             Add_Char ('s');
 
-         when N_Subprogram_Body                 |
-              N_Package_Body                    |
-              N_Subunit                         |
-              N_Body_Stub                       |
-              N_Task_Body                       |
-              N_Protected_Body                  |
-              N_Identifier                      |
-              N_Selected_Component              =>
-
+         when N_Body_Stub
+            | N_Identifier
+            | N_Package_Body
+            | N_Protected_Body
+            | N_Selected_Component
+            | N_Subprogram_Body
+            | N_Subunit
+            | N_Task_Body
+         =>
             Add_Char ('b');
 
          when others =>
             raise Program_Error;
       end case;
 
-      Name_Buffer (1 .. Unit_Name_Length) :=
-        Unit_Name_Buffer (1 .. Unit_Name_Length);
-      Name_Len := Unit_Name_Length;
-      return Name_Find;
-
+      return Name_Find (Unit_Name_Buffer);
    end Get_Unit_Name;
 
    --------------------------
@@ -423,63 +414,68 @@ package body Uname is
    --------------------------
 
    procedure Get_Unit_Name_String
-     (N      : Unit_Name_Type;
+     (Buf    : in out Bounded_String;
+      N      : Unit_Name_Type;
       Suffix : Boolean := True)
    is
-      Unit_Is_Body : Boolean;
-
    begin
-      Get_Decoded_Name_String (N);
-      Unit_Is_Body := Name_Buffer (Name_Len) = 'b';
-      Set_Casing (Identifier_Casing (Source_Index (Main_Unit)), Mixed_Case);
+      Buf.Length := 0;
+      Append_Decoded (Buf, N);
+      pragma Assert (Buf.Chars (1) /= '"');
+      pragma Assert (Is_Body_Name (N) or else Is_Spec_Name (N));
 
-      --  A special fudge, normally we don't have operator symbols present,
-      --  since it is always an error to do so. However, if we do, at this
-      --  stage it has the form:
+      --  Buf always ends with "%s" or "%b", which we either remove, or replace
+      --  with " (spec)" or " (body)". Set_Casing of Buf after checking for
+      --  (lower case) 's'/'b', and before appending (lower case) "spec" or
+      --  "body".
 
-      --    "and"
+      declare
+         S : constant String :=
+           (if Buf.Chars (Buf.Length) = 's' then " (spec)" else " (body)");
+      begin
+         Buf.Length := Buf.Length - 2; -- remove "%s" or "%b"
+         Set_Casing (Buf, Identifier_Casing (Source_Index (Main_Unit)));
 
-      --  and the %s or %b has already been eliminated so put 2 chars back
-
-      if Name_Buffer (1) = '"' then
-         Name_Len := Name_Len + 2;
-      end if;
-
-      --  Now adjust the %s or %b to (spec) or (body)
-
-      if Suffix then
-         if Unit_Is_Body then
-            Name_Buffer (Name_Len - 1 .. Name_Len + 5) := " (body)";
-         else
-            Name_Buffer (Name_Len - 1 .. Name_Len + 5) := " (spec)";
+         if Suffix then
+            Append (Buf, S);
          end if;
-      end if;
+      end;
 
-      for J in 1 .. Name_Len loop
-         if Name_Buffer (J) = '-' then
-            Name_Buffer (J) := '.';
+      for J in 1 .. Buf.Length loop
+         if Buf.Chars (J) = '-' then
+            Buf.Chars (J) := '.';
          end if;
       end loop;
-
-      --  Adjust Name_Len
-
-      if Suffix then
-         Name_Len := Name_Len + (7 - 2);
-      else
-         Name_Len := Name_Len - 2;
-      end if;
    end Get_Unit_Name_String;
+
+   ----------------
+   -- Has_Prefix --
+   ----------------
+
+   function Has_Prefix (X, Prefix : String) return Boolean is
+   begin
+      if X'Length >= Prefix'Length then
+         declare
+            Slice : String renames
+                      X (X'First .. X'First + Prefix'Length - 1);
+         begin
+            return Slice = Prefix;
+         end;
+      end if;
+      return False;
+   end Has_Prefix;
 
    ------------------
    -- Is_Body_Name --
    ------------------
 
    function Is_Body_Name (N : Unit_Name_Type) return Boolean is
+      Buffer : Bounded_String;
    begin
-      Get_Name_String (N);
-      return Name_Len > 2
-        and then Name_Buffer (Name_Len - 1) = '%'
-        and then Name_Buffer (Name_Len) = 'b';
+      Append (Buffer, N);
+      pragma Assert
+        (Buffer.Length > 2 and then Buffer.Chars (Buffer.Length - 1) = '%');
+      return Buffer.Chars (Buffer.Length) = 'b';
    end Is_Body_Name;
 
    -------------------
@@ -487,33 +483,105 @@ package body Uname is
    -------------------
 
    function Is_Child_Name (N : Unit_Name_Type) return Boolean is
-      J : Natural;
+      Buffer : Bounded_String;
 
    begin
-      Get_Name_String (N);
-      J := Name_Len;
+      Append (Buffer, N);
 
-      while Name_Buffer (J) /= '.' loop
-         if J = 1 then
+      while Buffer.Chars (Buffer.Length) /= '.' loop
+         if Buffer.Length = 1 then
             return False; -- not a child or subunit name
          else
-            J := J - 1;
+            Buffer.Length := Buffer.Length - 1;
          end if;
       end loop;
 
       return True;
    end Is_Child_Name;
 
+   ---------------------------
+   -- Is_Internal_Unit_Name --
+   ---------------------------
+
+   function Is_Internal_Unit_Name
+     (Name : Unit_Name_Type; Renamings_Included : Boolean := True)
+      return Boolean
+   is
+      Gnat : constant String := "gnat";
+
+      Lib_Unit_Name : constant String := Encoded_Library_Unit_Name (Name);
+   begin
+      if Lib_Unit_Name = Gnat then
+         return True;
+      end if;
+
+      if Has_Prefix (Lib_Unit_Name, Prefix => Gnat & ".") then
+         return True;
+      end if;
+
+      return Is_Predefined_Unit_Name (Lib_Unit_Name, Renamings_Included);
+   end Is_Internal_Unit_Name;
+
+   -----------------------------
+   -- Is_Predefined_Unit_Name --
+   -----------------------------
+
+   function Is_Predefined_Unit_Name
+     (Name : Unit_Name_Type; Renamings_Included : Boolean := True)
+      return Boolean is
+   begin
+      return
+        Is_Predefined_Unit_Name
+          (Encoded_Library_Unit_Name (Name), Renamings_Included);
+   end Is_Predefined_Unit_Name;
+
+   function Is_Predefined_Unit_Name
+     (Name : String; Renamings_Included : Boolean := True) return Boolean
+   is
+      Ada        : constant String := "ada";
+      Interfaces : constant String := "interfaces";
+      System     : constant String := "system";
+   begin
+      if Name in Ada | Interfaces | System then
+         return True;
+      end if;
+
+      if Has_Prefix (Name, Prefix => Ada & ".")
+        or else Has_Prefix (Name, Prefix => Interfaces & ".")
+        or else Has_Prefix (Name, Prefix => System & ".")
+      then
+         return True;
+      end if;
+
+      if not Renamings_Included then
+         return False;
+      end if;
+
+      --  The following are the predefined renamings
+
+      return
+        Name in
+          "calendar"
+          | "machine_code"
+          | "unchecked_conversion"
+          | "unchecked_deallocation"
+          | "direct_io"
+          | "io_exceptions"
+          | "sequential_io"
+          | "text_io";
+   end Is_Predefined_Unit_Name;
+
    ------------------
    -- Is_Spec_Name --
    ------------------
 
    function Is_Spec_Name (N : Unit_Name_Type) return Boolean is
+      Buffer : Bounded_String;
    begin
-      Get_Name_String (N);
-      return Name_Len > 2
-        and then Name_Buffer (Name_Len - 1) = '%'
-        and then Name_Buffer (Name_Len) = 's';
+      Append (Buffer, N);
+      pragma Assert
+        (Buffer.Length > 2 and then Buffer.Chars (Buffer.Length - 1) = '%');
+      return Buffer.Chars (Buffer.Length) = 's';
    end Is_Spec_Name;
 
    -----------------------
@@ -521,12 +589,11 @@ package body Uname is
    -----------------------
 
    function Name_To_Unit_Name (N : Name_Id) return Unit_Name_Type is
+      Buffer : Bounded_String;
    begin
-      Get_Name_String (N);
-      Name_Buffer (Name_Len + 1) := '%';
-      Name_Buffer (Name_Len + 2) := 's';
-      Name_Len := Name_Len + 2;
-      return Name_Find;
+      Append (Buffer, N);
+      Append (Buffer, "%s");
+      return Name_Find (Buffer);
    end Name_To_Unit_Name;
 
    ---------------
@@ -650,9 +717,23 @@ package body Uname is
    ---------------------
 
    procedure Write_Unit_Name (N : Unit_Name_Type) is
+      Buf : Bounded_String;
    begin
-      Get_Unit_Name_String (N);
-      Write_Str (Name_Buffer (1 .. Name_Len));
+      Get_Unit_Name_String (Buf, N);
+      Write_Str (Buf.Chars (1 .. Buf.Length));
    end Write_Unit_Name;
+
+   -------------------------------
+   -- Write_Unit_Name_For_Debug --
+   -------------------------------
+
+   procedure Write_Unit_Name_For_Debug (N : Unit_Name_Type) is
+   begin
+      if Is_Valid_Name (N) then
+         Write_Unit_Name (N);
+      else
+         Write_Name_For_Debug (N);
+      end if;
+   end Write_Unit_Name_For_Debug;
 
 end Uname;

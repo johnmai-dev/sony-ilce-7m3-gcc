@@ -1,6 +1,6 @@
 // { dg-do compile }
 
-// Copyright (C) 2005, 2009 Free Software Foundation
+// Copyright (C) 2005-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the
@@ -19,6 +19,9 @@
 
 // TR1 2.2.2 Template class shared_ptr [tr.util.smartptr.shared]
 
+// { dg-add-options using-deprecated }
+// { dg-warning "auto_ptr. is deprecated" "" { target c++11 } 0 }
+
 #include <tr1/memory>
 #include <testsuite_hooks.h>
 
@@ -31,8 +34,6 @@ struct B { };
 int
 test01()
 {
-  bool test __attribute__((unused)) = true;
-
   std::tr1::shared_ptr<A> a;
   std::auto_ptr<B> b;
   a = b;                      // { dg-error "here" }
@@ -40,10 +41,11 @@ test01()
   return 0;
 }
 
-int 
+int
 main()
 {
   test01();
   return 0;
 }
-// { dg-excess-errors "In constructor" }
+
+// { dg-prune-output "cannot convert" }

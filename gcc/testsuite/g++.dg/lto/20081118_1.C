@@ -1,4 +1,5 @@
 class object {
+public:
   virtual ~object() {}
 };
 
@@ -17,4 +18,5 @@ bar*
 bar::method (void)
 {
  quxx::method();
+ return 0;
 }

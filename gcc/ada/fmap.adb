@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 B o d y                                  --
 --                                                                          --
---          Copyright (C) 2001-2009, Free Software Foundation, Inc.         --
+--          Copyright (C) 2001-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -29,9 +29,10 @@ with Output; use Output;
 with Table;
 with Types;  use Types;
 
+pragma Warnings (Off);
+--  This package is used also by gnatcoll
 with System.OS_Lib; use System.OS_Lib;
-
-with Unchecked_Conversion;
+pragma Warnings (On);
 
 with GNAT.HTable;
 
@@ -42,12 +43,9 @@ package body Fmap is
    --  procedure Initialize, so that no attempt is made to open the mapping
    --  file in procedure Update_Mapping_File.
 
-   function To_Big_String_Ptr is new Unchecked_Conversion
-     (Source_Buffer_Ptr, Big_String_Ptr);
-
    Max_Buffer : constant := 1_500;
    Buffer : String (1 .. Max_Buffer);
-   --  Used to bufferize output when writing to a new mapping file
+   --  Used to buffer output when writing to a new mapping file
 
    Buffer_Last : Natural := 0;
    --  Index of last valid character in Buffer
@@ -60,7 +58,7 @@ package body Fmap is
    package File_Mapping is new Table.Table (
      Table_Component_Type => Mapping,
      Table_Index_Type     => Int,
-     Table_Low_Bound      => 0,
+     Table_Low_Bound      => 1,
      Table_Initial        => 1_000,
      Table_Increment      => 1_000,
      Table_Name           => "Fmap.File_Mapping");
@@ -69,7 +67,7 @@ package body Fmap is
    package Path_Mapping is new Table.Table (
      Table_Component_Type => Mapping,
      Table_Index_Type     => Int,
-     Table_Low_Bound      => 0,
+     Table_Low_Bound      => 1,
      Table_Initial        => 1_000,
      Table_Increment      => 1_000,
      Table_Name           => "Fmap.Path_Mapping");
@@ -108,23 +106,6 @@ package body Fmap is
 
    Last_In_Table : Int := 0;
 
-   package Forbidden_Names is new GNAT.HTable.Simple_HTable (
-     Header_Num => Header_Num,
-     Element    => Boolean,
-     No_Element => False,
-     Key        => File_Name_Type,
-     Hash       => Hash,
-     Equal      => "=");
-
-   -----------------------------
-   -- Add_Forbidden_File_Name --
-   -----------------------------
-
-   procedure Add_Forbidden_File_Name (Name : File_Name_Type) is
-   begin
-      Forbidden_Names.Set (Name, True);
-   end Add_Forbidden_File_Name;
-
    ---------------------
    -- Add_To_File_Map --
    ---------------------
@@ -140,19 +121,15 @@ package body Fmap is
       if Unit_Entry = No_Entry or else
         File_Mapping.Table (Unit_Entry).Fname /= File_Name
       then
-         File_Mapping.Increment_Last;
+         File_Mapping.Append ((Uname => Unit_Name, Fname => File_Name));
          Unit_Hash_Table.Set (Unit_Name, File_Mapping.Last);
-         File_Mapping.Table (File_Mapping.Last) :=
-           (Uname => Unit_Name, Fname => File_Name);
       end if;
 
       if File_Entry = No_Entry or else
         Path_Mapping.Table (File_Entry).Fname /= Path_Name
       then
-         Path_Mapping.Increment_Last;
+         Path_Mapping.Append ((Uname => Unit_Name, Fname => Path_Name));
          File_Hash_Table.Set (File_Name, Path_Mapping.Last);
-         Path_Mapping.Table (Path_Mapping.Last) :=
-           (Uname => Unit_Name, Fname => Path_Name);
       end if;
    end Add_To_File_Map;
 
@@ -162,12 +139,12 @@ package body Fmap is
 
    function Hash (F : File_Name_Type) return Header_Num is
    begin
-      return Header_Num (Int (F) rem Header_Num'Range_Length);
+      return Header_Num (Int (F) mod Header_Num'Range_Length);
    end Hash;
 
    function Hash (F : Unit_Name_Type) return Header_Num is
    begin
-      return Header_Num (Int (F) rem Header_Num'Range_Length);
+      return Header_Num (Int (F) mod Header_Num'Range_Length);
    end Hash;
 
    ----------------
@@ -175,13 +152,12 @@ package body Fmap is
    ----------------
 
    procedure Initialize (File_Name : String) is
+      FD  : File_Descriptor;
       Src : Source_Buffer_Ptr;
       Hi  : Source_Ptr;
-      BS  : Big_String_Ptr;
-      SP  : String_Ptr;
 
-      First : Positive := 1;
-      Last  : Natural  := 0;
+      First : Source_Ptr := 1;
+      Last  : Source_Ptr := 0;
 
       Uname : Unit_Name_Type;
       Fname : File_Name_Type;
@@ -201,7 +177,7 @@ package body Fmap is
       --  the name buffer contains "/".
 
       procedure Get_Line;
-      --  Get a line from the mapping file, where a line is SP (First .. Last)
+      --  Get a line from the mapping file, where a line is Src (First .. Last)
 
       procedure Report_Truncated;
       --  Report a warning when the mapping file is truncated
@@ -215,8 +191,8 @@ package body Fmap is
       begin
          Unit_Hash_Table.Reset;
          File_Hash_Table.Reset;
-         Path_Mapping.Set_Last (0);
-         File_Mapping.Set_Last (0);
+         Path_Mapping.Clear;
+         File_Mapping.Clear;
          Last_In_Table := 0;
       end Empty_Tables;
 
@@ -260,23 +236,23 @@ package body Fmap is
 
          --  If not at the end of file, skip the end of line
 
-         while First < SP'Last
-           and then (SP (First) = CR
-                      or else SP (First) = LF
-                      or else SP (First) = EOF)
+         while First < Src'Last
+           and then (Src (First) = CR
+                      or else Src (First) = LF
+                      or else Src (First) = EOF)
          loop
             First := First + 1;
          end loop;
 
          --  If not at the end of file, find the end of this new line
 
-         if First < SP'Last and then SP (First) /= EOF then
+         if First < Src'Last and then Src (First) /= EOF then
             Last := First;
 
-            while Last < SP'Last
-              and then SP (Last + 1) /= CR
-              and then SP (Last + 1) /= LF
-              and then SP (Last + 1) /= EOF
+            while Last < Src'Last
+              and then Src (Last + 1) /= CR
+              and then Src (Last + 1) /= LF
+              and then Src (Last + 1) /= EOF
             loop
                Last := Last + 1;
             end loop;
@@ -299,20 +275,20 @@ package body Fmap is
 
    begin
       Empty_Tables;
-      Name_Len := File_Name'Length;
-      Name_Buffer (1 .. Name_Len) := File_Name;
-      Read_Source_File (Name_Enter, 0, Hi, Src, Config);
+      Read_Source_File (Name_Enter (File_Name), 1, Hi, Src, FD, Config);
 
-      if Src = null then
-         Write_Str ("warning: could not read mapping file """);
+      if Null_Source_Buffer_Ptr (Src) then
+         if FD = Osint.Null_FD then
+            Write_Str ("warning: could not locate mapping file """);
+         else
+            Write_Str ("warning: no read access for mapping file """);
+         end if;
+
          Write_Str (File_Name);
          Write_Line ("""");
          No_Mapping_File := True;
 
       else
-         BS := To_Big_String_Ptr (Src);
-         SP := BS (1 .. Natural (Hi))'Unrestricted_Access;
-
          loop
             --  Get the unit name
 
@@ -322,19 +298,19 @@ package body Fmap is
 
             exit when First > Last;
 
-            if (Last < First + 2) or else (SP (Last - 1) /= '%')
-              or else (SP (Last) /= 's' and then SP (Last) /= 'b')
+            if Last < First + 2 or else Src (Last - 1) /= '%'
+              or else (Src (Last) /= 's' and then Src (Last) /= 'b')
             then
                Write_Line
                  ("warning: mapping file """ & File_Name &
                   """ is incorrectly formatted");
-               Write_Line ("Line = """ & SP (First .. Last) & '"');
+               Write_Line ("Line = """ & String (Src (First .. Last)) & '"');
                Empty_Tables;
                return;
             end if;
 
-            Name_Len := Last - First + 1;
-            Name_Buffer (1 .. Name_Len) := SP (First .. Last);
+            Name_Len := Integer (Last - First + 1);
+            Name_Buffer (1 .. Name_Len) := String (Src (First .. Last));
             Uname := Find_Unit_Name;
 
             --  Get the file name
@@ -349,8 +325,8 @@ package body Fmap is
                return;
             end if;
 
-            Name_Len := Last - First + 1;
-            Name_Buffer (1 .. Name_Len) := SP (First .. Last);
+            Name_Len := Integer (Last - First + 1);
+            Name_Buffer (1 .. Name_Len) := String (Src (First .. Last));
             Canonical_Case_File_Name (Name_Buffer (1 .. Name_Len));
             Fname := Find_File_Name;
 
@@ -366,8 +342,8 @@ package body Fmap is
                return;
             end if;
 
-            Name_Len := Last - First + 1;
-            Name_Buffer (1 .. Name_Len) := SP (First .. Last);
+            Name_Len := Integer (Last - First + 1);
+            Name_Buffer (1 .. Name_Len) := String (Src (First .. Last));
             Pname := Find_File_Name;
 
             --  Add the mappings for this unit name
@@ -404,10 +380,6 @@ package body Fmap is
       Index : Int := No_Entry;
 
    begin
-      if Forbidden_Names.Get (File) then
-         return Error_File_Name;
-      end if;
-
       Index := File_Hash_Table.Get (File);
 
       if Index = No_Entry then
@@ -427,7 +399,6 @@ package body Fmap is
       Path_Mapping.Init;
       Unit_Hash_Table.Reset;
       File_Hash_Table.Reset;
-      Forbidden_Names.Reset;
       Last_In_Table := 0;
    end Reset_Tables;
 
@@ -475,7 +446,7 @@ package body Fmap is
          Buffer (Buffer_Last) := ASCII.LF;
       end Put_Line;
 
-   --  Start of Update_Mapping_File
+   --  Start of processing for Update_Mapping_File
 
    begin
       --  If the mapping file could not be read, then it will not be possible

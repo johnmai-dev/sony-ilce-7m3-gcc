@@ -13,4 +13,3 @@ int main()
   e = (my_enum)r;
   abort ();
 }
-

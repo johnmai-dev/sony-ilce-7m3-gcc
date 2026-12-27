@@ -11,4 +11,3 @@ foo (void)
   if (w)
     w = v;
 }
-

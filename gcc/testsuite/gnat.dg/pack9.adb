@@ -1,5 +1,7 @@
 -- { dg-do compile }
--- { dg-options "-O2 -gnatp -cargs -fdump-tree-optimized" }
+-- { dg-options "-O2 -gnatp -fdump-tree-optimized" }
+
+pragma Optimize_Alignment (Space);
 
 package body Pack9 is
 
@@ -14,5 +16,4 @@ package body Pack9 is
 
 end Pack9;
 
--- { dg-final { scan-tree-dump-not "__gnat_rcheck" "optimized" } }
--- { dg-final { cleanup-tree-dump "optimized" } }
+-- { dg-final { scan-tree-dump-not "gnat_rcheck" "optimized" } }

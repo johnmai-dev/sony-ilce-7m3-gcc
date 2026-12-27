@@ -1,4 +1,5 @@
 ! { dg-do compile }
+! { dg-additional-options "-ffast-math -fdefault-real-8" }
 
 MODULE YOMPHY0
 REAL :: ECMNP
@@ -34,4 +35,3 @@ IF (ITOP < KLEV+1) THEN
 ENDIF
 END SUBROUTINE ACCONV
 
-! { dg-final { cleanup-tree-dump "vect" } }

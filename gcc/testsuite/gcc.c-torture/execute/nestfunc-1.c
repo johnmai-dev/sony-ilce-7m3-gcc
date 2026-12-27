@@ -1,3 +1,8 @@
+/* { dg-require-effective-target trampolines } */
+
+void abort (void);
+void exit (int);
+
 int
 g (int a, int b, int (*gi) (int, int))
 {
@@ -7,9 +12,9 @@ g (int a, int b, int (*gi) (int, int))
     return b;
 }
 
+void
 f ()
 {
-#ifndef NO_TRAMPOLINES
   int i, j;
   int f2 (int a, int b)
     {
@@ -18,10 +23,10 @@ f ()
 
   if (g (1, 2, f2) != 2)
     abort ();
-#endif
 }
 
-main ()
+int
+main (void)
 {
   f ();
   exit (0);

@@ -1,10 +1,8 @@
-#ifdef STACK_SIZE
-#if STACK_SIZE < 8*100*100
-#define SKIP
-#endif
-#endif
+/* { dg-require-stack-size "8*100*100" } */
 
-#ifndef SKIP
+void abort (void);
+void exit (int);
+
 double x[100][100];
 int main ()
 {
@@ -16,10 +14,3 @@ int main ()
     abort ();
   exit (0);
 }
-#else
-int
-main ()
-{
-  exit (0);
-}
-#endif

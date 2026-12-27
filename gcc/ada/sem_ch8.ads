@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 S p e c                                  --
 --                                                                          --
---          Copyright (C) 1992-2008, Free Software Foundation, Inc.         --
+--          Copyright (C) 1992-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -23,7 +23,8 @@
 --                                                                          --
 ------------------------------------------------------------------------------
 
-with Types; use Types;
+with Einfo.Entities; use Einfo.Entities;
+with Types;          use Types;
 package Sem_Ch8 is
 
    -----------------------------------
@@ -44,16 +45,24 @@ package Sem_Ch8 is
    -- Subprograms --
    -----------------
 
-   procedure Analyze_Exception_Renaming                 (N : Node_Id);
-   procedure Analyze_Expanded_Name                      (N : Node_Id);
-   procedure Analyze_Generic_Function_Renaming          (N : Node_Id);
-   procedure Analyze_Generic_Package_Renaming           (N : Node_Id);
-   procedure Analyze_Generic_Procedure_Renaming         (N : Node_Id);
-   procedure Analyze_Object_Renaming                    (N : Node_Id);
-   procedure Analyze_Package_Renaming                   (N : Node_Id);
-   procedure Analyze_Subprogram_Renaming                (N : Node_Id);
-   procedure Analyze_Use_Package                        (N : Node_Id);
-   procedure Analyze_Use_Type                           (N : Node_Id);
+   procedure Analyze_Exception_Renaming         (N : Node_Id);
+   procedure Analyze_Expanded_Name              (N : Node_Id);
+   procedure Analyze_Generic_Function_Renaming  (N : Node_Id);
+   procedure Analyze_Generic_Package_Renaming   (N : Node_Id);
+   procedure Analyze_Generic_Procedure_Renaming (N : Node_Id);
+   procedure Analyze_Object_Renaming            (N : Node_Id);
+   procedure Analyze_Package_Renaming           (N : Node_Id);
+   procedure Analyze_Subprogram_Renaming        (N : Node_Id);
+
+   procedure Analyze_Use_Package (N : Node_Id; Chain : Boolean := True);
+   --  Analyze a use package clause and control (through the Chain parameter)
+   --  whether to add N to the use clause chain for the name denoted within
+   --  use clause N in case we are reanalyzing a use clause because of stack
+   --  manipulation.
+
+   procedure Analyze_Use_Type (N : Node_Id; Chain : Boolean := True);
+   --  Similar to Analyze_Use_Package except the Chain parameter applies to the
+   --  type within N's subtype mark Current_Use_Clause.
 
    procedure End_Scope;
    --  Called at end of scope. On exit from blocks and bodies (subprogram,
@@ -71,19 +80,26 @@ package Sem_Ch8 is
 
    procedure End_Use_Package (N : Node_Id);
    procedure End_Use_Type    (N : Node_Id);
-   --  Subsidiaries of End_Use_Clauses.  Also called directly for use clauses
+   --  Subsidiaries of End_Use_Clauses. Also called directly for use clauses
    --  appearing in context clauses.
 
    procedure Find_Direct_Name (N : Node_Id);
    --  Given a direct name (Identifier or Operator_Symbol), this routine scans
-   --  the homonym chain for the name searching for corresponding visible
+   --  the homonym chain for the name, searching for corresponding visible
    --  entities to find the referenced entity (or in the case of overloading,
-   --  entities). On return, the Entity and Etype fields are set. In the
-   --  non-overloaded case, these are the correct final entries. In the
-   --  overloaded case, Is_Overloaded is set, Etype and Entity refer to an
-   --  arbitrary element of the overloads set, and an appropriate list of
-   --  entries has been made in the overload interpretation table (to be
-   --  disambiguated in the resolve phase).
+   --  one candidate interpretation). On return, the Entity and Etype fields
+   --  are set. In the non-overloaded case, these are the correct entries.
+   --  In the overloaded case, the flag Is_Overloaded is set, Etype and Entity
+   --  refer to an arbitrary element of the overloads set, and the appropriate
+   --  entries have been added to the overloads table entry for the node. The
+   --  overloading will be disambiguated during type resolution.
+   --
+   --  Note, when this is called during semantic analysis in the overloaded
+   --  case, the entity set will be the most recently declared homonym. In
+   --  particular, the caller may follow the homonym chain checking for all
+   --  entries in the current scope, and that will give all homonyms that are
+   --  declared before the point of call in the current scope. This is useful
+   --  for example in the processing for pragma Inline.
 
    procedure Find_Selected_Component (N : Node_Id);
    --  Resolve various cases of selected components, recognize expanded names
@@ -101,6 +117,15 @@ package Sem_Ch8 is
    --  of the full declaration as well. This procedure also has special
    --  processing for 'Class attribute references.
 
+   function Has_Loop_In_Inner_Open_Scopes (S : Entity_Id) return Boolean;
+   --  S is the entity of an open scope. This function determines if there is
+   --  an inner scope of S which is a loop (i.e. it appears somewhere in the
+   --  scope stack after S).
+
+   function In_Open_Scopes (S : Entity_Id) return Boolean;
+   --  S is the entity of a scope. This function determines if this scope is
+   --  currently open (i.e. it appears somewhere in the scope stack).
+
    procedure Initialize;
    --  Initializes data structures used for visibility analysis. Must be
    --  called before analyzing each new main source program.
@@ -115,43 +140,61 @@ package Sem_Ch8 is
    --  Analyze_Subunit.Re_Install_Use_Clauses to insure that, after the
    --  analysis of the subunit, the parent's environment is again identical.
 
-   function In_Open_Scopes (S : Entity_Id) return Boolean;
-   --  S is the entity of a scope. This function determines if this scope
-   --  is currently open (i.e. it appears somewhere in the scope stack).
+   procedure Mark_Use_Clauses (Id : Node_Or_Entity_Id);
+   --  Mark a given entity or node Id's relevant use clauses as effective,
+   --  including redundant ones and ones outside of the current scope.
 
-   procedure Push_Scope (S : Entity_Id);
-   --  Make new scope stack entry, pushing S, the entity for a scope
-   --  onto the top of the scope table. The current setting of the scope
-   --  suppress flags is saved for restoration on exit.
+   procedure Push_Scope (S : Scope_Kind_Id);
+   --  Make new scope stack entry, pushing S, the entity for a scope onto the
+   --  top of the scope table. The current setting of the scope suppress flags
+   --  is saved for restoration on exit.
 
    procedure Pop_Scope;
-   --  Remove top entry from scope stack, restoring the saved setting
-   --  of the scope suppress flags.
+   --  Remove top entry from scope stack, restoring the saved setting of the
+   --  scope suppress flags.
 
    function Present_System_Aux (N : Node_Id := Empty) return Boolean;
    --  Return True if the auxiliary system file has been successfully loaded.
    --  Otherwise attempt to load it, using the name supplied by a previous
-   --  Extend_System pragma, and report on the success of the load.
-   --  If N is present, it is a selected component whose prefix is System,
-   --  or else a with-clause on system. N is absent when the function is
-   --  called to find the visibility of implicit operators.
+   --  Extend_System pragma, and report on the success of the load. If N is
+   --  present, it is a selected component whose prefix is System, or else a
+   --  with-clause on system. N is absent when the function is called to find
+   --  the visibility of implicit operators.
 
-   procedure Restore_Scope_Stack (Handle_Use : Boolean := True);
-   procedure Save_Scope_Stack (Handle_Use : Boolean := True);
-   --  These two procedures are called from Semantics, when a unit U1 is
-   --  to be compiled in the course of the compilation of another unit U2.
-   --  This happens whenever Rtsfind is called. U1, the unit retrieved by
-   --  Rtsfind, must be compiled in its own context, and the current scope
-   --  stack containing U2 and local scopes must be made unreachable. On
-   --  return, the contents of the scope stack must be made accessible again.
-   --  The flag Handle_Use indicates whether local use clauses must be
-   --  removed/installed. In the case of inlining of instance bodies, the
-   --  visibility handling is done fully in Inline_Instance_Body, and use
-   --  clauses are handled there.
+   function Save_Scope_Stack
+     (Handle_Use : Boolean := True) return Elist_Id;
+   procedure Restore_Scope_Stack
+     (List       : Elist_Id;
+      Handle_Use : Boolean := True);
+   --  These two subprograms are called from Semantics, when a unit U1 is to
+   --  be compiled in the course of the compilation of another unit U2. This
+   --  happens whenever Rtsfind is called. U1, the unit retrieved by Rtsfind,
+   --  must be compiled in its own context, and the current scope stack
+   --  containing U2 and local scopes must be made unreachable. This is
+   --  achieved using a call to Save_Scope_Stack. On return, the contents
+   --  of the scope stack must be made accessible again with a call to
+   --  Restore_Scope_Stack.
+   --
+   --  The flag Handle_Use indicates whether local use clauses must be removed
+   --  or installed. In the case of inlining of instance bodies, the visibility
+   --  handling is done fully in Inline_Instance_Body, and use clauses are
+   --  handled there. Save_Scope_Stack returns the list of entities which have
+   --  been temporarily removed from visibility; that list must be passed to
+   --  Restore_Scope_Stack to restore their visibility.
 
    procedure Set_Use (L : List_Id);
    --  Find use clauses that are declarative items in a package declaration
-   --  and  set the potentially use-visible flags of imported entities before
+   --  and set the potentially use-visible flags of imported entities before
    --  analyzing the corresponding package body.
+
+   procedure Update_Use_Clause_Chain;
+   --  Called at the end of a declarative region to detect unused use type
+   --  clauses and maintain the Current_Use_Clause for type entities.
+
+   procedure ws;
+   --  Debugging routine for use in gdb: dump all entities on scope stack
+
+   procedure we (S : Entity_Id);
+   --  Debugging routine for use in gdb: dump all entities in given scope
 
 end Sem_Ch8;

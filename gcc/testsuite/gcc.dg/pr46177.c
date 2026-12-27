@@ -16,4 +16,3 @@ foo (int j, int c)
   for (i = 0; i < j; i++)
     A[i] = B[i];
 }
-

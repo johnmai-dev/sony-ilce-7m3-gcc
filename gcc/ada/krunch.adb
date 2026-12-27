@@ -6,38 +6,28 @@
 --                                                                          --
 --                                 B o d y                                  --
 --                                                                          --
---          Copyright (C) 1992-2009, Free Software Foundation, Inc.         --
+--          Copyright (C) 1992-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
 -- ware  Foundation;  either version 3,  or (at your option) any later ver- --
 -- sion.  GNAT is distributed in the hope that it will be useful, but WITH- --
 -- OUT ANY WARRANTY;  without even the  implied warranty of MERCHANTABILITY --
--- or FITNESS FOR A PARTICULAR PURPOSE.                                     --
---                                                                          --
--- As a special exception under Section 7 of GPL version 3, you are granted --
--- additional permissions described in the GCC Runtime Library Exception,   --
--- version 3.1, as published by the Free Software Foundation.               --
---                                                                          --
--- You should have received a copy of the GNU General Public License and    --
--- a copy of the GCC Runtime Library Exception along with this program;     --
--- see the files COPYING3 and COPYING.RUNTIME respectively.  If not, see    --
--- <http://www.gnu.org/licenses/>.                                          --
+-- or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License --
+-- for  more details.  You should have  received  a copy of the GNU General --
+-- Public License  distributed with GNAT; see file COPYING3.  If not, go to --
+-- http://www.gnu.org/licenses for a complete copy of the license.          --
 --                                                                          --
 -- GNAT was originally developed  by the GNAT team at  New York University. --
 -- Extensive contributions were provided by Ada Core Technologies Inc.      --
 --                                                                          --
 ------------------------------------------------------------------------------
 
-with Hostparm;
-
 procedure Krunch
   (Buffer        : in out String;
    Len           : in out Natural;
    Maxlen        : Natural;
-   No_Predef     : Boolean;
-   VMS_On_Target : Boolean := False)
-
+   No_Predef     : Boolean)
 is
    pragma Assert (Buffer'First = 1);
    --  This is a documented requirement; the assert turns off index warnings
@@ -77,6 +67,15 @@ begin
       Curlen := Len - 17;
       Krlen := 8;
 
+   elsif Len >= 27
+     and then Buffer (1 .. 27) = "ada-long_long_long_integer_"
+   then
+      Startloc := 3;
+      Buffer (2 .. Len - 2) := Buffer (4 .. Len);
+      Buffer (18 .. Len - 10) := Buffer (26 .. Len - 2);
+      Curlen := Len - 10;
+      Krlen := 8;
+
    elsif Len >= 4 and then Buffer (1 .. 4) = "ada-" then
       Startloc := 3;
       Buffer (2 .. Len - 2) := Buffer (4 .. Len);
@@ -93,13 +92,47 @@ begin
       Startloc := 3;
       Buffer (2 .. Len - 5) := Buffer (7 .. Len);
       Curlen := Len - 5;
-      Krlen  := 8;
+      if (Curlen >= 3 and then Buffer (Curlen - 2 .. Curlen) = "128")
+        or else (Len >= 9 and then
+                    (Buffer (3 .. 9) = "exn_lll"
+                      or else Buffer (3 .. 9) = "exp_lll"
+                      or else Buffer (3 .. 9) = "img_lll"
+                      or else Buffer (3 .. 9) = "val_lll"
+                      or else Buffer (3 .. 9) = "wid_lll"))
+           or else (Curlen = 10 and then Buffer (3 .. 6) = "pack")
+      then
+         if Len >= 15 and then Buffer (3 .. 15) = "compare_array" then
+            Buffer (3 .. 4) := "ca";
+            Buffer (5 .. Curlen - 11) := Buffer (16 .. Curlen);
+            Curlen := Curlen - 11;
+         end if;
+         Krlen := 9;
+      else
+         Krlen := 8;
+      end if;
 
    elsif Len >= 11 and then Buffer (1 .. 11) = "interfaces-" then
       Startloc := 3;
       Buffer (2 .. Len - 9) := Buffer (11 .. Len);
       Curlen := Len - 9;
-      Krlen  := 8;
+
+      --  Only fully krunch historical units. For new units, simply use
+      --  the 'i-' prefix instead of 'interfaces-'. Packages Interfaces.C
+      --  and Interfaces.Cobol are already in the right form. Package
+      --  Interfaces.Definitions is krunched for backward compatibility.
+
+      if        (Curlen >  3 and then Buffer (3 ..  4) = "c-")
+        or else (Curlen >  3 and then Buffer (3 ..  4) = "c_")
+        or else (Curlen = 13 and then Buffer (3 .. 13) = "definitions")
+        or else (Curlen =  9 and then Buffer (3 ..  9) = "fortran")
+        or else (Curlen = 16 and then Buffer (3 .. 16) = "packed_decimal")
+        or else (Curlen >  8 and then Buffer (3 ..  9) = "vxworks")
+        or else (Curlen >  5 and then Buffer (3 ..  6) = "java")
+      then
+         Krlen := 8;
+      else
+         Krlen := Maxlen;
+      end if;
 
    --  For the renamings in the obsolescent section, we also force krunching
    --  to 8 characters, but no other special processing is required here.
@@ -120,36 +153,15 @@ begin
    --  Special case of a child unit whose parent unit is a single letter that
    --  is A, G, I, or S. In order to prevent confusion with krunched names
    --  of predefined units use a tilde rather than a minus as the second
-   --  character of the file name.  On VMS a tilde is an illegal character
-   --  in a file name, two consecutive underlines ("__") are used instead.
+   --  character of the file name.
 
    elsif Len > 1
      and then Buffer (2) = '-'
      and then (B1 = 'a' or else B1 = 'g' or else B1 = 'i' or else B1 = 's')
      and then Len <= Maxlen
    then
-      --  When VMS is the host, it is always also the target
-
-      if Hostparm.OpenVMS or else VMS_On_Target then
-         Len := Len + 1;
-         Buffer (4 .. Len) := Buffer (3 .. Len - 1);
-         Buffer (2) := '_';
-         Buffer (3) := '_';
-      else
-         Buffer (2) := '~';
-      end if;
-
-      if Len <= Maxlen then
-         return;
-
-      else
-         --  Case of VMS when the buffer had exactly the length Maxlen and now
-         --  has the length Maxlen + 1: krunching after "__" is needed.
-
-         Startloc := 4;
-         Curlen   := Len;
-         Krlen    := Maxlen;
-      end if;
+      Buffer (2) := '~';
+      return;
 
    --  Normal case, not a predefined file
 
@@ -259,7 +271,4 @@ begin
          Buffer (Len) := Buffer (J);
       end if;
    end loop;
-
-   return;
-
 end Krunch;

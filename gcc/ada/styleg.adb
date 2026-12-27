@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 B o d y                                  --
 --                                                                          --
---          Copyright (C) 1992-2009, Free Software Foundation, Inc.         --
+--          Copyright (C) 1992-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -27,16 +27,17 @@
 --  checking rules. For documentation of these rules, see comments on the
 --  individual procedures.
 
-with Atree;    use Atree;
-with Casing;   use Casing;
-with Csets;    use Csets;
-with Einfo;    use Einfo;
-with Err_Vars; use Err_Vars;
-with Opt;      use Opt;
-with Scans;    use Scans;
-with Sinfo;    use Sinfo;
-with Sinput;   use Sinput;
-with Stylesw;  use Stylesw;
+with Atree;          use Atree;
+with Casing;         use Casing;
+with Csets;          use Csets;
+with Err_Vars;       use Err_Vars;
+with Errout;
+with Opt;            use Opt;
+with Scans;          use Scans;
+with Sinfo.Nodes;    use Sinfo.Nodes;
+with Sinput;         use Sinput;
+with Stylesw;        use Stylesw;
+with Uintp;          use Uintp;
 
 package body Styleg is
 
@@ -81,7 +82,7 @@ package body Styleg is
 
    function Is_White_Space (C : Character) return Boolean;
    pragma Inline (Is_White_Space);
-   --  Returns True for space, HT, VT or FF, False otherwise
+   --  Returns True for space or HT, False otherwise
 
    procedure Require_Following_Space;
    pragma Inline (Require_Following_Space);
@@ -97,12 +98,13 @@ package body Styleg is
    -- Check_Abs_Or_Not --
    ----------------------
 
-   --  In check tokens mode (-gnatyt), ABS/NOT must be followed by a space
+   --  In check token mode (-gnatyt), ABS/NOT must be followed by a space or
+   --  a line feed.
 
    procedure Check_Abs_Not is
    begin
       if Style_Check_Tokens then
-         if Source (Scan_Ptr) > ' ' then
+         if Source (Scan_Ptr) not in ' ' | ASCII.CR | ASCII.LF then
             Error_Space_Required (Scan_Ptr);
          end if;
       end if;
@@ -112,7 +114,7 @@ package body Styleg is
    -- Check_Apostrophe --
    ----------------------
 
-   --  Do not allow space before or after apostrophe
+   --  Do not allow space after apostrophe
 
    procedure Check_Apostrophe is
    begin
@@ -125,13 +127,34 @@ package body Styleg is
    -- Check_Arrow --
    -----------------
 
-   --  In check tokens mode (-gnatys), arrow must be surrounded by spaces
+   --  In check tokens mode (-gnatys), arrow must be surrounded by spaces,
+   --  except that within the argument of a Depends or Refined_Depends aspect
+   --  or pragma the required format is "=>+ " rather than "=> +").
 
-   procedure Check_Arrow is
+   procedure Check_Arrow (Inside_Depends : Boolean := False) is
    begin
       if Style_Check_Tokens then
          Require_Preceding_Space;
-         Require_Following_Space;
+
+         --  Special handling for Depends and Refined_Depends
+
+         if Inside_Depends then
+            if Source (Scan_Ptr) = ' '
+              and then Source (Scan_Ptr + 1) = '+'
+            then
+               Error_Space_Not_Allowed (Scan_Ptr);
+
+            elsif Source (Scan_Ptr) /= ' '
+              and then Source (Scan_Ptr) /= '+'
+            then
+               Require_Following_Space;
+            end if;
+
+         --  Normal case
+
+         else
+            Require_Following_Space;
+         end if;
       end if;
    end Check_Arrow;
 
@@ -149,7 +172,7 @@ package body Styleg is
       if Style_Check_Attribute_Casing then
          if Determine_Token_Casing /= Mixed_Case then
             Error_Msg_SC -- CODEFIX
-              ("(style) bad capitalization, mixed case required");
+              ("(style) bad capitalization, mixed case required?a?");
          end if;
       end if;
    end Check_Attribute_Name;
@@ -168,84 +191,6 @@ package body Styleg is
          Require_Following_Space;
       end if;
    end Check_Binary_Operator;
-
-   ----------------------------
-   -- Check_Boolean_Operator --
-   ----------------------------
-
-   procedure Check_Boolean_Operator (Node : Node_Id) is
-
-      function OK_Boolean_Operand (N : Node_Id) return Boolean;
-      --  Returns True for simple variable, or "not X1" or "X1 and X2" or
-      --  "X1 or X2" where X1, X2 are recursively OK_Boolean_Operand's.
-
-      ------------------------
-      -- OK_Boolean_Operand --
-      ------------------------
-
-      function OK_Boolean_Operand (N : Node_Id) return Boolean is
-      begin
-         if Nkind_In (N, N_Identifier, N_Expanded_Name) then
-            return True;
-
-         elsif Nkind (N) = N_Op_Not then
-            return OK_Boolean_Operand (Original_Node (Right_Opnd (N)));
-
-         elsif Nkind_In (N, N_Op_And, N_Op_Or) then
-            return OK_Boolean_Operand (Original_Node (Left_Opnd (N)))
-                     and then
-                   OK_Boolean_Operand (Original_Node (Right_Opnd (N)));
-
-         else
-            return False;
-         end if;
-      end OK_Boolean_Operand;
-
-   --  Start of processig for Check_Boolean_Operator
-   begin
-      if Style_Check_Boolean_And_Or
-        and then Comes_From_Source (Node)
-      then
-         declare
-            Orig : constant Node_Id := Original_Node (Node);
-
-         begin
-            if Nkind_In (Orig, N_Op_And, N_Op_Or) then
-               declare
-                  L : constant Node_Id := Original_Node (Left_Opnd  (Orig));
-                  R : constant Node_Id := Original_Node (Right_Opnd (Orig));
-
-               begin
-                  --  First OK case, simple boolean constants/identifiers
-
-                  if OK_Boolean_Operand (L)
-                       and then
-                     OK_Boolean_Operand (R)
-                  then
-                     return;
-
-                  --  Second OK case, modular types
-
-                  elsif Is_Modular_Integer_Type (Etype (Node)) then
-                     return;
-
-                  --  Third OK case, array types
-
-                  elsif Is_Array_Type (Etype (Node)) then
-                     return;
-
-                  --  Otherwise we have an error
-
-                  elsif Nkind (Orig) = N_Op_And then
-                     Error_Msg ("(style) `AND THEN` required", Sloc (Orig));
-                  else
-                     Error_Msg ("(style) `OR ELSE` required", Sloc (Orig));
-                  end if;
-               end;
-            end if;
-         end;
-      end if;
-   end Check_Boolean_Operator;
 
    ---------------
    -- Check_Box --
@@ -347,7 +292,9 @@ package body Styleg is
    --    6. In addition, the comment must be properly indented if comment
    --       indentation checking is active (Style_Check_Indentation non-zero).
    --       Either the start column must be a multiple of this indentation,
-   --       or the indentation must match that of the next non-blank line.
+   --       or the indentation must match that of the next non-blank line,
+   --       or must match the indentation of the immediately preciding line
+   --       if it is non-blank.
 
    procedure Check_Comment is
       S : Source_Ptr;
@@ -365,6 +312,12 @@ package body Styleg is
       --  matches that of the next non-blank line in the source, then True is
       --  returned, otherwise False.
 
+      function Same_Column_As_Previous_Line return Boolean;
+      --  Called for a full line comment. If the previous line is blank, then
+      --  returns False. Otherwise, if the indentation of this comment matches
+      --  that of the previous line in the source, then True is returned,
+      --  otherwise False.
+
       --------------------
       -- Is_Box_Comment --
       --------------------
@@ -376,7 +329,7 @@ package body Styleg is
          --  Do we need to worry about UTF_32 line terminators here ???
 
          S := Scan_Ptr + 3;
-         while Source (S) not in Line_Terminator loop
+         while Source (S) not in EOF | Line_Terminator loop
             S := S + 1;
          end loop;
 
@@ -425,16 +378,53 @@ package body Styleg is
          return Get_Column_Number (Scan_Ptr) = Get_Column_Number (P);
       end Same_Column_As_Next_Non_Blank_Line;
 
+      ----------------------------------
+      -- Same_Column_As_Previous_Line --
+      ----------------------------------
+
+      function Same_Column_As_Previous_Line return Boolean is
+         S, P : Source_Ptr;
+
+      begin
+         --  Point S to start of this line, and P to start of previous line
+
+         S := Line_Start (Scan_Ptr);
+         P := S;
+         Backup_Line (P);
+
+         --  Step P to first non-blank character on line
+
+         loop
+            --  If we get back to start of current line, then the previous line
+            --  was blank, and we always return False in that situation.
+
+            if P = S then
+               return False;
+            end if;
+
+            exit when Source (P) /= ' ' and then Source (P) /= ASCII.HT;
+            P := P + 1;
+         end loop;
+
+         --  Compare columns
+
+         return Get_Column_Number (Scan_Ptr) = Get_Column_Number (P);
+      end Same_Column_As_Previous_Line;
+
    --  Start of processing for Check_Comment
 
    begin
-      --  Can never have a non-blank character preceding the first minus
+      --  Can never have a non-blank character preceding the first minus.
+      --  The "+ 3" is to leave room for a possible byte order mark (BOM);
+      --  we want to avoid a warning for a comment at the start of the
+      --  file just after the BOM.
 
       if Style_Check_Comments then
-         if Scan_Ptr > Source_First (Current_Source_File)
+         if Scan_Ptr > Source_First (Current_Source_File) + 3
            and then Source (Scan_Ptr - 1) > ' '
          then
-            Error_Msg_S ("(style) space required");
+            Error_Msg_S -- CODEFIX
+              ("(style) space required?c?");
          end if;
       end if;
 
@@ -447,7 +437,8 @@ package body Styleg is
             if Source (Scan_Ptr + 2) > ' '
               and then not Is_Special_Character (Source (Scan_Ptr + 2))
             then
-               Error_Msg ("(style) space required", Scan_Ptr + 2);
+               Error_Msg -- CODEFIX
+                 ("(style) space required?c?", Scan_Ptr + 2);
             end if;
          end if;
 
@@ -460,9 +451,11 @@ package body Styleg is
 
          if Style_Check_Indentation /= 0 then
             if Start_Column rem Style_Check_Indentation /= 0 then
-               if not Same_Column_As_Next_Non_Blank_Line then
+               if not Same_Column_As_Next_Non_Blank_Line
+                 and then not Same_Column_As_Previous_Line
+               then
                   Error_Msg_S -- CODEFIX
-                    ("(style) bad column");
+                    ("(style) bad column?0?");
                end if;
 
                return;
@@ -502,10 +495,14 @@ package body Styleg is
             S := Scan_Ptr + 2;
             while Source (S) >= ' ' loop
                if Source (S) /= '-' then
-                  if Is_Box_Comment then
-                     Error_Space_Required (Scan_Ptr + 2);
+                  if Is_Box_Comment
+                    or else Style_Check_Comments_Spacing = 1
+                  then
+                     Error_Msg -- CODEFIX
+                       ("(style) space required?c?", Scan_Ptr + 2);
                   else
-                     Error_Msg ("(style) two spaces required", Scan_Ptr + 2);
+                     Error_Msg -- CODEFIX
+                       ("(style) two spaces required?c?", Scan_Ptr + 2);
                   end if;
 
                   return;
@@ -516,26 +513,55 @@ package body Styleg is
 
          --  If we are followed by a blank, then the comment is OK if the
          --  character following this blank is another blank or a format
-         --  effector.
+         --  effector, or if the required comment spacing is 1.
 
-         elsif Source (Scan_Ptr + 3) <= ' ' then
+         elsif Source (Scan_Ptr + 3) <= ' '
+           or else Style_Check_Comments_Spacing = 1
+         then
             return;
 
-         --  Here is the case where we only have one blank after the two
-         --  minus signs, which is an error unless the line ends with two
-         --  minus signs, the case of a box comment.
+         --  Here is the case where we only have one blank after the two minus
+         --  signs, with Style_Check_Comments_Spacing set to 2, which is an
+         --  error unless the line ends with two minus signs, the case of a
+         --  box comment.
 
          elsif not Is_Box_Comment then
-            Error_Space_Required (Scan_Ptr + 3);
+            Error_Msg -- CODEFIX
+              ("(style) space required?c?", Scan_Ptr + 3);
          end if;
       end if;
    end Check_Comment;
+
+   --------------------------------------
+   -- Check_Defining_Identifier_Casing --
+   --------------------------------------
+
+   procedure Check_Defining_Identifier_Casing is
+   begin
+      if Style_Check_Mixed_Case_Decls then
+         case Determine_Token_Casing is
+            when All_Lower_Case
+               | All_Upper_Case
+            =>
+               Error_Msg_SC -- CODEFIX
+                 ("(style) bad capitalization, mixed case required?D?");
+
+            --  The Unknown case is something like A_B_C, which is both all
+            --  caps and mixed case.
+
+            when Mixed_Case
+               | Unknown
+            =>
+               null; -- OK
+         end case;
+      end if;
+   end Check_Defining_Identifier_Casing;
 
    -------------------
    -- Check_Dot_Dot --
    -------------------
 
-   --  In check token mode (-gnatyt), colon must be surrounded by spaces
+   --  In check token mode (-gnatyt), ".." must be surrounded by spaces
 
    procedure Check_Dot_Dot is
    begin
@@ -558,13 +584,13 @@ package body Styleg is
          --  We expect one blank line, from the EOF, but no more than one
 
          if Blank_Lines = 2 then
-            Error_Msg
-              ("(style) blank line not allowed at end of file",
+            Error_Msg -- CODEFIX
+              ("(style) blank line not allowed at end of file?u?",
                Blank_Line_Location);
 
          elsif Blank_Lines >= 3 then
-            Error_Msg
-              ("(style) blank lines not allowed at end of file",
+            Error_Msg -- CODEFIX
+              ("(style) blank lines not allowed at end of file?u?",
                Blank_Line_Location);
          end if;
       end if;
@@ -590,7 +616,8 @@ package body Styleg is
    procedure Check_HT is
    begin
       if Style_Check_Horizontal_Tabs then
-         Error_Msg_S ("(style) horizontal tab not allowed");
+         Error_Msg_S -- CODEFIX
+           ("(style) horizontal tab not allowed?h?");
       end if;
    end Check_HT;
 
@@ -598,7 +625,7 @@ package body Styleg is
    -- Check_Indentation --
    -----------------------
 
-   --  In check indentation mode (-gnatyn for n a digit), a new statement or
+   --  In check indentation mode (-gnaty? for ? a digit), a new statement or
    --  declaration is required to start in a column that is a multiple of the
    --  indentation amount.
 
@@ -608,20 +635,22 @@ package body Styleg is
          if Token_Ptr = First_Non_Blank_Location
            and then Start_Column rem Style_Check_Indentation /= 0
          then
-            Error_Msg_SC ("(style) bad indentation");
+            Error_Msg_SC -- CODEFIX
+              ("(style) bad indentation?0?");
          end if;
       end if;
    end Check_Indentation;
 
-   ----------------------
-   -- Check_Left_Paren --
-   ----------------------
+   -------------------------------------
+   -- Check_Left_Paren_Square_Bracket --
+   -------------------------------------
 
-   --  In tone check mode (-gnatyt), left paren must not be preceded by an
-   --  identifier character or digit (a separating space is required) and
-   --  may never be followed by a space.
+   --  In check token mode (-gnatyt), left paren must not be preceded by an
+   --  identifier character or digit (a separating space is required) and may
+   --  never be followed by a space.
+   --  Same applies for the left square bracket starting from Ada version 2022.
 
-   procedure Check_Left_Paren is
+   procedure Check_Left_Paren_Square_Bracket is
    begin
       if Style_Check_Tokens then
          if Token_Ptr > Source_First (Current_Source_File)
@@ -632,7 +661,7 @@ package body Styleg is
 
          Check_No_Space_After;
       end if;
-   end Check_Left_Paren;
+   end Check_Left_Paren_Square_Bracket;
 
    ---------------------------
    -- Check_Line_Max_Length --
@@ -641,12 +670,13 @@ package body Styleg is
    --  In check max line length mode (-gnatym), the line length must
    --  not exceed the permitted maximum value.
 
-   procedure Check_Line_Max_Length (Len : Int) is
+   procedure Check_Line_Max_Length (Len : Nat) is
    begin
       if Style_Check_Max_Line_Length then
          if Len > Style_Max_Line_Length then
+            Error_Msg_Uint_1 := UI_From_Int (Len);
             Error_Msg
-              ("(style) this line is too long",
+              ("(style) this line is too long: ^?M?",
                Current_Line_Start + Source_Ptr (Style_Max_Line_Length));
          end if;
       end if;
@@ -665,10 +695,10 @@ package body Styleg is
    --  In check DOS line terminators node (-gnatyd), the line terminator
    --  must be a single LF, without a following CR.
 
-   procedure Check_Line_Terminator (Len : Int) is
+   procedure Check_Line_Terminator (Len : Nat) is
       S : Source_Ptr;
 
-      L : Int := Len;
+      L : Nat := Len;
       --  Length of line (adjusted down for blanks at end of line)
 
    begin
@@ -682,9 +712,11 @@ package body Styleg is
 
       if Style_Check_Form_Feeds then
          if Source (Scan_Ptr) = ASCII.FF then
-            Error_Msg_S ("(style) form feed not allowed");
+            Error_Msg_S -- CODEFIX
+              ("(style) form feed not allowed?f?");
          elsif Source (Scan_Ptr) = ASCII.VT then
-            Error_Msg_S ("(style) vertical tab not allowed");
+            Error_Msg_S -- CODEFIX
+              ("(style) vertical tab not allowed?f?");
          end if;
       end if;
 
@@ -692,9 +724,9 @@ package body Styleg is
 
       if Style_Check_DOS_Line_Terminator then
 
-      --  Ignore EOF, since we only get called with an EOF if it is the last
-      --  character in the buffer (and was therefore not in the source file),
-      --  since the terminating EOF is added to stop the scan.
+         --  Ignore EOF, since we only get called with an EOF if it is the last
+         --  character in the buffer (and was therefore not in the source
+         --  file), since the terminating EOF is added to stop the scan.
 
          if Source (Scan_Ptr) = EOF then
             null;
@@ -702,7 +734,7 @@ package body Styleg is
          --  Bad terminator if we don't have an LF
 
          elsif Source (Scan_Ptr) /= LF then
-            Error_Msg_S ("(style) incorrect line terminator");
+            Error_Msg_S ("(style) incorrect line terminator?d?");
          end if;
       end if;
 
@@ -717,8 +749,8 @@ package body Styleg is
       --  Issue message for blanks at end of line if option enabled
 
       if Style_Check_Blanks_At_End and then L < Len then
-         Error_Msg
-           ("(style) trailing spaces not permitted", S);
+         Error_Msg -- CODEFIX
+           ("(style) trailing spaces not permitted?b?", S);
       end if;
 
       --  Deal with empty (blank) line
@@ -740,7 +772,7 @@ package body Styleg is
       else
          if Style_Check_Blank_Lines and then Blank_Lines > 1 then
             Error_Msg -- CODEFIX
-              ("(style) multiple blank lines", Blank_Line_Location);
+              ("(style) multiple blank lines?u?", Blank_Line_Location);
          end if;
 
          --  And reset blank line count
@@ -748,6 +780,25 @@ package body Styleg is
          Blank_Lines := 0;
       end if;
    end Check_Line_Terminator;
+
+   ------------------
+   -- Check_Not_In --
+   ------------------
+
+   --  In check tokens mode, only one space between NOT and IN
+
+   procedure Check_Not_In is
+   begin
+      if Style_Check_Tokens then
+         if Source (Token_Ptr - 1) /= ' '
+           or else Token_Ptr - Prev_Token_Ptr /= 4
+         then -- CODEFIX?
+            Error_Msg
+              ("(style) single space must separate NOT and IN?t?",
+               Token_Ptr - 1);
+         end if;
+      end if;
+   end Check_Not_In;
 
    --------------------------
    -- Check_No_Space_After --
@@ -804,7 +855,7 @@ package body Styleg is
       if Style_Check_Pragma_Casing then
          if Determine_Token_Casing /= Mixed_Case then
             Error_Msg_SC -- CODEFIX
-              ("(style) bad capitalization, mixed case required");
+              ("(style) bad capitalization, mixed case required?p?");
          end if;
       end if;
    end Check_Pragma_Name;
@@ -813,7 +864,7 @@ package body Styleg is
    -- Check_Right_Paren --
    -----------------------
 
-   --  In check tokens mode (-gnatyt), right paren must not be immediately
+   --  In check token mode (-gnatyt), right paren must not be immediately
    --  followed by an identifier character, and must never be preceded by
    --  a space unless it is the initial non-blank character on the line.
 
@@ -832,7 +883,7 @@ package body Styleg is
    -- Check_Semicolon --
    ---------------------
 
-   --  In check tokens mode (-gnatyt), semicolon does not permit a preceding
+   --  In check token mode (-gnatyt), semicolon does not permit a preceding
    --  space and a following space is required.
 
    procedure Check_Semicolon is
@@ -913,11 +964,11 @@ package body Styleg is
 
       else
          if Token = Tok_Then then
-            Error_Msg
-              ("(style) no statements may follow THEN on same line", S);
+            Error_Msg -- CODEFIX
+              ("(style) no statements may follow THEN on same line?S?", S);
          else
             Error_Msg
-              ("(style) no statements may follow ELSE on same line", S);
+              ("(style) no statements may follow ELSE on same line?S?", S);
          end if;
       end if;
    end Check_Separate_Stmt_Lines_Cont;
@@ -926,19 +977,25 @@ package body Styleg is
    -- Check_Then --
    ----------------
 
-   --  In check if then layout mode (-gnatyi), we expect a THEN keyword
-   --  to appear either on the same line as the IF, or on a separate line
-   --  after multiple conditions. In any case, it may not appear on the
-   --  line immediately following the line with the IF.
+   --  In check if then layout mode (-gnatyi), we expect a THEN keyword to
+   --  appear either on the same line as the IF, or on a separate line if
+   --  the IF statement extends for more than one line.
 
    procedure Check_Then (If_Loc : Source_Ptr) is
    begin
       if Style_Check_If_Then_Layout then
-         if Get_Physical_Line_Number (Token_Ptr) =
-            Get_Physical_Line_Number (If_Loc) + 1
-         then
-            Error_Msg_SC ("(style) misplaced THEN");
-         end if;
+         declare
+            If_Line   : constant Physical_Line_Number :=
+              Get_Physical_Line_Number (If_Loc);
+            Then_Line : constant Physical_Line_Number :=
+              Get_Physical_Line_Number (Token_Ptr);
+         begin
+            if If_Line = Then_Line then
+               null;
+            elsif Token_Ptr /= First_Non_Blank_Location then
+               Error_Msg_SC ("(style) misplaced THEN?i?");
+            end if;
+         end;
       end if;
    end Check_Then;
 
@@ -949,10 +1006,18 @@ package body Styleg is
    --  In check token mode (-gnatyt), unary plus or minus must not be
    --  followed by a space.
 
-   procedure Check_Unary_Plus_Or_Minus is
+   --  Annoying exception: if we have the sequence =>+ within a Depends or
+   --  Refined_Depends pragma or aspect, then we insist on a space rather
+   --  than forbidding it.
+
+   procedure Check_Unary_Plus_Or_Minus (Inside_Depends : Boolean := False) is
    begin
       if Style_Check_Tokens then
-         Check_No_Space_After;
+         if Inside_Depends then
+            Require_Following_Space;
+         else
+            Check_No_Space_After;
+         end if;
       end if;
    end Check_Unary_Plus_Or_Minus;
 
@@ -974,10 +1039,21 @@ package body Styleg is
    -- Check_Xtra_Parens --
    -----------------------
 
-   procedure Check_Xtra_Parens (Loc : Source_Ptr) is
+   procedure Check_Xtra_Parens (N : Node_Id) is
    begin
-      if Style_Check_Xtra_Parens then
-         Error_Msg ("redundant parentheses?", Loc);
+      if Style_Check_Xtra_Parens
+        and then
+          Paren_Count (N) >
+            (if Nkind (N) in N_Case_Expression
+                           | N_Expression_With_Actions
+                           | N_If_Expression
+                           | N_Quantified_Expression
+                           | N_Raise_Expression
+             then 1
+             else 0)
+      then
+         Error_Msg -- CODEFIX
+           ("(style) redundant parentheses?x?", Errout.First_Sloc (N));
       end if;
    end Check_Xtra_Parens;
 
@@ -996,7 +1072,8 @@ package body Styleg is
 
    procedure Error_Space_Not_Allowed (S : Source_Ptr) is
    begin
-      Error_Msg ("(style) space not allowed", S);
+      Error_Msg -- CODEFIX
+        ("(style) space not allowed?t?", S);
    end Error_Space_Not_Allowed;
 
    --------------------------
@@ -1005,7 +1082,8 @@ package body Styleg is
 
    procedure Error_Space_Required (S : Source_Ptr) is
    begin
-      Error_Msg ("(style) space required", S);
+      Error_Msg -- CODEFIX
+        ("(style) space required?t?", S);
    end Error_Space_Required;
 
    --------------------
@@ -1037,7 +1115,8 @@ package body Styleg is
    begin
       if Style_Check_End_Labels then
          Error_Msg_Node_1 := Name;
-         Error_Msg_SP ("(style) `END &` required");
+         Error_Msg_SP -- CODEFIX
+           ("(style) `END &` required?e?");
       end if;
    end No_End_Name;
 
@@ -1052,7 +1131,8 @@ package body Styleg is
    begin
       if Style_Check_End_Labels then
          Error_Msg_Node_1 := Name;
-         Error_Msg_SP ("(style) `EXIT &` required");
+         Error_Msg_SP -- CODEFIX
+           ("(style) `EXIT &` required?e?");
       end if;
    end No_Exit_Name;
 
@@ -1067,8 +1147,8 @@ package body Styleg is
    procedure Non_Lower_Case_Keyword is
    begin
       if Style_Check_Keyword_Casing then
-         Error_Msg_SC -- CODEIX
-           ("(style) reserved words must be all lower case");
+         Error_Msg_SC -- CODEFIX
+           ("(style) reserved words must be all lower case?k?");
       end if;
    end Non_Lower_Case_Keyword;
 

@@ -1,4 +1,3 @@
-	.file	"snapshot.S"
 	.text
 	.p2align 4,,15
 .globl snapshot
@@ -80,3 +79,6 @@ snapshot_ret:
 	.comm	ymm_regs,512,32
 	.comm	x87_regs,128,32
 	.comm   volatile_var,8,8
+#ifdef __linux__
+	.section	.note.GNU-stack,"",@progbits
+#endif

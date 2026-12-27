@@ -1,7 +1,6 @@
 /* { dg-require-effective-target vect_condition } */
 
 #include <stdarg.h>
-#include <stdio.h>
 #include "tree-vect.h"
 
 #define K 32
@@ -47,6 +46,7 @@ int main ()
 
   foo(5);
 
+#pragma GCC novector
   for (k = 0; k < K; k++)
     if (out[k] != check_result[k])
       abort ();
@@ -54,9 +54,8 @@ int main ()
   return 0;
 }
 
-/* Double reduction with cond_expr is not supported, since eventhough the order 
+/* Double reduction with cond_expr is not supported, since even though the order 
    of computation is the same, but vector results should be reduced to scalar
    result, which can'be done for cond_expr.  */
 /* { dg-final { scan-tree-dump-times "OUTER LOOP VECTORIZED" 1 "vect" { xfail *-*-* } } } */
-/* { dg-final { cleanup-tree-dump "vect" } } */
       

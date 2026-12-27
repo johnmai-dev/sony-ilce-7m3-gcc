@@ -1,5 +1,5 @@
 //
-// Copyright (C) 2004, 2009 Free Software Foundation, Inc.
+// Copyright (C) 2004-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the
@@ -16,6 +16,8 @@
 // with this library; see the file COPYING3.  If not see
 // <http://www.gnu.org/licenses/>.
 
+// { dg-require-effective-target exceptions_enabled }
+
 // 20.4.1.1 allocator members
 
 #include <ext/bitmap_allocator.h>
@@ -30,7 +32,7 @@ int main()
   return 0;
 }
 
-#if !__GXX_WEAK
+#if !__GXX_WEAK__
 // Explicitly instantiatiate for systems without weak symbols.
 template class __gnu_cxx::bitmap_allocator<value_type>;
 #endif

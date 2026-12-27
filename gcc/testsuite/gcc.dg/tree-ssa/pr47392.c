@@ -1,5 +1,5 @@
 /* { dg-do run } */
-/* { dg-options "-O2 -fdump-tree-pre-stats" } */
+/* { dg-options "-O2 -fno-code-hoisting -fdump-tree-pre-stats" } */
 
 struct A
 {
@@ -14,7 +14,7 @@ struct B
 int i = 1;
 struct B b = { 0, 3 };
 
-static void
+void
 test ()
 {
   if (b.a[0].i != i)
@@ -39,5 +39,3 @@ main ()
 }
 
 /* { dg-final { scan-tree-dump "Eliminated: 1" "pre" } } */
-/* { dg-final { cleanup-tree-dump "pre" } } */
-

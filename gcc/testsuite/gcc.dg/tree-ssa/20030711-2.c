@@ -1,5 +1,5 @@
 /* { dg-do compile } */
-/* { dg-options "-O2 -fdump-tree-dom2" } */
+/* { dg-options "-Wno-old-style-definition -O2 -fdump-tree-dom2" } */
   
 
 struct rtx_def;
@@ -31,6 +31,7 @@ union tree_node
 {
   struct tree_decl decl;
 };
+void make_decl_rtl (tree, int);
 long
 get_alias_set (t,z)
      tree t;
@@ -66,4 +67,3 @@ get_alias_set (t,z)
 /* There should be one load of alias.  */
 /* { dg-final { scan-tree-dump-times "->alias" 1 "dom2"} } */
 
-/* { dg-final { cleanup-tree-dump "dom2" } } */

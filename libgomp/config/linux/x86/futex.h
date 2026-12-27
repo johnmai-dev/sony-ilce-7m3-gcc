@@ -1,7 +1,8 @@
-/* Copyright (C) 2005, 2008, 2009 Free Software Foundation, Inc.
+/* Copyright (C) 2005-2026 Free Software Foundation, Inc.
    Contributed by Richard Henderson <rth@redhat.com>.
 
-   This file is part of the GNU OpenMP Library (libgomp).
+   This file is part of the GNU Offloading and Multi Processing Library
+   (libgomp).
 
    Libgomp is free software; you can redistribute it and/or modify it
    under the terms of the GNU General Public License as published by
@@ -24,130 +25,100 @@
 
 /* Provide target-specific access to the futex system call.  */
 
-#ifdef __LP64__
+#ifdef __x86_64__
 # ifndef SYS_futex
 #  define SYS_futex	202
 # endif
 
-static inline void
-futex_wait (int *addr, int val)
+static inline long
+__futex_wait (int *addr, int futex_op, int val)
 {
-  register long r10 __asm__("%r10");
   long res;
 
-  r10 = 0;
+  register void *timeout __asm ("r10") = NULL;
   __asm volatile ("syscall"
 		  : "=a" (res)
-		  : "0" (SYS_futex), "D" (addr), "S" (gomp_futex_wait),
-		    "d" (val), "r" (r10)
+		  : "0" (SYS_futex), "D" (addr), "S" (futex_op),
+		    "d" (val), "r" (timeout)
 		  : "r11", "rcx", "memory");
-  if (__builtin_expect (res == -ENOSYS, 0))
-    {
-      gomp_futex_wait &= ~FUTEX_PRIVATE_FLAG;
-      gomp_futex_wake &= ~FUTEX_PRIVATE_FLAG;
-      r10 = 0;
-      __asm volatile ("syscall"
-		      : "=a" (res)
-		      : "0" (SYS_futex), "D" (addr), "S" (gomp_futex_wait),
-			"d" (val), "r" (r10)
-		      : "r11", "rcx", "memory");
-    }
+  return res;
 }
 
-static inline void
-futex_wake (int *addr, int count)
+static inline long
+__futex_wake (int *addr, int futex_op, int count)
 {
   long res;
 
   __asm volatile ("syscall"
 		  : "=a" (res)
-		  : "0" (SYS_futex), "D" (addr), "S" (gomp_futex_wake),
+		  : "0" (SYS_futex), "D" (addr), "S" (futex_op),
 		    "d" (count)
 		  : "r11", "rcx", "memory");
-  if (__builtin_expect (res == -ENOSYS, 0))
-    {
-      gomp_futex_wait &= ~FUTEX_PRIVATE_FLAG;
-      gomp_futex_wake &= ~FUTEX_PRIVATE_FLAG;
-      __asm volatile ("syscall"
-		      : "=a" (res)
-		      : "0" (SYS_futex), "D" (addr), "S" (gomp_futex_wake),
-			"d" (count)
-		      : "r11", "rcx", "memory");
-    }
+  return res;
 }
 #else
 # ifndef SYS_futex
 #  define SYS_futex	240
 # endif
 
-# ifdef __PIC__
-
 static inline long
-sys_futex0 (int *addr, int op, int val)
+__futex_wait (int *addr, int futex_op, int val)
 {
   long res;
 
-  __asm volatile ("xchgl\t%%ebx, %2\n\t"
-		  "int\t$0x80\n\t"
-		  "xchgl\t%%ebx, %2"
+  void *timeout = NULL;
+  __asm volatile ("int $0x80"
 		  : "=a" (res)
-		  : "0"(SYS_futex), "r" (addr), "c"(op),
-		    "d"(val), "S"(0)
+		  : "0" (SYS_futex), "b" (addr), "c" (futex_op),
+		    "d" (val), "S" (timeout)
 		  : "memory");
   return res;
 }
 
-# else
-
 static inline long
-sys_futex0 (int *addr, int op, int val)
+__futex_wake (int *addr, int futex_op, int count)
 {
   long res;
 
   __asm volatile ("int $0x80"
 		  : "=a" (res)
-		  : "0"(SYS_futex), "b" (addr), "c"(op),
-		    "d"(val), "S"(0)
+		  : "0" (SYS_futex), "b" (addr), "c" (futex_op),
+		    "d" (count)
 		  : "memory");
   return res;
 }
-
-# endif /* __PIC__ */
+#endif /* __x86_64__ */
 
 static inline void
 futex_wait (int *addr, int val)
 {
-  long res = sys_futex0 (addr, gomp_futex_wait, val);
-  if (__builtin_expect (res == -ENOSYS, 0))
+  long err = __futex_wait (addr, gomp_futex_wait, val);
+
+  if (__builtin_expect (err == -ENOSYS, 0))
     {
       gomp_futex_wait &= ~FUTEX_PRIVATE_FLAG;
       gomp_futex_wake &= ~FUTEX_PRIVATE_FLAG;
-      sys_futex0 (addr, gomp_futex_wait, val);
+
+      __futex_wait (addr, gomp_futex_wait, val);
     }
 }
 
 static inline void
 futex_wake (int *addr, int count)
 {
-  long res = sys_futex0 (addr, gomp_futex_wake, count);
-  if (__builtin_expect (res == -ENOSYS, 0))
+  long err = __futex_wake (addr, gomp_futex_wake, count);
+
+  if (__builtin_expect (err == -ENOSYS, 0))
     {
       gomp_futex_wait &= ~FUTEX_PRIVATE_FLAG;
       gomp_futex_wake &= ~FUTEX_PRIVATE_FLAG;
-      sys_futex0 (addr, gomp_futex_wake, count);
+
+      __futex_wake (addr, gomp_futex_wake, count);
     }
 }
-
-#endif /* __LP64__ */
 
 static inline void
 cpu_relax (void)
 {
-  __asm volatile ("rep; nop" : : : "memory");
-}
-
-static inline void
-atomic_write_barrier (void)
-{
-  __sync_synchronize ();
+  __builtin_ia32_pause ();
 }

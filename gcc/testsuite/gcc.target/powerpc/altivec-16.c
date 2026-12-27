@@ -1,8 +1,8 @@
 /* This is a compile-only test for interaction of "-maltivec" and "-save-temps".  */
 /* Author:  Ziemowit Laski  <zlaski@apple.com>.  */
 /* { dg-do compile { target powerpc*-*-* } } */
-/* { dg-require-effective-target powerpc_altivec_ok } */
 /* { dg-options "-save-temps -maltivec" } */
+/* { dg-require-effective-target powerpc_altivec } */
 
 #include <altivec.h>
 
@@ -19,4 +19,3 @@ vector_float f1 = { 1.0, 2.0, 3.0, 4.0 };
 vector_float_foo = { 3.0, 4.0, 5.0, 6.0 };
 vector_float_bar_eq { 8.0, 7.0, 6.0, 5.0 };
 
-/* { dg-final { cleanup-saved-temps } } */

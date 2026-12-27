@@ -1,6 +1,6 @@
 // -*- C++ -*-
 
-// Copyright (C) 2007, 2008, 2009 Free Software Foundation, Inc.
+// Copyright (C) 2007-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the terms
@@ -36,7 +36,7 @@
 #include <parallel/features.h>
 #include <parallel/parallel.h>
 
-#if _GLIBCXX_ASSERTIONS
+#if _GLIBCXX_PARALLEL_ASSERTIONS
 #include <parallel/checkers.h>
 #endif
 
@@ -60,14 +60,15 @@ namespace __gnu_parallel
     void
     __parallel_sort(_RAIter __begin, _RAIter __end,
 		    _Compare __comp, _Parallelism __parallelism);
-        
-  /** 
+
+  /**
    *  @brief Choose multiway mergesort, splitting variant at run-time,
    *  for parallel sorting.
    *  @param __begin Begin iterator of input sequence.
    *  @param __end End iterator of input sequence.
    *  @param __comp Comparator.
-   *  @callgraph 
+   *  @tparam __stable Sort stable.
+   *  @callgraph
    */
   template<bool __stable, typename _RAIter, typename _Compare>
     inline void
@@ -84,13 +85,14 @@ namespace __gnu_parallel
 	  (__begin, __end, __comp, __parallelism.__get_num_threads());
     }
 
-  /** 
+  /**
    *  @brief Choose multiway mergesort with exact splitting,
    *  for parallel sorting.
    *  @param __begin Begin iterator of input sequence.
    *  @param __end End iterator of input sequence.
    *  @param __comp Comparator.
-   *  @callgraph 
+   *  @tparam __stable Sort stable.
+   *  @callgraph
    */
   template<bool __stable, typename _RAIter, typename _Compare>
     inline void
@@ -104,13 +106,14 @@ namespace __gnu_parallel
         (__begin, __end, __comp, __parallelism.__get_num_threads());
     }
 
-  /** 
+  /**
    *  @brief Choose multiway mergesort with splitting by sampling,
    *  for parallel sorting.
    *  @param __begin Begin iterator of input sequence.
    *  @param __end End iterator of input sequence.
    *  @param __comp Comparator.
-   *  @callgraph 
+   *  @tparam __stable Sort stable.
+   *  @callgraph
    */
   template<bool __stable, typename _RAIter, typename _Compare>
     inline void
@@ -129,7 +132,8 @@ namespace __gnu_parallel
    *  @param __begin Begin iterator of input sequence.
    *  @param __end End iterator of input sequence.
    *  @param __comp Comparator.
-   *  @callgraph 
+   *  @tparam __stable Sort stable.
+   *  @callgraph
    */
   template<bool __stable, typename _RAIter, typename _Compare>
     inline void
@@ -149,8 +153,8 @@ namespace __gnu_parallel
    *  @param __begin Begin iterator of input sequence.
    *  @param __end End iterator of input sequence.
    *  @param __comp Comparator.
-   *  @param __stable Sort __stable.
-   *  @callgraph 
+   *  @tparam __stable Sort stable.
+   *  @callgraph
    */
    template<bool __stable, typename _RAIter, typename _Compare>
      inline void
@@ -165,13 +169,14 @@ namespace __gnu_parallel
 			   __parallelism.__get_num_threads());
      }
 
-  /** 
+  /**
    *  @brief Choose multiway mergesort with exact splitting,
    *  for parallel sorting.
    *  @param __begin Begin iterator of input sequence.
    *  @param __end End iterator of input sequence.
    *  @param __comp Comparator.
-   *  @callgraph 
+   *  @tparam __stable Sort stable.
+   *  @callgraph
    */
   template<bool __stable, typename _RAIter, typename _Compare>
     inline void
@@ -190,8 +195,8 @@ namespace __gnu_parallel
    *  @param __begin Begin iterator of input sequence.
    *  @param __end End iterator of input sequence.
    *  @param __comp Comparator.
-   *  @param __stable Sort __stable.
-   *  @callgraph 
+   *  @tparam __stable Sort stable.
+   *  @callgraph
    */
   template<bool __stable, typename _RAIter, typename _Compare>
     inline void

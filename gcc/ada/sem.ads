@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 S p e c                                  --
 --                                                                          --
---          Copyright (C) 1992-2009, Free Software Foundation, Inc.         --
+--          Copyright (C) 1992-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -32,7 +32,7 @@
 
 --    Analysis     implements the bulk of semantic analysis such as
 --                 name analysis and type resolution for declarations,
---                 instructions and expressions.  The main routine
+--                 statements, and expressions. The main routine
 --                 driving this process is procedure Analyze given below.
 --                 This analysis phase is really a bottom up pass that is
 --                 achieved during the recursive traversal performed by the
@@ -46,33 +46,32 @@
 --                 completed during analysis (because of overloading
 --                 ambiguities). Specifically, after completing the bottom
 --                 up pass carried out during analysis for expressions, the
---                 Resolve routine (see the spec of sem_res for more info)
+--                 Resolve routine (see the spec of Sem_Res for more info)
 --                 is called to perform a top down resolution with
 --                 recursive calls to itself to resolve operands.
 
---    Expansion    if we are not generating code this phase is a no-op.
---                 otherwise this phase expands, i.e. transforms, original
---                 declaration, expressions or instructions into simpler
---                 structures that can be handled by the back-end. This
---                 phase is also in charge of generating code which is
---                 implicit in the original source (for instance for
---                 default initializations, controlled types, etc.)
---                 There are two separate instances where expansion is
+--    Expansion    If we are not generating code this phase is a no-op.
+--                 Otherwise this phase expands, i.e. transforms, original
+--                 source constructs into simpler constructs that can be
+--                 handled by the back-end. This phase is also in charge of
+--                 generating code which is implicit in the original source
+--                 (for instance for default initializations, controlled types,
+--                 etc.)  There are two separate instances where expansion is
 --                 invoked. For declarations and instructions, expansion is
---                 invoked just after analysis since no resolution needs
---                 to be performed. For expressions, expansion is done just
---                 after resolution. In both cases expansion is done from the
---                 bottom up just before the end of Analyze for instructions
---                 and declarations or the call to Resolve for expressions.
---                 The main routine driving expansion is Expand.
---                 See the spec of Expander for more details.
+--                 invoked just after analysis since no resolution needs to be
+--                 performed. For expressions, expansion is done just after
+--                 resolution. In both cases expansion is done from the bottom
+--                 up just before the end of Analyze for instructions and
+--                 declarations or the call to Resolve for expressions.  The
+--                 main routine driving expansion is Expand.  See the spec of
+--                 Expander for more details.
 
 --  To summarize, in normal code generation mode we recursively traverse the
 --  abstract syntax tree top-down performing semantic analysis bottom
 --  up. For instructions and declarations, before the call to the Analyze
 --  routine completes we perform expansion since at that point we have all
 --  semantic information needed. For expression nodes, after the call to
---  Analysis terminates we invoke the Resolve routine to transmit top-down
+--  Analyze terminates we invoke the Resolve routine to transmit top-down
 --  the type that was gathered by Analyze which will resolve possible
 --  ambiguities in the expression. Just before the call to Resolve
 --  terminates, the expression can be expanded since all the semantic
@@ -110,7 +109,7 @@
 --  pragmas that appear with subprogram specifications rather than in the body.
 
 --  Collectively we call these Spec_Expressions. The routine that performs the
---  special analysis is called Analyze_Spec_Expression.
+--  special analysis is called Preanalyze_And_Resolve_Spec_Expression.
 
 --  Expansion has to be deferred since you can't generate code for expressions
 --  that reference types that have not been frozen yet. As an example, consider
@@ -122,7 +121,7 @@
 --        xx : x := y * z;
 --      end record;
 
---      for x'small use 0.25
+--      for x'small use 0.25;
 
 --  The expander is in charge of dealing with fixed-point, and of course the
 --  small declaration, which is not too late, since the declaration of type q
@@ -134,11 +133,11 @@
 --  of the expression cannot be obtained at the point of declaration, only at
 --  the point of use.
 
---  Generally our model is to combine analysis resolution and expansion, but
+--  Generally our model is to combine analysis, resolution, and expansion, but
 --  this is the one case where this model falls down. Here is how we patch
 --  it up without causing too much distortion to our basic model.
 
---  A switch (In_Spec_Expression) is set to show that we are in the initial
+--  A flag (In_Spec_Expression) is set to show that we are in the initial
 --  occurrence of a default expression. The analyzer is then called on this
 --  expression with the switch set true. Analysis and resolution proceed almost
 --  as usual, except that Freeze_Expression will not freeze non-static
@@ -161,11 +160,11 @@
 --  code for the pragma is generated.
 
 ------------------
--- Pre-Analysis --
+-- Preanalysis --
 ------------------
 
 --  For certain kind of expressions, such as aggregates, we need to defer
---  expansion of the aggregate and its inner expressions after the whole
+--  expansion of the aggregate and its inner expressions until after the whole
 --  set of expressions appearing inside the aggregate have been analyzed.
 --  Consider, for instance the following example:
 --
@@ -175,55 +174,55 @@
 --  children is performed before expansion of the parent does not work if the
 --  code generated for the children by the expander needs to be evaluated
 --  repeatedly (for instance in the above aggregate "new Thing (Function_Call)"
---  needs to be called 100 times.)
+--  needs to be called 100 times).
 
---  The reason why this mechanism does not work is that, the expanded code for
---  the children is typically inserted above the parent and thus when the
---  father gets expanded no re-evaluation takes place. For instance in the case
---  of aggregates if "new Thing (Function_Call)" is expanded before of the
---  aggregate the expanded code will be placed outside of the aggregate and
---  when expanding the aggregate the loop from 1 to 100 will not surround the
+--  The reason this mechanism does not work is that the expanded code for the
+--  children is typically inserted above the parent and thus when the parent
+--  gets expanded no re-evaluation takes place. For instance in the case of
+--  aggregates if "new Thing (Function_Call)" is expanded before the aggregate
+--  the expanded code will be placed outside of the aggregate and when
+--  expanding the aggregate the loop from 1 to 100 will not surround the
 --  expanded code for "new Thing (Function_Call)".
 
---  To remedy this situation we introduce a new flag which signals whether we
---  want a full analysis (i.e. expansion is enabled) or a pre-analysis which
---  performs Analysis and Resolution but no expansion.
+--  To remedy this situation we introduce a flag that signals whether we want a
+--  full analysis (i.e. expansion is enabled) or a preanalysis which performs
+--  Analysis and Resolution but no expansion.
 
---  After the complete pre-analysis of an expression has been carried out we
+--  After the complete preanalysis of an expression has been carried out we
 --  can transform the expression and then carry out the full three stage
 --  (Analyze-Resolve-Expand) cycle on the transformed expression top-down so
 --  that the expansion of inner expressions happens inside the newly generated
 --  node for the parent expression.
 
---  Note that the difference between processing of default expressions and
---  pre-analysis of other expressions is that we do carry out freezing in
---  the latter but not in the former (except for static scalar expressions).
---  The routine that performs preanalysis and corresponding resolution is
---  called Preanalyze_And_Resolve and is in Sem_Res.
+--  Note that the difference between preanalysis of default expressions and
+--  strict preanalysis of other expressions is that we do carry out freezing
+--  in the former (for static scalar expressions) but not in the latter. The
+--  routine that performs preanalysis of default expressions is called
+--  Preanalyze_And_Resolve_Spec_Expression and is in Sem_Ch3. The routine that
+--  performs strict preanalysis and corresponding resolution is in Sem_Res and
+--  it is called Preanalyze_And_Resolve. Preanalyze_And_Resolve_Spec_Expression
+--  relaxes the strictness of Preanalyze_And_Resolve setting to True the global
+--  boolean variable In_Spec_Expression before calling Preanalyze_And_Resolve.
 
 with Alloc;
-with Einfo;  use Einfo;
+with Einfo.Entities; use Einfo.Entities;
 with Opt;    use Opt;
 with Table;
 with Types;  use Types;
 
 package Sem is
 
-   New_Nodes_OK : Int := 1;
-   --  Temporary flag for use in checking out HLO. Set non-zero if it is
-   --  OK to generate new nodes.
-
    -----------------------------
    -- Semantic Analysis Flags --
    -----------------------------
 
    Full_Analysis : Boolean := True;
-   --  Switch to indicate if we are doing a full analysis or a pre-analysis.
+   --  Switch to indicate if we are doing a full analysis or a preanalysis.
    --  In normal analysis mode (Analysis-Expansion for instructions or
    --  declarations) or (Analysis-Resolution-Expansion for expressions) this
    --  flag is set. Note that if we are not generating code the expansion phase
    --  merely sets the Analyzed flag to True in this case. If we are in
-   --  Pre-Analysis mode (see above) this flag is set to False then the
+   --  Preanalysis mode (see above) this flag is set to False then the
    --  expansion phase is skipped.
    --
    --  When this flag is False the flag Expander_Active is also False (the
@@ -247,6 +246,33 @@ package Sem is
    --  frozen from start, because the tree on which they depend will not
    --  be available at the freeze point.
 
+   In_Assertion_Expr : Nat := 0;
+   --  This is set non-zero if we are within the expression of an assertion
+   --  pragma or aspect. It is incremented at the start of expanding such an
+   --  expression, and decremented on completion of expanding that
+   --  expression. This needs to be a counter, rather than a Boolean, because
+   --  assertions can contain declare_expressions, which can contain
+   --  assertions. As with In_Spec_Expression, it must be recursively saved and
+   --  restored for a Semantics call.
+
+   In_Declare_Expr : Nat := 0;
+   --  This is set non-zero if we are within a declare_expression. It is
+   --  incremented at the start of expanding such an expression, and
+   --  decremented on completion of expanding that expression. This needs to be
+   --  a counter, rather than a Boolean, because declare_expressions can
+   --  nest. As with In_Spec_Expression, it must be recursively saved and
+   --  restored for a Semantics call.
+
+   In_Compile_Time_Warning_Or_Error : Boolean := False;
+   --  Switch to indicate that we are validating a pragma Compile_Time_Warning
+   --  or Compile_Time_Error after the back end has been called (to check these
+   --  pragmas for size and alignment appropriateness).
+
+   In_Default_Expr : Boolean := False;
+   --  Switch to indicate that we are analyzing a default component expression.
+   --  As with In_Spec_Expression, it must be recursively saved and restored
+   --  for a Semantics call.
+
    In_Inlined_Body : Boolean := False;
    --  Switch to indicate that we are analyzing and resolving an inlined body.
    --  Type checking is disabled in this context, because types are known to be
@@ -259,7 +285,6 @@ package Sem is
    --  flag is False to disable any code expansion (see package Expander). Only
    --  the generic processing can modify the status of this flag, any other
    --  client should regard it as read-only.
-   --  Probably should be called Inside_A_Generic_Template ???
 
    Inside_Freezing_Actions : Nat := 0;
    --  Flag indicating whether we are within a call to Expand_N_Freeze_Actions.
@@ -270,6 +295,10 @@ package Sem is
    --  freezing nodes can modify the status of this flag, any other client
    --  should regard it as read-only.
 
+   Inside_Class_Condition_Preanalysis : Boolean := False;
+   --  Flag indicating whether we are preanalyzing a class-wide precondition
+   --  or postcondition.
+
    Unloaded_Subunits : Boolean := False;
    --  This flag is set True if we have subunits that are not loaded. This
    --  occurs when the main unit is a subunit, and contains lower level
@@ -277,6 +306,18 @@ package Sem is
    --  about unused variables, since these warnings are unreliable in this
    --  case. We could perhaps do a more accurate job and retain some of the
    --  warnings, but it is quite a tricky job.
+
+   Ghost_Context_Checks_Disabled : Boolean := False;
+   --  This flag controls whether ghost context related checks are enabled or
+   --  disabled. Typically they are enabled however they need to be disabled in
+   --  instances where the ghost region context has not been set.
+   --
+   --  Typically this is done for pragmas where the ghostliness of the pragma
+   --  is determined by an entity specified as one of the arguments. In these
+   --  cases we need to analyze that argument before the pragma itself to
+   --  determine the ghostliness of the pragma. However at that point we have
+   --  not set the ghost region for the pragma in order to determine the ghost
+   --  context of the argument.
 
    -----------------------------------
    -- Handling of Check Suppression --
@@ -287,18 +328,18 @@ package Sem is
 
    --  Scope based suppress checks for the predefined checks (from initial
    --  command line arguments, or from Suppress pragmas not including an entity
-   --  entity name) are recorded in the Sem.Suppress variable, and all that is
-   --  necessary is to save the state of this variable on scope entry, and
-   --  restore it on scope exit. This mechanism allows for fast checking of
-   --  the scope suppress state without needing complex data structures.
+   --  name) are recorded in the Sem.Scope_Suppress variable, and all that
+   --  is necessary is to save the state of this variable on scope entry, and
+   --  restore it on scope exit. This mechanism allows for fast checking of the
+   --  scope suppress state without needing complex data structures.
 
    --  Entity based checks, from Suppress/Unsuppress pragmas giving an
    --  Entity_Id and scope based checks for non-predefined checks (introduced
    --  using pragma Check_Name), are handled as follows. If a suppress or
    --  unsuppress pragma is encountered for a given entity, then the flag
    --  Checks_May_Be_Suppressed is set in the entity and an entry is made in
-   --  either the Local_Entity_Suppress stack (case of pragma that appears in
-   --  other than a package spec), or in the Global_Entity_Suppress stack (case
+   --  either the local suppress stack (case of pragma that appears in
+   --  other than a package spec), or in the global suppress stack (case
    --  of pragma that appears in a package spec, which is by the rule of RM
    --  11.5(7) applicable throughout the life of the entity). Similarly, a
    --  Suppress/Unsuppress pragma for a non-predefined check which does not
@@ -310,37 +351,37 @@ package Sem is
    --  other point is that we have to make sure that we have proper nested
    --  interaction between such specific pragmas and locally applied general
    --  pragmas applying to all entities. This is achieved by including in the
-   --  Local_Entity_Suppress table dummy entries with an empty Entity field
+   --  local suppress stack dummy entries with an empty Entity field
    --  that are applicable to all entities. A similar search is needed for any
    --  non-predefined check even if no specific entity is involved.
 
-   Scope_Suppress : Suppress_Array := Suppress_Options;
-   --  This array contains the current scope based settings of the suppress
-   --  switches. It is initialized from the options as shown, and then modified
-   --  by pragma Suppress. On entry to each scope, the current setting is saved
-   --  the scope stack, and then restored on exit from the scope. This record
-   --  may be rapidly checked to determine the current status of a check if
-   --  no specific entity is involved or if the specific entity involved is
-   --  one for which no specific Suppress/Unsuppress pragma has been set (as
-   --  indicated by the Checks_May_Be_Suppressed flag being set).
+   Scope_Suppress : Suppress_Record;
+   --  This variable contains the current scope based settings of the suppress
+   --  switches. It is initialized from Suppress_Options in Gnat1drv, and then
+   --  modified by pragma Suppress. On entry to each scope, the current setting
+   --  is saved on the scope stack, and then restored on exit from the scope.
+   --  This record may be rapidly checked to determine the current status of
+   --  a check if no specific entity is involved or if the specific entity
+   --  involved is one for which no specific Suppress/Unsuppress pragma has
+   --  been set (as indicated by the Checks_May_Be_Suppressed flag being set).
 
    --  This scheme is a little complex, but serves the purpose of enabling
    --  a very rapid check in the common case where no entity specific pragma
    --  applies, and gives the right result when such pragmas are used even
    --  in complex cases of nested Suppress and Unsuppress pragmas.
 
-   --  The Local_Entity_Suppress and Global_Entity_Suppress stacks are handled
-   --  using dynamic allocation and linked lists. We do not often use this
-   --  approach in the compiler (preferring to use extensible tables instead).
-   --  The reason we do it here is that scope stack entries save a pointer to
-   --  the current local stack top, which is also saved and restored on scope
-   --  exit. Furthermore for processing of generics we save pointers to the
-   --  top of the stack, so that the local stack is actually a tree of stacks
-   --  rather than a single stack, a structure that is easy to represent using
-   --  linked lists, but impossible to represent using a single table. Note
-   --  that because of the generic issue, we never release entries in these
-   --  stacks, but that's no big deal, since we are unlikely to have a huge
-   --  number of Suppress/Unsuppress entries in a single compilation.
+   --  The local and global suppress stacks are handled using dynamic
+   --  allocation and linked lists. We do not often use this approach in the
+   --  compiler (preferring to use extensible tables instead). The reason we do
+   --  it here is that scope stack entries save a pointer to the current local
+   --  stack top, which is also saved and restored on scope exit. Furthermore
+   --  for processing of generics we save pointers to the top of the stack, so
+   --  that the local stack is actually a tree of stacks rather than a single
+   --  stack, a structure that is easy to represent using linked lists, but
+   --  impossible to represent using a single table. Note that because of the
+   --  generic issue, we never release entries in these stacks, but that's no
+   --  big deal, since we are unlikely to have a huge number of
+   --  Suppress/Unsuppress entries in a single compilation.
 
    type Suppress_Stack_Entry;
    type Suppress_Stack_Entry_Ptr is access all Suppress_Stack_Entry;
@@ -425,11 +466,11 @@ package Sem is
    --  compilation unit. These sections are separated by distinct occurrences
    --  of package Standard. The currently active section of the scope stack
    --  goes from the current scope to the first (innermost) occurrence of
-   --  Standard, which is additionally marked with the flag
-   --  Is_Active_Stack_Base. The basic visibility routine (Find_Direct_Name, in
-   --  Sem_Ch8) uses this contiguous section of the scope stack to determine
-   --  whether a given entity is or is not visible at a point. In_Open_Scopes
-   --  only examines the currently active section of the scope stack.
+   --  Standard, which is additionally marked with flag Is_Active_Stack_Base.
+   --  The basic visibility routine (Find_Direct_Name, in Sem_Ch8) uses this
+   --  contiguous section of the scope stack to determine whether a given
+   --  entity is or is not visible at a point. In_Open_Scopes only examines
+   --  the currently active section of the scope stack.
 
    --  Similar complications arise when processing child instances. These
    --  must be compiled in the context of parent instances, and therefore the
@@ -445,22 +486,55 @@ package Sem is
    --  units and their instantiations, have led to a hybrid model that carries
    --  more state than one would wish.
 
+   type Scope_Action_Kind is (Before, After, Cleanup);
+   type Scope_Actions is array (Scope_Action_Kind) of List_Id;
+   --  Transient blocks have three associated actions list, to be inserted
+   --  before and after the block's statements, and as cleanup actions.
+
+   Configuration_Component_Alignment : Component_Alignment_Kind :=
+                                         Calign_Default;
+   --  Used for handling the pragma Component_Alignment in the context of a
+   --  configuration file.
+
    type Scope_Stack_Entry is record
-      Entity : Entity_Id;
+      Entity : Scope_Kind_Id;
       --  Entity representing the scope
 
       Last_Subprogram_Name : String_Ptr;
       --  Pointer to name of last subprogram body in this scope. Used for
       --  testing proper alpha ordering of subprogram bodies in scope.
 
-      Save_Scope_Suppress  : Suppress_Array;
+      Save_Scope_Suppress : Suppress_Record;
       --  Save contents of Scope_Suppress on entry
 
       Save_Local_Suppress_Stack_Top : Suppress_Stack_Entry_Ptr;
       --  Save contents of Local_Suppress_Stack on entry to restore on exit
 
       Save_Check_Policy_List : Node_Id;
-      --  Save contents of Check_Policy_List on entry to restore on exit
+      --  Save contents of Check_Policy_List on entry to restore on exit. The
+      --  Check_Policy pragmas are chained with Check_Policy_List pointing to
+      --  the most recent entry. This list is searched starting here, so that
+      --  the search finds the most recent applicable entry. When we restore
+      --  Check_Policy_List on exit from the scope, the effect is to remove
+      --  all entries set in the scope being exited.
+
+      Save_Default_Storage_Pool : Node_Id;
+      --  Save contents of Default_Storage_Pool on entry to restore on exit
+
+      Save_SPARK_Mode : SPARK_Mode_Type;
+      --  Setting of SPARK_Mode on entry to restore on exit
+
+      Save_SPARK_Mode_Pragma : Node_Id;
+      --  Setting of SPARK_Mode_Pragma on entry to restore on exit
+
+      Save_No_Tagged_Streams : Node_Id;
+      --  Setting of No_Tagged_Streams to restore on exit
+
+      Save_Default_SSO : Character;
+      --  Setting of Default_SSO on entry to restore on exit
+
+      Save_Uneval_Old : Character;
+      --  Setting of Uneval_Old on entry to restore on exit
 
       Is_Transient : Boolean;
       --  Marks transient scopes (see Exp_Ch7 body for details)
@@ -474,14 +548,14 @@ package Sem is
       --  See Sem_Ch10 (Install_Parents, Remove_Parents).
 
       Node_To_Be_Wrapped : Node_Id;
-      --  Only used in transient scopes. Records the node which will
-      --  be wrapped by the transient block.
+      --  Only used in transient scopes. Records the node that will be wrapped
+      --  by the transient block.
 
-      Actions_To_Be_Wrapped_Before : List_Id;
-      Actions_To_Be_Wrapped_After  : List_Id;
-      --  Actions that have to be inserted at the start or at the end of a
-      --  transient block. Used to temporarily hold these actions until the
-      --  block is created, at which time the actions are moved to the block.
+      Actions_To_Be_Wrapped : Scope_Actions;
+      --  Actions that have to be inserted at the start, at the end, or as
+      --  cleanup actions of a transient block. Used to temporarily hold these
+      --  actions until the block is created, at which time the actions are
+      --  moved to the block.
 
       Pending_Freeze_Actions : List_Id;
       --  Used to collect freeze entity nodes and associated actions that are
@@ -508,6 +582,9 @@ package Sem is
       --  Standard_Standard can be pushed anew on the scope stack to start a
       --  new active section (see comment above).
 
+      Locked_Shared_Objects : Elist_Id;
+      --  List of shared passive protected objects that have been locked in
+      --  this transient scope (always No_Elist for non-transient scopes).
    end record;
 
    package Scope_Stack is new Table.Table (
@@ -527,6 +604,9 @@ package Sem is
 
    procedure Lock;
    --  Lock internal tables before calling back end
+
+   procedure Unlock;
+   --  Unlock internal tables
 
    procedure Semantics (Comp_Unit : Node_Id);
    --  This procedure is called to perform semantic analysis on the specified
@@ -550,7 +630,7 @@ package Sem is
    --  Note: for integer and real literals, the analyzer sets the flag to
    --  indicate that the result is a static expression. If the expander
    --  generates a literal that does NOT correspond to a static expression,
-   --  e.g. by folding an expression whose value is known at compile-time,
+   --  e.g. by folding an expression whose value is known at compile time,
    --  but is not technically static, then the caller should reset the
    --  Is_Static_Expression flag after analyzing but before resolving.
    --
@@ -573,25 +653,17 @@ package Sem is
 
    procedure Insert_List_After_And_Analyze
      (N : Node_Id; L : List_Id);
-   procedure Insert_List_After_And_Analyze
-     (N : Node_Id; L : List_Id; Suppress : Check_Id);
    --  Inserts list L after node N using Nlists.Insert_List_After, and then,
    --  after this insertion is complete, analyzes all the nodes in the list,
    --  including any additional nodes generated by this analysis. If the list
-   --  is empty or No_List, the call has no effect. If the Suppress argument is
-   --  present, then the analysis is done with the specified check suppressed
-   --  (can be All_Checks to suppress all checks).
+   --  is empty or No_List, the call has no effect.
 
    procedure Insert_List_Before_And_Analyze
      (N : Node_Id; L : List_Id);
-   procedure Insert_List_Before_And_Analyze
-     (N : Node_Id; L : List_Id; Suppress : Check_Id);
    --  Inserts list L before node N using Nlists.Insert_List_Before, and then,
    --  after this insertion is complete, analyzes all the nodes in the list,
    --  including any additional nodes generated by this analysis. If the list
-   --  is empty or No_List, the call has no effect. If the Suppress argument is
-   --  present, then the analysis is done with the specified check suppressed
-   --  (can be All_Checks to suppress all checks).
+   --  is empty or No_List, the call has no effect.
 
    procedure Insert_After_And_Analyze
      (N : Node_Id; M : Node_Id);
@@ -613,48 +685,77 @@ package Sem is
    --  Suppress argument is present, then the analysis is done with the
    --  specified check suppressed (can be All_Checks to suppress all checks).
 
+   procedure Insert_Before_First_Source_Declaration
+     (Stmt  : Node_Id;
+      Decls : List_Id);
+   --  Insert node Stmt before the first source declaration of the related
+   --  subprogram's body. If no such declaration exists, Stmt becomes the last
+   --  declaration.
+
    function External_Ref_In_Generic (E : Entity_Id) return Boolean;
    --  Return True if we are in the context of a generic and E is
    --  external (more global) to it.
 
    procedure Enter_Generic_Scope (S : Entity_Id);
-   --  Shall be called each time a Generic subprogram or package scope is
-   --  entered. S is the entity of the scope.
+   --  Called each time a Generic subprogram or package scope is entered. S is
+   --  the entity of the scope.
+   --
    --  ??? At the moment, only called for package specs because this mechanism
    --  is only used for avoiding freezing of external references in generics
    --  and this can only be an issue if the outer generic scope is a package
    --  spec (otherwise all external entities are already frozen)
 
    procedure Exit_Generic_Scope  (S : Entity_Id);
-   --  Shall be called each time a Generic subprogram or package scope is
-   --  exited. S is the entity of the scope.
+   --  Called each time a Generic subprogram or package scope is exited. S is
+   --  the entity of the scope.
+   --
    --  ??? At the moment, only called for package specs exit.
 
    function Explicit_Suppress (E : Entity_Id; C : Check_Id) return Boolean;
    --  This function returns True if an explicit pragma Suppress for check C
    --  is present in the package defining E.
 
-   function Is_Check_Suppressed (E : Entity_Id; C : Check_Id) return Boolean;
-   --  This function is called if Checks_May_Be_Suppressed (E) is True to
-   --  determine whether check C is suppressed either on the entity E or
-   --  as the result of a scope suppress pragma. If Checks_May_Be_Suppressed
-   --  is False, then the status of the check can be determined simply by
-   --  examining Scope_Checks (C), so this routine is not called in that case.
+   function In_Strict_Preanalysis return Boolean;
+   pragma Inline (In_Strict_Preanalysis);
+   --  Determine whether preanalysis is active at the point of invocation
+   --  and we are not processing a Spec Expression.
+
+   function Preanalysis_Active return Boolean;
+   pragma Inline (Preanalysis_Active);
+   --  Determine whether preanalysis is active at the point of invocation
+
+   procedure Preanalyze (N : Node_Id);
+   --  Performs a preanalysis of node N. During preanalysis no expansion is
+   --  carried out for N or its children. See above for more info on
+   --  preanalysis.
 
    generic
       with procedure Action (Item : Node_Id);
    procedure Walk_Library_Items;
-   --  Primarily for use by SofCheck Inspector. Must be called after semantic
-   --  analysis (and expansion) are complete. Walks each relevant library item,
-   --  calling Action for each, in an order such that one will not run across
-   --  forward references. Each Item passed to Action is the declaration or
-   --  body of a library unit, including generics and renamings. The first item
-   --  is the N_Package_Declaration node for package Standard. Bodies are not
-   --  included, except for the main unit itself, which always comes last.
+   --  Primarily for use by CodePeer and GNATprove. Must be called after
+   --  semantic analysis (and expansion in the case of CodePeer) are complete.
+   --  Walks each relevant library item, calling Action for each, in an order
+   --  such that one will not run across forward references. Each Item passed
+   --  to Action is the declaration or body of a library unit, including
+   --  generics and renamings. The first item is the N_Package_Declaration node
+   --  for package Standard. Bodies are not included, except for the main unit
+   --  itself, which always comes last.
    --
    --  Item is never a subunit
    --
    --  Item is never an instantiation. Instead, the instance declaration is
    --  passed, and (if the instantiation is the main unit), the instance body.
+
+   ------------------------
+   -- Debugging Routines --
+   ------------------------
+
+   function ss (Index : Int) return Scope_Stack_Entry;
+   pragma Export (Ada, ss);
+   --  "ss" = "scope stack"; returns the Index'th entry in the Scope_Stack
+
+   function sst return Scope_Stack_Entry;
+   pragma Export (Ada, sst);
+   --  "sst" = "scope stack top"; same as ss(Scope_Stack.Last)
 
 end Sem;

@@ -2,7 +2,7 @@
 # Generate mova.md, a file containing patterns that can be implemented
 # using the h8sx mova instruction.
 
-# Copyright (C) 2004, 2009 Free Software Foundation, Inc.
+# Copyright (C) 2004-2026 Free Software Foundation, Inc.
 #
 # This file is part of GCC.
 #
@@ -22,7 +22,7 @@
 
 echo ";; -*- buffer-read-only: t -*-"
 echo ";; Generated automatically from genmova.sh"
-echo ";; Copyright (C) 2004, 2009 Free Software Foundation, Inc."
+echo ";; Copyright (C) 2004-2026 Free Software Foundation, Inc."
 echo ";;"
 echo ";; This file is part of GCC."
 echo ";;"
@@ -70,9 +70,8 @@ for s in QI HI; do
 	(plus:$d (zero_extend:$d $operand)
 		 (match_operand:$d 2 "immediate_operand" "i,i")))]
   "TARGET_H8300SX"
-  "mova/b.l @(%o2,$src),%S0"
-  [(set_attr "length_table" "mova")
-   (set_attr "cc" "none")])
+  "mova/b.l @(%o2%C2,$src),%S0"
+  [(set_attr "length_table" "mova")])
 
 EOF
 	;;
@@ -114,9 +113,8 @@ EOF
 			   (const_int $amount))
 		 (match_operand:$d 2 "immediate_operand" "i,i")))]
   "TARGET_H8300SX"
-  "mova/$opsize.l @(%o2,$src),%S0"
-  [(set_attr "length_table" "mova")
-   (set_attr "cc" "none")])
+  "mova/$opsize.l @(%o2%C2,$src),%S0"
+  [(set_attr "length_table" "mova")])
 
 EOF
 	    ;;
@@ -134,8 +132,7 @@ EOF
 		  (const_int $amount)))]
   "TARGET_H8300SX"
   "mova/$opsize.l @(0,$src),%S0"
-  [(set_attr "length_table" "mova_zero")
-   (set_attr "cc" "none")])
+  [(set_attr "length_table" "mova_zero")])
 
 (define_insn ""
   [(set (match_operand:$d 0 "register_operand" "=r,r")
@@ -143,9 +140,8 @@ EOF
 			   (const_int $amount))
 		 (match_operand:$d 2 "immediate_operand" "i,i")))]
   "TARGET_H8300SX"
-  "mova/$opsize.l @(%o2,$src),%S0"
-  [(set_attr "length_table" "mova")
-   (set_attr "cc" "none")])
+  "mova/$opsize.l @(%o2%C2,$src),%S0"
+  [(set_attr "length_table" "mova")])
 
 EOF
 
@@ -174,8 +170,7 @@ EOF
 		(const_int $mask)))]
   "TARGET_H8300SX"
   "mova/$opsize.l @(0,$src),%S0"
-  [(set_attr "length_table" "mova_zero")
-   (set_attr "cc" "none")])
+  [(set_attr "length_table" "mova_zero")])
 
 (define_insn ""
   [(set (match_operand:$d 0 "register_operand" "=r")
@@ -184,9 +179,8 @@ EOF
 			 (const_int $mask))
 		 (match_operand:$d 2 "immediate_operand" "i")))]
   "TARGET_H8300SX"
-  "mova/$opsize.l @(%o2,$src),%S0"
-  [(set_attr "length_table" "mova")
-   (set_attr "cc" "none")])
+  "mova/$opsize.l @(%o2%C2,$src),%S0"
+  [(set_attr "length_table" "mova")])
 
 EOF
 	      done

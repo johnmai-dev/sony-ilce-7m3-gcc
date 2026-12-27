@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 B o d y                                  --
 --                                                                          --
---          Copyright (C) 1992-2008, Free Software Foundation, Inc.         --
+--          Copyright (C) 1992-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -23,8 +23,10 @@
 --                                                                          --
 ------------------------------------------------------------------------------
 
-with Osint;  use Osint;
-with Output; use Output;
+with Make_Util;
+with Osint;
+with Output;  use Output;
+with Switch;  use Switch;
 with Usage;
 
 procedure Makeusg is
@@ -48,6 +50,15 @@ begin
    --  GNATMAKE switches
 
    Write_Str ("gnatmake switches:");
+   Write_Eol;
+
+   Display_Usage_Version_And_Help;
+
+   --  Line for -P
+
+   Write_Str ("  -Pproj   Build GNAT Project File proj using GPRbuild");
+   Write_Eol;
+   Write_Str ("           Treats all other switches as GPRbuild switches");
    Write_Eol;
 
    --  Line for -a
@@ -80,6 +91,11 @@ begin
 
    Write_Str ("  -C=mapp  Cache source mappings: " &
               "invoke compiler with mapping file mapp");
+   Write_Eol;
+
+   --  Line for -d
+
+   Write_Str ("  -d       Display compilation progress");
    Write_Eol;
 
    --  Line for -D
@@ -160,11 +176,6 @@ begin
    Write_Str ("  -p       Create missing obj, lib and exec dirs");
    Write_Eol;
 
-   --  Line for -P
-
-   Write_Str ("  -Pproj   Use GNAT Project File proj");
-   Write_Eol;
-
    --  Line for -q
 
    Write_Str ("  -q       Be quiet/terse");
@@ -193,6 +204,21 @@ begin
    --  Line for -v
 
    Write_Str ("  -v       Display reasons for all (re)compilations");
+   Write_Eol;
+
+   --  Line for -vl
+
+   Write_Str ("  -vl      Verbose output (low verbosity)");
+   Write_Eol;
+
+   --  Line for -vm
+
+   Write_Str ("  -vm      Verbose output (medium verbosity)");
+   Write_Eol;
+
+   --  Line for -vh
+
+   Write_Str ("  -vh      Equivalent to -v (high verbosity)");
    Write_Eol;
 
    --  Line for -vPx
@@ -231,6 +257,17 @@ begin
 
    Write_Str ("  -z       No main subprogram (zero main)");
    Write_Eol;
+   Write_Eol;
+
+   Write_Str ("  --create-map-file   Create map file mainprog.map");
+   Write_Eol;
+
+   Write_Str ("  --create-map-file=mapfile");
+   Write_Eol;
+   Write_Str ("                      Create map file mapfile");
+   Write_Eol;
+
+   Write_Str ("  --keep-temp-files   Keep temporary files");
    Write_Eol;
 
    Write_Str ("  --GCC=command       Use this gcc command");
@@ -310,6 +347,21 @@ begin
    --  Line for --subdirs=
 
    Write_Str ("  --subdirs=dir real obj/lib/exec dirs are subdirs");
+   Write_Eol;
+
+   --  Line for --source-info=
+
+   Write_Str ("  ");
+   Write_Str (Make_Util.Source_Info_Option);
+   Write_Str ("file specify a source info file");
+   Write_Eol;
+
+   --  Line for --unchecked-shared-lib-imports
+
+   Write_Str ("  ");
+   Write_Str (Make_Util.Unchecked_Shared_Lib_Imports);
+   Write_Eol;
+   Write_Str ("            Allow shared libraries to import static libraries");
    Write_Eol;
    Write_Eol;
 

@@ -1,9 +1,9 @@
 /* PR 29062 
 { dg-do compile }
-{ dg-options "-fsyntax-only" }
+{ dg-options "-std=c17 -pedantic-errors -fsyntax-only" }
 */
 
-int f(x)
+int f(int x)
 {
   if (x > 1) 
     {

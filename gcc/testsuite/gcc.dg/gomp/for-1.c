@@ -1,6 +1,8 @@
 /* { dg-do compile } */
 /* { dg-options "-fopenmp -fshow-column" } */
 
+void baz (int);
+
 void foo (int j, int k)
 {
   int i;
@@ -24,7 +26,7 @@ void foo (int j, int k)
 
   /* Malformed parallel loops.  */
   #pragma omp for
-  i = 0;		/* { dg-error "3:for statement expected" } */
+  i = 0;		/* { dg-error "3:loop nest expected" } */
   for ( ; i < 10; )
     {
       baz (i);

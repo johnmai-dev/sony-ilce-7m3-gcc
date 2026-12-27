@@ -1,9 +1,14 @@
+/* { dg-require-effective-target label_values } */
+
+void abort (void);
+void exit (int);
+
 short optab[5];
 char buf[10];
+void
 execute (ip)
      register short *ip;
 {
-#ifndef NO_LABEL_VALUES
   register void *base = &&x;
   char *bp = buf;
   static void *tab[] = {&&x, &&y, &&z};
@@ -21,14 +26,12 @@ y:  *bp++='y';
 z:  *bp++='z';
     *bp=0;
     return;
-#else
-    strcpy (buf, "xyxyz");
-#endif
 }
 
 short p[5];
 
-main ()
+int
+main (void)
 {
   execute ((short *) 0);
   p[0] = optab[1];
@@ -36,7 +39,7 @@ main ()
   p[2] = optab[1];
   p[3] = optab[2];
   execute (&p);
-  if (strcmp (buf, "xyxyz"))
+  if (__builtin_strcmp (buf, "xyxyz"))
     abort ();
   exit (0);
 }

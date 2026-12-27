@@ -1,6 +1,5 @@
 /* { dg-require-effective-target vect_float } */
 
-#include <stdio.h>
 #include <stdarg.h>
 #include "tree-vect.h"
 
@@ -44,6 +43,7 @@ main (void)
   foo ();
 
   /* check results:  */
+#pragma GCC novector
   for (i = 0; i < N; i++)
     if (c[i] != res[i])
       abort ();
@@ -53,4 +53,3 @@ main (void)
 
 /* { dg-final { scan-tree-dump-times "vectorized 1 loops" 1 "vect" } } */
 /* { dg-final { scan-tree-dump-times "vectorizing stmts using SLP" 1 "vect" } } */
-/* { dg-final { cleanup-tree-dump "vect" } } */

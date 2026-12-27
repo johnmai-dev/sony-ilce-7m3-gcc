@@ -3,7 +3,7 @@
 class CLogger
 {
 public:
-      void operator() (int,const char *) {}; // { dg-message "candidates" }
+      void operator() (int,const char *) {}; // { dg-message "note" }
       void operator() (int,const char *, ...) {}; // { dg-message "note" }
 } Log;
 

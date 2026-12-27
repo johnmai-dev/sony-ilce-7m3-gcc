@@ -2,11 +2,10 @@
 // Test that failed lvalue-to-rvalue conversion of vf doesn't crash the
 // compiler.
 
-class f_class
-{ };				// { dg-message "candidates" "candidates" } 
-// { dg-message "note" "note" { target *-*-* } 6 }
+class f_class		       // { dg-message "note" "candidates" }
+{ };
 
-volatile f_class
+volatile f_class	      // { dg-warning "deprecated" "" { target c++2a } }
 ret_v_f_class()
 {
   f_class t;
@@ -16,6 +15,6 @@ ret_v_f_class()
 int main(void)
 {
   volatile f_class vf;
-  0 ? ret_v_f_class() : vf;	// { dg-error "match" } can't copy volatile lvalue
+  0 ? ret_v_f_class() : vf;	// { dg-error "volatile" } can't copy volatile lvalue
   return 0;
 }

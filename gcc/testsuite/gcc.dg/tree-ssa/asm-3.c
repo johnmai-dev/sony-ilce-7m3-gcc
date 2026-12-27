@@ -8,9 +8,16 @@
 #ifdef __moxie__
 #define REGISTER "8"
 #else
+#ifdef __iq2000__
+#define REGISTER "3"
+#else
 #define REGISTER "0"
 #endif
 #endif
+#endif
+
+void foo (int);
+void bar (int);
 
 static inline int source(void)
 {
@@ -31,6 +38,5 @@ void test(void)
 /* { dg-final { scan-tree-dump-times "hardreg" 3 "optimized" } } */
 
 /* In particular, hardreg should *not* appear in the call to bar.  */
-/* { dg-final { scan-tree-dump-times "bar \[(\]t_.\[)\]" 1 "optimized" } } */
+/* { dg-final { scan-tree-dump-times "bar \[(\]\[^\n\r\]*_.\[)\]" 1 "optimized" } } */
 
-/* { dg-final { cleanup-tree-dump "optimized" } } */

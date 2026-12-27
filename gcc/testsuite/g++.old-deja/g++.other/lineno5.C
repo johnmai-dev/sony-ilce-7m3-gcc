@@ -10,10 +10,10 @@
 
 namespace tmp {
   typedef int B;
-  B b;
+  B b;				// { dg-message "tmp::b" }
 }
 
 class A {
   public:
-  int kaka(tmp::B = b);		// { dg-error "" } no b in scope
+  int kaka(tmp::B = b);		// { dg-error "'b' was not declared in this scope; did you mean 'tmp::b'" }
 };

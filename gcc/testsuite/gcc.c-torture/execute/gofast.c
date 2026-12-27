@@ -1,3 +1,5 @@
+/* { dg-skip-if "requires io" { freestanding } }  */
+
 /* Program to test gcc's usage of the gofast library.  */
 
 /* The main guiding themes are to make it trivial to add test cases over time
@@ -5,6 +7,9 @@
    libcalls are being made.  */
 
 #include <stdio.h>
+
+void abort (void);
+void exit (int);
 
 float fp_add (float a, float b) { return a + b; }
 float fp_sub (float a, float b) { return a - b; }

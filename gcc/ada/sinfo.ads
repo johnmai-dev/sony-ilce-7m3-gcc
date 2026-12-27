@@ -6,30 +6,24 @@
 --                                                                          --
 --                                 S p e c                                  --
 --                                                                          --
---          Copyright (C) 1992-2009, Free Software Foundation, Inc.         --
+--          Copyright (C) 1992-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
 -- ware  Foundation;  either version 3,  or (at your option) any later ver- --
 -- sion.  GNAT is distributed in the hope that it will be useful, but WITH- --
 -- OUT ANY WARRANTY;  without even the  implied warranty of MERCHANTABILITY --
--- or FITNESS FOR A PARTICULAR PURPOSE.                                     --
---                                                                          --
--- As a special exception under Section 7 of GPL version 3, you are granted --
--- additional permissions described in the GCC Runtime Library Exception,   --
--- version 3.1, as published by the Free Software Foundation.               --
---                                                                          --
--- You should have received a copy of the GNU General Public License and    --
--- a copy of the GCC Runtime Library Exception along with this program;     --
--- see the files COPYING3 and COPYING.RUNTIME respectively.  If not, see    --
--- <http://www.gnu.org/licenses/>.                                          --
+-- or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License --
+-- for  more details.  You should have  received  a copy of the GNU General --
+-- Public License  distributed with GNAT; see file COPYING3.  If not, go to --
+-- http://www.gnu.org/licenses for a complete copy of the license.          --
 --                                                                          --
 -- GNAT was originally developed  by the GNAT team at  New York University. --
 -- Extensive contributions were provided by Ada Core Technologies Inc.      --
 --                                                                          --
 ------------------------------------------------------------------------------
 
---  This package defines the structure of the abstract syntax tree. The Tree
+--  This package documents the structure of the abstract syntax tree. The Atree
 --  package provides a basic tree structure. Sinfo describes how this structure
 --  is used to represent the syntax of an Ada program.
 
@@ -38,90 +32,86 @@
 
 --  The tree contains not only the full syntactic representation of the
 --  program, but also the results of semantic analysis. In particular, the
---  nodes for defining identifiers, defining character literals and defining
+--  nodes for defining identifiers, defining character literals, and defining
 --  operator symbols, collectively referred to as entities, represent what
 --  would normally be regarded as the symbol table information. In addition a
 --  number of the tree nodes contain semantic information.
 
---  WARNING: Several files are automatically generated from this package.
---  See below for details.
+--  See the spec of Gen_IL.Gen for instructions on making changes to this file.
+--  Note that the official definition of what nodes have what fields is in
+--  Gen_IL.Gen.Gen_Nodes; if there is a discrepancy between that and the
+--  comments here, Gen_IL.Gen.Gen_Nodes wins.
 
+pragma Warnings (Off); -- with/use clauses for children
 with Namet;  use Namet;
 with Types;  use Types;
 with Uintp;  use Uintp;
 with Urealp; use Urealp;
+pragma Warnings (On);
 
 package Sinfo is
 
-   ---------------------------------
-   -- Making Changes to This File --
-   ---------------------------------
+   ----------------------------------------
+   -- Definitions of fields in tree node --
+   ----------------------------------------
 
-   --  If changes are made to this file, a number of related steps must be
-   --  carried out to ensure consistency. First, if a field access function is
-   --  added, it appears in seven places:
+   --  The following fields are common to all nodes:
 
-   --    The documentation associated with the node
-   --    The spec of the access function in sinfo.ads
-   --    The body of the access function in sinfo.adb
-   --    The pragma Inline at the end of sinfo.ads for the access function
-   --    The spec of the set procedure in sinfo.ads
-   --    The body of the set procedure in sinfo.adb
-   --    The pragma Inline at the end of sinfo.ads for the set procedure
+   --   Nkind         Indicates the kind of the node. This field is present
+   --                 in all nodes.
 
-   --  The field chosen must be consistent in all places, and, for a node that
-   --  is a subexpression, must not overlap any of the standard expression
-   --  fields.
+   --   Sloc          Location (Source_Ptr) of the corresponding token
+   --                 in the Source buffer. The individual node definitions
+   --                 show which token is referenced by this pointer.
 
-   --  In addition, if any of the standard expression fields is changed, then
-   --  the utility program which creates the Treeprs spec (in file treeprs.ads)
-   --  must be updated appropriately, since it special cases expression fields.
+   --   In_List       A flag used to indicate if the node is a member
+   --                 of a node list (see package Nlists).
 
-   --  If a new tree node is added, then the following changes are made
+   --   Rewrite_Ins   A flag set if a node is marked as a rewrite inserted
+   --                 node as a result of a call to Mark_Rewrite_Insertion.
 
-   --    Add it to the documentation in the appropriate place
-   --    Add its fields to this documentation section
-   --    Define it in the appropriate classification in Node_Kind
-   --    In the body (sinfo), add entries to the access functions for all
-   --     its fields (except standard expression fields) to include the new
-   --     node in the checks.
-   --    Add an appropriate section to the case statement in sprint.adb
-   --    Add an appropriate section to the case statement in sem.adb
-   --    Add an appropriate section to the case statement in exp_util.adb
-   --     (Insert_Actions procedure)
-   --    For a subexpression, add an appropriate section to the case
-   --     statement in sem_eval.adb
-   --    For a subexpression, add an appropriate section to the case
-   --     statement in sem_res.adb
+   --   Small_Paren_Count
+   --                 A 2-bit count used in subexpression nodes to indicate
+   --                 the level of parentheses. The settings are 0,1,2 and
+   --                 3 for many. If the value is 3, then an auxiliary table
+   --                 is used to indicate the real value, which is computed by
+   --                 Paren_Count. Set to zero for nonsubexpression nodes.
 
-   --  Finally, four utility programs must be run:
+   --                 Note: the required parentheses surrounding conditional
+   --                 and quantified expressions count as a level of parens
+   --                 for this purpose, so e.g. in X := (if A then B else C);
+   --                 Paren_Count for the right side will be 1.
 
-   --    Run CSinfo to check that you have made the changes consistently. It
-   --     checks most of the rules given above, with clear error messages. This
-   --     utility reads sinfo.ads and sinfo.adb and generates a report to
-   --     standard output.
+   --   Comes_From_Source
+   --                 This flag is present in all nodes. It is set if the
+   --                 node is built by the scanner or parser, and clear if
+   --                 the node is built by the analyzer or expander. It
+   --                 indicates that the node corresponds to a construct
+   --                 that appears in the original source program.
 
-   --    Run XSinfo to create sinfo.h, the corresponding C header. This
-   --     utility reads sinfo.ads and generates sinfo.h. Note that it does
-   --     not need to read sinfo.adb, since the contents of the body are
-   --     algorithmically determinable from the spec.
+   --   Analyzed      This flag is present in all nodes. It is set when
+   --                 a node is analyzed, and is used to avoid analyzing
+   --                 the same node twice. Analysis includes expansion if
+   --                 expansion is active, so in this case if the flag is
+   --                 set it means the node has been analyzed and expanded.
 
-   --    Run XTreeprs to create treeprs.ads, an updated version of the module
-   --     that is used to drive the tree print routine. This utility reads (but
-   --     does not modify) treeprs.adt, the template that provides the basic
-   --     structure of the file, and then fills in the data from the comments
-   --     in sinfo.ads.
+   --   Error_Posted  This flag is present in all nodes. It is set when
+   --                 an error message is posted which is associated with
+   --                 the flagged node. This is used to avoid posting more
+   --                 than one message on the same node.
 
-   --    Run XNmake to create nmake.ads and nmake.adb, the package body and
-   --     spec of the Nmake package which contains functions for constructing
-   --     nodes.
+   --   Link          For a node, points to the Parent. For a list, points
+   --                 to the list header. Note that in the latter case, a
+   --                 client cannot modify the link field. This field is
+   --                 private to the Atree package (but is also modified
+   --                 by the Nlists package).
 
-   --  All of the above steps except CSinfo are done automatically by the
-   --  build scripts when you do a full bootstrap.
+   --  The following additional fields are common to all entities (that is,
+   --  nodes whose Nkind is in N_Entity):
 
-   --  Note: sometime we could write a utility that actually generated the body
-   --  of sinfo from the spec instead of simply checking it, since, as noted
-   --  above, the contents of the body can be determined from the spec.
+   --   Ekind         Entity type.
+
+   --   Convention    Entity convention (Convention_Id value)
 
    --------------------------------
    -- Implicit Nodes in the Tree --
@@ -206,11 +196,11 @@ package Sinfo is
 
    --  The Present function tests for Empty, which in this case signals the end
    --  of the list. First returns Empty immediately if the list is empty.
-   --  Present is defined in Atree, First and Next are defined in Nlists.
+   --  Present is defined in Atree; First and Next are defined in Nlists.
 
    --  The exceptions to this rule occur with {DEFINING_IDENTIFIERS} in all
    --  contexts, which is handled as described in the previous section, and
-   --  with {,library_unit_NAME} in the N_With_Clause mode, which is handled
+   --  with {,library_unit_NAME} in the N_With_Clause node, which is handled
    --  using the First_Name and Last_Name flags, as further detailed in the
    --  description of the N_With_Clause node.
 
@@ -374,7 +364,8 @@ package Sinfo is
    --  subprogram instance, and the other is an anonymous subprogram nested
    --  within a wrapper package that contains the renamings for the actuals.
    --  Both of these entities have the Sloc of the defining entity in the
-   --  instantiation node. This simplifies some ASIS queries.
+   --  instantiation node. This simplified for instance in the past some ASIS
+   --  queries.
 
    -----------------------
    -- Field Definitions --
@@ -382,7 +373,7 @@ package Sinfo is
 
    --  In the following node definitions, all fields, both syntactic and
    --  semantic, are documented. The one exception is in the case of entities
-   --  (defining identifiers, character literals and operator symbols), where
+   --  (defining identifiers, character literals, and operator symbols), where
    --  the usage of the fields depends on the entity kind. Entity fields are
    --  fully documented in the separate package Einfo.
 
@@ -391,37 +382,37 @@ package Sinfo is
    --  (defined in Tree_Print_Strings) used to print trees. The following
    --  abbreviations are used:
 
-   --  Note: the utility program that creates the Treeprs spec (in the file
-   --  xtreeprs.adb) knows about the special fields here, so it must be
-   --  modified if any change is made to these fields.
-
    --    "plus fields for binary operator"
-   --       Chars                    (Name1)      Name_Id for the operator
-   --       Left_Opnd                (Node2)      left operand expression
-   --       Right_Opnd               (Node3)      right operand expression
-   --       Entity                   (Node4-Sem)  defining entity for operator
-   --       Associated_Node          (Node4-Sem)  for generic processing
-   --       Do_Overflow_Check        (Flag17-Sem) set if overflow check needed
-   --       Has_Private_View         (Flag11-Sem) set in generic units.
+   --       Chars                       Name_Id for the operator
+   --       Left_Opnd                   left operand expression
+   --       Right_Opnd                  right operand expression
+   --       Entity                      defining entity for operator
+   --       Associated_Node             for generic processing
+   --       Do_Overflow_Check           set if overflow check needed
+   --       Has_Private_View            set in generic units
+   --       Has_Secondary_Private_View  set in generic units
 
    --    "plus fields for unary operator"
-   --       Chars                    (Name1)      Name_Id for the operator
-   --       Right_Opnd               (Node3)      right operand expression
-   --       Entity                   (Node4-Sem)  defining entity for operator
-   --       Associated_Node          (Node4-Sem)  for generic processing
-   --       Do_Overflow_Check        (Flag17-Sem) set if overflow check needed
-   --       Has_Private_View         (Flag11-Sem) set in generic units.
+   --       Chars                       Name_Id for the operator
+   --       Right_Opnd                  right operand expression
+   --       Entity                      defining entity for operator
+   --       Associated_Node             for generic processing
+   --       Do_Overflow_Check           set if overflow check needed
+   --       Has_Private_View            set in generic units
+   --       Has_Secondary_Private_View  set in generic units
 
    --    "plus fields for expression"
-   --       Paren_Count                           number of parentheses levels
-   --       Etype                    (Node5-Sem)  type of the expression
-   --       Is_Overloaded            (Flag5-Sem)  >1 type interpretation exists
-   --       Is_Static_Expression     (Flag6-Sem)  set for static expression
-   --       Raises_Constraint_Error  (Flag7-Sem)  evaluation raises CE
-   --       Must_Not_Freeze          (Flag8-Sem)  set if must not freeze
-   --       Do_Range_Check           (Flag9-Sem)  set if a range check needed
-   --       Assignment_OK            (Flag15-Sem) set if modification is OK
-   --       Is_Controlling_Actual    (Flag16-Sem) set for controlling argument
+   --       Paren_Count                  number of parentheses levels
+   --       Etype                        type of the expression
+   --       Is_Overloaded                >1 type interpretation exists
+   --       Is_Static_Expression         set for static expression
+   --       Raises_Constraint_Error      evaluation raises CE
+   --       Must_Not_Freeze              set if must not freeze
+   --       Do_Range_Check               set if a range check needed
+   --       Has_Dynamic_Length_Check     set if length check inserted
+   --       Assignment_OK                set if modification is OK
+   --       Is_Controlling_Actual        set for controlling argument
+   --       Is_Expanded_Dispatching_Call set for expanded dispatching calls
 
    --  Note: see under (EXPRESSION) for further details on the use of
    --  the Paren_Count field to record the number of parentheses levels.
@@ -446,28 +437,283 @@ package Sinfo is
    --  documents the restriction.
 
    --  Note that most of these restrictions apply only to trees generated when
-   --  code is being generated, since they involved expander actions that
+   --  code is being generated, since they involve expander actions that
    --  destroy the tree.
+
+   ----------------
+   -- Ghost Mode --
+   ----------------
+
+   --  The SPARK RM 6.9 defines two classes of constructs - Ghost entities and
+   --  Ghost statements. The intent of the feature is to treat Ghost constructs
+   --  as non-existent when Ghost assertion policy Ignore is in effect.
+   --
+   --  The corresponding nodes which map to Ghost constructs are:
+   --
+   --    Ghost entities
+   --      Declaration nodes
+   --      N_Package_Body
+   --      N_Subprogram_Body
+   --
+   --    Ghost statements
+   --      N_Assignment_Statement
+   --      N_Procedure_Call_Statement
+   --      N_Pragma
+   --
+   --  In addition, the compiler treats instantiations as Ghost entities
+   --
+   --  To achieve the removal of ignored Ghost constructs, the compiler relies
+   --  on global variables Ghost_Mode and Ignored_Ghost_Region, which comprise
+   --  a mechanism called "Ghost regions".
+   --
+   --  The values of Ghost_Mode are as follows:
+   --
+   --    1. Check - All static semantics as defined in SPARK RM 6.9 are in
+   --       effect. The Ghost region has mode Check.
+   --
+   --    2. Ignore - Same as Check, ignored Ghost code is not present in ALI
+   --       files, object files, and the final executable. The Ghost region
+   --       has mode Ignore.
+   --
+   --    3. None - No Ghost region is in effect
+   --
+   --  The value of Ignored_Ghost_Region captures the node which initiates an
+   --  ignored Ghost region.
+   --
+   --  A Ghost region is a compiler operating mode, similar to Check_Syntax,
+   --  however a region is much more finely grained and depends on the policy
+   --  in effect. The region starts prior to the analysis of a Ghost construct
+   --  and ends immediately after its expansion. The region is established as
+   --  follows:
+   --
+   --    1. Declarations - Prior to analysis, if the declaration is subject to
+   --       pragma Ghost.
+   --
+   --    2. Renaming declarations - Same as 1) or when the renamed entity is
+   --       Ghost.
+   --
+   --    3. Completing declarations - Same as 1) or when the declaration is
+   --       partially analyzed and the declaration completes a Ghost entity.
+   --
+   --    4. N_Package_Body, N_Subprogram_Body - Same as 1) or when the body is
+   --       partially analyzed and completes a Ghost entity.
+   --
+   --    5. N_Assignment_Statement - After the left hand side is analyzed and
+   --       references a Ghost entity.
+   --
+   --    6. N_Procedure_Call_Statement - After the name is analyzed and denotes
+   --       a Ghost procedure.
+   --
+   --    7. N_Pragma - During analysis, when the related entity is Ghost or the
+   --       pragma encloses a Ghost entity.
+   --
+   --    8. Instantiations - Save as 1) or when the instantiation is partially
+   --       analyzed and the generic template is Ghost.
+   --
+   --  The following routines install a new Ghost region:
+   --
+   --     Install_Ghost_Region
+   --     Mark_And_Set_Ghost_xxx
+   --     Set_Ghost_Mode
+   --
+   --  The following routine ends a Ghost region:
+   --
+   --     Restore_Ghost_Region
+   --
+   --  A region may be reinstalled similarly to scopes for decoupled expansion
+   --  such as the generation of dispatch tables or the creation of a predicate
+   --  function.
+   --
+   --  If the mode of a Ghost region is Ignore, any newly created nodes as well
+   --  as source entities are marked as ignored Ghost. In addition, the marking
+   --  process signals all enclosing scopes that an ignored Ghost node resides
+   --  within. The compilation unit where the node resides is also added to an
+   --  auxiliary table for post processing.
+   --
+   --  After the analysis and expansion of all compilation units takes place
+   --  as well as the instantiation of all inlined [generic] bodies, the GNAT
+   --  driver initiates a separate pass which removes all ignored Ghost nodes
+   --  from all units stored in the auxiliary table.
+
+   --------------------
+   -- GNATprove Mode --
+   --------------------
+
+   --  When a file is compiled in GNATprove mode (-gnatd.F), a very light
+   --  expansion is performed and the analysis must generate a tree in a
+   --  form that meets additional requirements.
+
+   --  This light expansion does two transformations of the tree that cannot
+   --  be postponed till after semantic analysis:
+
+   --    1. Replace object renamings by renamed object. This requires the
+   --       introduction of temporaries at the point of the renaming, which
+   --       must be properly analyzed.
+
+   --    2. Fully qualify entity names. This is needed to generate suitable
+   --       local effects and call-graphs in ALI files, with the completely
+   --       qualified names (in particular the suffix to distinguish homonyms).
+
+   --  The tree after this light expansion should be fully analyzed
+   --  semantically, which sometimes requires the insertion of semantic
+   --  preanalysis, for example for subprogram contracts and pragma
+   --  check/assert. In particular, all expressions must have their proper
+   --  type, and semantic links should be set between tree nodes (partial to
+   --  full view, etc.). Some kinds of nodes should be either absent, or can be
+   --  ignored by the formal verification backend:
+
+   --      N_Object_Renaming_Declaration: can be ignored safely
+   --      N_Expression_Function:         absent (rewritten)
+   --      N_Expression_With_Actions:     absent (not generated)
+
+   --  SPARK cross-references are generated from the regular cross-references
+   --  (used for browsing and code understanding) and additional references
+   --  collected during semantic analysis, in particular on all dereferences.
+   --  These SPARK cross-references are output in a separate section of ALI
+   --  files, as described in spark_xrefs.adb. They are the basis for the
+   --  computation of data dependences in GNATprove. This implies that all
+   --  cross-references should be generated in this mode, even those that would
+   --  not make sense from a user point-of-view, and that cross-references that
+   --  do not lead to data dependences for subprograms can be safely ignored.
+
+   --  GNATprove relies on the following front end behaviors:
+
+   --    1. The first declarations in the list of visible declarations of
+   --       a package declaration for a generic instance, up to the first
+   --       declaration which comes from source, should correspond to
+   --       the "mappings nodes" between formal and actual generic parameters.
+
+   --    2. In addition pragma Debug statements are removed from the tree
+   --       (rewritten to NULL stmt), since they should be ignored in formal
+   --       verification.
+
+   --    3. An error is also issued for missing subunits, similar to the
+   --       warning issued when generating code, to avoid formal verification
+   --       of a partial unit.
+
+   --    4. Unconstrained types are not replaced by constrained types whose
+   --       bounds are generated from an expression: Expand_Subtype_From_Expr
+   --       should be a no-op.
+
+   --    5. Errors (instead of warnings) are issued on compile-time-known
+   --       constraint errors even though such cases do not correspond to
+   --       illegalities in the Ada RM (this is simply another case where
+   --       GNATprove implements a subset of the full language).
+   --
+   --       However, there are a few exceptions to this rule for cases where
+   --       we want to allow the GNATprove analysis to proceed (e.g. range
+   --       checks on empty ranges, which typically appear in deactivated
+   --       code in a particular configuration).
+
+   --    6. Subtypes should match in the AST, even after a generic is
+   --       instantiated. In particular, GNATprove relies on the fact that,
+   --       on a selected component, the type of the selected component is
+   --       the type of the corresponding component in the prefix of the
+   --       selected component.
+   --
+   --       Note that, in some cases, we know that this rule is broken by the
+   --       frontend. In particular, if the selected component is a packed
+   --       array depending on a discriminant of a unconstrained formal object
+   --       parameter of a generic.
+
+   ----------------
+   -- SPARK Mode --
+   ----------------
+
+   --  The SPARK RM 1.6.5 defines a mode of operation called "SPARK mode" which
+   --  starts a scope where the SPARK language semantics are either On, Off, or
+   --  Auto, where Auto leaves the choice to the tools. A SPARK mode may be
+   --  specified by means of an aspect or a pragma.
+
+   --  The following entities may be subject to a SPARK mode. Entities marked
+   --  with * may possess two different SPARK modes.
+
+   --     E_Entry
+   --     E_Entry_Family
+   --     E_Function
+   --     E_Generic_Function
+   --     E_Generic_Package *
+   --     E_Generic_Procedure
+   --     E_Operator
+   --     E_Package *
+   --     E_Package_Body *
+   --     E_Procedure
+   --     E_Protected_Body
+   --     E_Protected_Subtype
+   --     E_Protected_Type *
+   --     E_Subprogram_Body
+   --     E_Task_Body
+   --     E_Task_Subtype
+   --     E_Task_Type *
+   --     E_Variable
+
+   --  In order to manage SPARK scopes, the compiler relies on global variables
+   --  SPARK_Mode and SPARK_Mode_Pragma and a mechanism called "SPARK regions."
+   --  Routines Install_SPARK_Mode and Set_SPARK_Mode create a new SPARK region
+   --  and routine Restore_SPARK_Mode ends a SPARK region. A region may be
+   --  reinstalled similarly to scopes.
+
+   -----------------------
+   -- Check Flag Fields --
+   -----------------------
+
+   --  The following flag fields appear in expression nodes:
+
+   --    Do_Division_Check
+   --    Do_Overflow_Check
+   --    Do_Range_Check
+
+   --  These three flags are always set by the front end during semantic
+   --  analysis, on expression nodes that may trigger the corresponding
+   --  check. The front end then inserts or not the check during expansion. In
+   --  particular, these flags should also be correctly set in GNATprove mode.
+   --  As a special case, the front end does not insert a Do_Division_Check
+   --  flag on float exponentiation expressions, for the case where the value
+   --  is 0.0 and the exponent is negative, although this case does lead to a
+   --  division check failure. As another special case, the front end does not
+   --  insert a Do_Range_Check on an allocator where the designated type is
+   --  scalar, and the designated type is more constrained than the type of the
+   --  initialized allocator value or the type of the default value for an
+   --  uninitialized allocator.
+
+   --  Note that the expander always takes care of the Do_Range_Check case, so
+   --  this flag will never be set in the expanded tree passed to the back end.
+   --  For the other two flags, the check can be generated either by the back
+   --  end or by the front end, depending on the setting of a target parameter.
+
+   --  Note that this accounts for all nodes that trigger the corresponding
+   --  checks, except for range checks on subtype_indications, which may be
+   --  required to check that a range_constraint is compatible with the given
+   --  subtype (RM 3.2.2(11)).
+
+   --  The following flag fields appear in various nodes:
+
+   --    Do_Discriminant_Check
+   --    Do_Length_Check
+
+   --  These flags are used in some specific cases by the front end, either
+   --  during semantic analysis or during expansion, and cannot be expected
+   --  to be set on all nodes that trigger the corresponding check.
 
    ------------------------
    -- Common Flag Fields --
    ------------------------
 
-   --  The following flag fields appear in all nodes
+   --  The following flag fields appear in all nodes:
 
-   --  Analyzed (Flag1)
-   --    This flag is used to indicate that a node (and all its children have
+   --  Analyzed
+   --    This flag is used to indicate that a node (and all its children) have
    --    been analyzed. It is used to avoid reanalysis of a node that has
    --    already been analyzed, both for efficiency and functional correctness
    --    reasons.
 
-   --  Comes_From_Source (Flag2)
+   --  Comes_From_Source
    --    This flag is set if the node comes directly from an explicit construct
    --    in the source. It is normally on for any nodes built by the scanner or
    --    parser from the source program, with the exception that in a few cases
-   --    the parser adds nodes to normalize the representation (in particular
+   --    the parser adds nodes to normalize the representation (in particular,
    --    a null statement is added to a package body if there is no begin/end
-   --    initialization section.
+   --    initialization section).
    --
    --    Most nodes inserted by the analyzer or expander are not considered
    --    as coming from source, so the flag is off for such nodes. In a few
@@ -475,30 +721,11 @@ package Sinfo is
    --    from the source program (e.g. the allocator built for build-in-place
    --    case), and the Comes_From_Source flag is deliberately set.
 
-   --  Error_Posted (Flag3)
+   --  Error_Posted
    --    This flag is used to avoid multiple error messages being posted on or
    --    referring to the same node. This flag is set if an error message
    --    refers to a node or is posted on its source location, and has the
    --    effect of inhibiting further messages involving this same node.
-
-   --  Has_Dynamic_Length_Check (Flag10-Sem)
-   --    This flag is present on all nodes. It is set to indicate that one of
-   --    the routines in unit Checks has generated a length check action which
-   --    has been inserted at the flagged node. This is used to avoid the
-   --    generation of duplicate checks.
-
-   --  Has_Dynamic_Range_Check (Flag12-Sem)
-   --    This flag is present on all nodes. It is set to indicate that one of
-   --    the routines in unit Checks has generated a range check action which
-   --    has been inserted at the flagged node. This is used to avoid the
-   --    generation of duplicate checks.
-
-   --  Has_Local_Raise (Flag8-Sem)
-   --    Present in exception handler nodes. Set if the handler can be entered
-   --    via a local raise that gets transformed to a goto statement. This will
-   --    always be set if Local_Raise_Statements is non-empty, but can also be
-   --    set as a result of generation of N_Raise_xxx nodes, or flags set in
-   --    nodes requiring generation of back end checks.
 
    ------------------------------------
    -- Description of Semantic Fields --
@@ -510,36 +737,19 @@ package Sinfo is
    --  section describes the usage of the semantic fields, which are used to
    --  contain additional information determined during semantic analysis.
 
-   --  ABE_Is_Certain (Flag18-Sem)
-   --    This flag is set in an instantiation node or a call node is determined
-   --    to be sure to raise an ABE. This is used to trigger special handling
-   --    of such cases, particularly in the instantiation case where we avoid
-   --    instantiating the body if this flag is set. This flag is also present
-   --    in an N_Formal_Package_Declaration_Node since formal package
-   --    declarations are treated like instantiations, but it is always set to
-   --    False in this context.
-
-   --  Accept_Handler_Records (List5-Sem)
-   --    This field is present only in an N_Accept_Alternative node. It is used
-   --    to temporarily hold the exception handler records from an accept
-   --    statement in a selective accept. These exception handlers will
-   --    eventually be placed in the Handler_Records list of the procedure
-   --    built for this accept (see Expand_N_Selective_Accept procedure in
-   --    Exp_Ch9 for further details).
-
-   --  Access_Types_To_Process (Elist2-Sem)
+   --  Access_Types_To_Process
    --    Present in N_Freeze_Entity nodes for Incomplete or private types.
    --    Contains the list of access types which may require specific treatment
    --    when the nature of the type completion is completely known. An example
    --    of such treatment is the generation of the associated_final_chain.
 
-   --  Actions (List1-Sem)
+   --  Actions
    --    This field contains a sequence of actions that are associated with the
    --    node holding the field. See the individual node types for details of
    --    how this field is used, as well as the description of the specific use
    --    for a particular node type.
 
-   --  Activation_Chain_Entity (Node3-Sem)
+   --  Activation_Chain_Entity
    --    This is used in tree nodes representing task activators (blocks,
    --    subprogram bodies, package declarations, and task bodies). It is
    --    initially Empty, and then gets set to point to the entity for the
@@ -547,47 +757,68 @@ package Sinfo is
    --    When tasks are declared in the corresponding declarative region this
    --    entity is located by name (its name is always _Chain) and the declared
    --    tasks are added to the chain. Note that N_Extended_Return_Statement
-   --    does not have this attribute, although it does have an activation
-   --    chain. This chain is used to store the tasks temporarily, and is not
+   --    also has this attribute, although it is not really a task activator:
+   --    this chain is only used to store the tasks temporarily, and is not
    --    used for activating them. On successful completion of the return
    --    statement, the tasks are moved to the caller's chain, and the caller
    --    activates them.
 
-   --  Acts_As_Spec (Flag4-Sem)
+   --  Acts_As_Spec
    --    A flag set in the N_Subprogram_Body node for a subprogram body which
-   --    is acting as its own spec, except in the case of a library level
-   --    subprogram, in which case the flag is set on the parent compilation
-   --    unit node instead (see further description in spec of Lib package).
-   --    ??? Above note about Lib is dubious since lib.ads does not mention
-   --    Acts_As_Spec at all.
+   --    is acting as its own spec. In the case of a library-level subprogram
+   --    the flag is set as well on the parent compilation unit node.
 
-   --  Actual_Designated_Subtype (Node4-Sem)
+   --  Actual_Designated_Subtype
    --    Present in N_Free_Statement and N_Explicit_Dereference nodes. If gigi
-   --    needs to known the dynamic constrained subtype of the designated
-   --    object, this attribute is set to that type. This is done for
-   --    N_Free_Statements for access-to-classwide types and access to
-   --    unconstrained packed array types, and for N_Explicit_Dereference when
-   --    the designated type is an unconstrained packed array and the
-   --    dereference is the prefix of a 'Size attribute reference.
+   --    needs to know the dynamic constrained subtype of the designated
+   --    object, this attribute is set to that subtype. This is done for
+   --    N_Free_Statements for access-to-classwide types and access-to-
+   --    unconstrained packed array types. For N_Explicit_Dereference,
+   --    this is done in two circumstances: 1) when the designated type is
+   --    an unconstrained packed array and the dereference is the prefix of
+   --    a 'Size attribute reference, or 2) when the dereference node is
+   --    created for the expansion of an allocator with a subtype_indication
+   --    and the designated subtype is an unconstrained composite type.
 
-   --  Address_Warning_Posted (Flag18-Sem)
-   --    Present in N_Attribute_Definition nodes. Set to indicate that we have
-   --    posted a warning for the address clause regarding size or alignment
-   --    issues. Used to inhibit multiple redundant messages.
-
-   --  Aggregate_Bounds (Node3-Sem)
+   --  Aggregate_Bounds
    --    Present in array N_Aggregate nodes. If the bounds of the aggregate are
    --    known at compile time, this field points to an N_Range node with those
    --    bounds. Otherwise Empty.
 
-   --  All_Others (Flag11-Sem)
+   --  All_Others
    --    Present in an N_Others_Choice node. This flag is set for an others
    --    exception where all exceptions are to be caught, even those that are
    --    not normally handled (in particular the tasking abort signal). This
    --    is used for translation of the at end handler into a normal exception
    --    handler.
 
-   --  Assignment_OK (Flag15-Sem)
+   --  Ancestor_Type
+   --    Present in record N_Aggregate nodes. Used to store the first global
+   --    ancestor of the type of the aggregate in a generic context, if any,
+   --    when the type is a derived tagged type. Otherwise Empty.
+
+   --  Aspect_Ghost_Assertion_Level
+   --     Assertion_Level that was originally used in the assertion level
+   --     associations of its arguments. These aspects are transformed to new
+   --     aspects with the associated arguments and the original assertion
+   --     level is stored in this attribute.
+
+   --  Aspect_On_Partial_View
+   --    Present on an N_Aspect_Specification node. For an aspect that applies
+   --    to a type entity, indicates whether the specification appears on the
+   --    partial view of a private type or extension. Undefined for aspects
+   --    that apply to other entities.
+
+   --  Aspect_Rep_Item
+   --    Present in N_Aspect_Specification nodes. Points to the corresponding
+   --    pragma/attribute definition node used to process the aspect.
+
+   --  Aspect_Subprograms
+   --    Present in N_Aspect_Specification nodes. Contains a list of the
+   --    subprograms that the aspect is associated with. Currently only used
+   --    for indexing aspects.
+
+   --  Assignment_OK
    --    This flag is set in a subexpression node for an object, indicating
    --    that the associated object can be modified, even if this would not
    --    normally be permissible (either by direct assignment, or by being
@@ -595,11 +826,11 @@ package Sinfo is
    --    for a number of purposes, including initialization of constants and
    --    limited type objects (such as tasks), setting discriminant fields,
    --    setting tag values, etc. N_Object_Declaration nodes also have this
-   --    flag defined. Here it is used to indicate that an initialization
+   --    flag defined: here it is used to indicate that an initialization
    --    expression is valid, even where it would normally not be allowed
    --    (e.g. where the type involved is limited).
 
-   --  Associated_Node (Node4-Sem)
+   --  Associated_Node
    --    Present in nodes that can denote an entity: identifiers, character
    --    literals, operator symbols, expanded names, operator nodes, and
    --    attribute reference nodes (all these nodes have an Entity field).
@@ -614,12 +845,19 @@ package Sinfo is
    --    Since the back end is expected to ignore generic templates, this is
    --    harmless.
 
-   --  At_End_Proc (Node1)
-   --    This field is present in an N_Handled_Sequence_Of_Statements node.
-   --    It contains an identifier reference for the cleanup procedure to be
-   --    called. See description of this node for further details.
+   --  Atomic_Sync_Required
+   --    This flag is set on a node for which atomic synchronization is
+   --    required for the corresponding reference or modification.
 
-   --  Backwards_OK (Flag6-Sem)
+   --  At_End_Proc
+   --    This field is present in N_Handled_Sequence_Of_Statements,
+   --    N_Package_Body, N_Subprogram_Body, N_Task_Body, N_Block_Statement,
+   --    and N_Entry_Body.
+   --    It contains an identifier reference for the cleanup procedure to be
+   --    called. See description of N_Handled_Sequence_Of_Statements node
+   --    for further details.
+
+   --  Backwards_OK
    --    A flag present in the N_Assignment_Statement node. It is used only
    --    if the type being assigned is an array type, and is set if analysis
    --    determines that it is definitely safe to do the copy backwards, i.e.
@@ -633,15 +871,15 @@ package Sinfo is
    --    cannot figure it out. If both flags Forwards_OK and Backwards_OK are
    --    set, it means that the front end can assure no overlap of operands.
 
-   --  Body_To_Inline (Node3-Sem)
-   --    present in subprogram declarations. Denotes analyzed but unexpanded
+   --  Body_To_Inline
+   --    Present in subprogram declarations. Denotes analyzed but unexpanded
    --    body of subprogram, to be used when inlining calls. Present when the
    --    subprogram has an Inline pragma and inlining is enabled. If the
-   --    declaration is completed by a renaming_as_body, and the renamed en-
-   --    tity is a subprogram, the Body_To_Inline is the name of that entity,
-   --    which is used directly in later calls to the original subprogram.
+   --    declaration is completed by a renaming_as_body, and the renamed entity
+   --    is a subprogram, the Body_To_Inline is the name of that entity, which
+   --    is used directly in later calls to the original subprogram.
 
-   --  Body_Required (Flag13-Sem)
+   --  Body_Required
    --    A flag that appears in the N_Compilation_Unit node indicating that
    --    the corresponding unit requires a body. For the package case, this
    --    indicates that a completion is required. In Ada 95, if the flag is not
@@ -651,13 +889,17 @@ package Sinfo is
    --    a pragma Import or Interface applies, in which case no body is
    --    permitted (in Ada 83 or Ada 95).
 
-   --  By_Ref (Flag5-Sem)
-   --    Present in N_Simple_Return_Statement and N_Extended_Return_Statement,
-   --    this flag is set when the returned expression is already allocated on
-   --    the secondary stack and thus the result is passed by reference rather
-   --    than copied another time.
+   --  Cannot_Be_Superflat
+   --    This flag is present in N_Range nodes. It is set if the range is of a
+   --    discrete type and cannot be superflat, i.e. it is guaranteed that the
+   --    inequality High_Bound >= Low_Bound - 1 is true. At the time of this
+   --    writing, it is only used by the code generator to streamline things.
 
-   --  Check_Address_Alignment (Flag11-Sem)
+   --  Cleanup_Actions
+   --    Present in block statements created for transient blocks, contains
+   --    additional cleanup actions carried over from the transient scope.
+
+   --  Check_Address_Alignment
    --    A flag present in N_Attribute_Definition clause for a 'Address
    --    attribute definition. This flag is set if a dynamic check should be
    --    generated at the freeze point for the entity to which this address
@@ -666,22 +908,42 @@ package Sinfo is
    --    attribute definition clause is given, rather than testing this at the
    --    freeze point.
 
-   --  Coextensions (Elist4-Sem)
-   --    Present in allocators nodes. Points to list of allocators for the
-   --    access discriminants of the allocated object.
+   --  Comes_From_Check_Or_Contract
+   --    This flag is present in all N_If_Statement nodes and
+   --    gets set when an N_If_Statement is generated as part of
+   --    the expansion of a Check, Assert, or contract-related
+   --    pragma.
 
-   --  Comes_From_Extended_Return_Statement (Flag18-Sem)
+   --  Comes_From_Extended_Return_Statement
    --    Present in N_Simple_Return_Statement nodes. True if this node was
    --    constructed as part of the N_Extended_Return_Statement expansion.
 
-   --  Compile_Time_Known_Aggregate (Flag18-Sem)
+   --  Comes_From_Iterator
+   --    Present in N_Object_Renaming_Declaration nodes. True if this node was
+   --    was constructed as part of the expansion of an iterator
+   --    specification.
+
+   --  Compare_Type
+   --    Present in N_Op_Compare nodes. Set during resolution to the type of
+   --    the operands. It is used to propagate the type of the operands from
+   --    a N_Op_Compare node in a generic construct to the nodes created from
+   --    it in the various instances, when this type is global to the generic
+   --    construct. Resolution for global types cannot be redone in instances
+   --    because the instantiation can be done out of context, e.g. for bodies,
+   --    and the visibility of global types is incorrect in this case; that is
+   --    why the result of the resolution done in the generic construct needs
+   --    to be available in the instances but, unlike for arithmetic operators,
+   --    the Etype cannot be used to that effect for comparison operators. It
+   --    is also used as the type subject to the Has_Private_View processing on
+   --    the nodes instead of the Etype.
+
+   --  Compile_Time_Known_Aggregate
    --    Present in N_Aggregate nodes. Set for aggregates which can be fully
    --    evaluated at compile time without raising constraint error. Such
-   --    aggregates can be passed as is to Gigi without any expansion. See
-   --    Sem_Aggr for the specific conditions under which an aggregate has this
-   --    flag set. See also the flag Static_Processing_OK.
+   --    aggregates can be passed as is to the back end without any expansion.
+   --    See Exp_Aggr for specific conditions under which this flag gets set.
 
-   --  Componentwise_Assignment (Flag14-Sem)
+   --  Componentwise_Assignment
    --    Present in N_Assignment_Statement nodes. Set for a record assignment
    --    where all that needs doing is to expand it into component-by-component
    --    assignments. This is used internally for the case of tagged types with
@@ -691,7 +953,7 @@ package Sinfo is
    --    expanding component assignments in this case, we never assign the _tag
    --    field, but we recursively assign components of the parent type.
 
-   --  Condition_Actions (List3-Sem)
+   --  Condition_Actions
    --    This field appears in else-if nodes and in the iteration scheme node
    --    for while loops. This field is only used during semantic processing to
    --    temporarily hold actions inserted into the tree. In the tree passed
@@ -700,14 +962,14 @@ package Sinfo is
    --    package Exp_Util, and also the expansion routines for the relevant
    --    nodes.
 
-   --  Context_Pending (Flag16-Sem)
+   --  Context_Pending
    --    This field appears in Compilation_Unit nodes, to indicate that the
    --    context of the unit is being compiled. Used to detect circularities
    --    that are not otherwise detected by the loading mechanism. Such
    --    circularities can occur in the presence of limited and non-limited
    --    with_clauses that mention the same units.
 
-   --  Controlling_Argument (Node1-Sem)
+   --  Controlling_Argument
    --    This field is set in procedure and function call nodes if the call
    --    is a dispatching call (it is Empty for a non-dispatching call). It
    --    indicates the source of the call's controlling tag. For procedure
@@ -718,127 +980,137 @@ package Sinfo is
    --    tagged object. The latter is needed by the implementations of AI-239
    --    and AI-260.
 
-   --  Conversion_OK (Flag14-Sem)
+   --  Conversion_OK
    --    A flag set on type conversion nodes to indicate that the conversion
    --    is to be considered as being valid, even though it is the case that
    --    the conversion is not valid Ada. This is used for attributes Enum_Rep,
-   --    Fixed_Value and Integer_Value, for internal conversions done for
-   --    fixed-point operations, and for certain conversions for calls to
+   --    Pos, Val, Fixed_Value and Integer_Value, for internal conversions done
+   --    for fixed-point operations, and for certain conversions for calls to
    --    initialization procedures. If Conversion_OK is set, then Etype must be
    --    set (the analyzer assumes that Etype has been set). For the case of
    --    fixed-point operands, it also indicates that the conversion is to be
    --    direct conversion of the underlying integer result, with no regard to
    --    the small operand.
 
-   --  Corresponding_Body (Node5-Sem)
-   --    This field is set in subprogram declarations, package declarations,
-   --    entry declarations of protected types, and in generic units. It
-   --    points to the defining entity for the corresponding body (NOT the
-   --    node for the body itself).
+   --  Corresponding_Aspect
+   --    Present in N_Pragma node. Used to point back to the source aspect from
+   --    the corresponding pragma. This field is Empty for source pragmas.
 
-   --  Corresponding_Formal_Spec (Node3-Sem)
+   --  Corresponding_Body
+   --    This field is set in subprogram declarations, package declarations,
+   --    entry declarations of protected types, and in generic units. It points
+   --    to the defining entity for the corresponding body (NOT the node for
+   --    the body itself).
+
+   --  Corresponding_Entry_Body
+   --    Defined in N_Subprogram_Body. Set for subprogram bodies that implement
+   --    a protected type entry; points to the body for the entry.
+   --    Used by codepeer.
+
+   --  Corresponding_Formal_Spec
    --    This field is set in subprogram renaming declarations, where it points
    --    to the defining entity for a formal subprogram in the case where the
    --    renaming corresponds to a generic formal subprogram association in an
    --    instantiation. The field is Empty if the renaming does not correspond
    --    to such a formal association.
 
-   --  Corresponding_Generic_Association (Node5-Sem)
+   --  Corresponding_Generic_Association
    --    This field is defined for object declarations and object renaming
    --    declarations. It is set for the declarations within an instance that
-   --    map generic formals to their actuals. If set, the field points to
-   --    a generic_association which is the original parent of the expression
-   --    or name appearing in the declaration. This simplifies ASIS queries.
+   --    map generic formals to their actuals. If set, the field points either
+   --    to a copy of a default expression for an actual of mode IN or to a
+   --    generic_association which is the original parent of the expression or
+   --    name appearing in the declaration. This simplifies GNATprove queries.
 
-   --  Corresponding_Integer_Value (Uint4-Sem)
+   --  Corresponding_Integer_Value
    --    This field is set in real literals of fixed-point types (it is not
    --    used for floating-point types). It contains the integer value used
    --    to represent the fixed-point value. It is also set on the universal
    --    real literals used to represent bounds of fixed-point base types
    --    and their first named subtypes.
 
-   --  Corresponding_Spec (Node5-Sem)
-   --    This field is set in subprogram, package, task, and protected body
-   --    nodes, where it points to the defining entity in the corresponding
+   --  Corresponding_Spec
+   --    This field is set in subprogram, package, task, entry and protected
+   --    body nodes where it points to the defining entity in the corresponding
    --    spec. The attribute is also set in N_With_Clause nodes where it points
    --    to the defining entity for the with'ed spec, and in a subprogram
    --    renaming declaration when it is a Renaming_As_Body. The field is Empty
    --    if there is no corresponding spec, as in the case of a subprogram body
    --    that serves as its own spec.
+   --
+   --    In Ada 2012, Corresponding_Spec is set on expression functions that
+   --    complete a subprogram declaration.
 
-   --  Corresponding_Stub (Node3-Sem)
+   --  Corresponding_Spec_Of_Stub
+   --    This field is present in subprogram, package, task, and protected body
+   --    stubs where it points to the corresponding spec of the stub. Due to
+   --    clashes in the structure of nodes, we cannot use Corresponding_Spec.
+
+   --  Corresponding_Stub
    --    This field is present in an N_Subunit node. It holds the node in
    --    the parent unit that is the stub declaration for the subunit. It is
    --    set when analysis of the stub forces loading of the proper body. If
    --    expansion of the proper body creates new declarative nodes, they are
    --    inserted at the point of the corresponding_stub.
 
-   --  Dcheck_Function (Node5-Sem)
+   --  Dcheck_Function
    --    This field is present in an N_Variant node, It references the entity
    --    for the discriminant checking function for the variant.
 
-   --  Debug_Statement (Node3)
-   --    This field is present in an N_Pragma node. It is used only for a Debug
-   --    pragma. The parameter is of the form of an expression, as required by
-   --    the pragma syntax, but is actually a procedure call. To simplify
-   --    semantic processing, the parser creates a copy of the argument
-   --    rearranged into a procedure call statement and places it in the
-   --    Debug_Statement field. Note that this field is considered syntactic
-   --    field, since it is created by the parser.
+   --  Default_Storage_Pool
+   --    This field is present in N_Compilation_Unit_Aux nodes. It is set to a
+   --    copy of Opt.Default_Pool at the end of the compilation unit. See
+   --    package Opt for details. This is used for inheriting the
+   --    Default_Storage_Pool in child units.
 
-   --  Default_Expression (Node5-Sem)
-   --    This field is Empty if there is no default expression. If there is a
-   --    simple default expression (one with no side effects), then this field
-   --    simply contains a copy of the Expression field (both point to the tree
-   --    for the default expression). Default_Expression is used for
-   --    conformance checking.
-
-   --  Discr_Check_Funcs_Built (Flag11-Sem)
+   --  Discr_Check_Funcs_Built
    --    This flag is present in N_Full_Type_Declaration nodes. It is set when
    --    discriminant checking functions are constructed. The purpose is to
    --    avoid attempting to set these functions more than once.
 
-   --  Do_Accessibility_Check (Flag13-Sem)
-   --    This flag is set on N_Parameter_Specification nodes to indicate
-   --    that an accessibility check is required for the parameter. It is
-   --    not yet decided who takes care of this check (TBD ???).
-
-   --  Do_Discriminant_Check (Flag13-Sem)
+   --  Do_Discriminant_Check
    --    This flag is set on N_Selected_Component nodes to indicate that a
    --    discriminant check is required using the discriminant check routine
    --    associated with the selector. The actual check is generated by the
-   --    expander when processing selected components.
+   --    expander when processing selected components. In the case of
+   --    Unchecked_Union, the flag is also set, but no discriminant check
+   --    routine is associated with the selector, and the expander does not
+   --    generate a check. This flag is also present in assignment statements
+   --    (and set if the assignment requires a discriminant check), and in type
+   --    conversion nodes (and set if the conversion requires a check).
 
-   --  Do_Division_Check (Flag13-Sem)
-   --    This flag is set on a division operator (/ mod rem) to indicate
-   --    that a zero divide check is required. The actual check is dealt
-   --    with by the backend (all the front end does is to set the flag).
+   --  Do_Division_Check
+   --    This flag is set on a division operator (/ mod rem) to indicate that
+   --    a zero divide check is required. The actual check is either dealt with
+   --    by the back end if Backend_Divide_Checks is set to true, or by the
+   --    front end itself if it is set to false.
 
-   --  Do_Length_Check (Flag4-Sem)
+   --  Do_Length_Check
    --    This flag is set in an N_Assignment_Statement, N_Op_And, N_Op_Or,
    --    N_Op_Xor, or N_Type_Conversion node to indicate that a length check
    --    is required. It is not determined who deals with this flag (???).
 
-   --  Do_Overflow_Check (Flag17-Sem)
+   --  Do_Overflow_Check
    --    This flag is set on an operator where an overflow check is required on
-   --    the operation. The actual check is dealt with by the backend (all the
-   --    front end does is to set the flag). The other cases where this flag is
-   --    used is on a Type_Conversion node and for attribute reference nodes.
+   --    the operation. The actual check is either dealt with by the back end
+   --    if Backend_Overflow_Checks is set to true, or by the front end itself
+   --    if it is set to false. The other cases where this flag is used is on a
+   --    Type_Conversion node as well on if and case expression nodes.
    --    For a type conversion, it means that the conversion is from one base
    --    type to another, and the value may not fit in the target base type.
-   --    See also the description of Do_Range_Check for this case. The only
-   --    attribute references which use this flag are Pred and Succ, where it
-   --    means that the result should be checked for going outside the base
-   --    range. Note that this flag is not set for modular types.
+   --    See also the description of Do_Range_Check for this case. This flag is
+   --    also set on if and case expression nodes if we are operating in either
+   --    MINIMIZED or ELIMINATED overflow checking mode (to make sure that we
+   --    properly process overflow checking for dependent expressions).
 
-   --  Do_Range_Check (Flag9-Sem)
+   --  Do_Range_Check
    --    This flag is set on an expression which appears in a context where a
    --    range check is required. The target type is clear from the context.
    --    The contexts in which this flag can appear are the following:
 
-   --      Right side of an assignment. In this case the target type is
-   --      taken from the left side of the assignment, which is referenced
-   --      by the Name of the N_Assignment_Statement node.
+   --      Right side of an assignment. In this case the target type is taken
+   --      from the left side of the assignment, which is referenced by the
+   --      Name of the N_Assignment_Statement node.
 
    --      Subscript expressions in an indexed component. In this case the
    --      target type is determined from the type of the array, which is
@@ -856,7 +1128,9 @@ package Sinfo is
    --      Initialization expression for the initial value in an object
    --      declaration. In this case the Do_Range_Check flag is set on
    --      the initialization expression, and the check is against the
-   --      range of the type of the object being declared.
+   --      range of the type of the object being declared. This includes the
+   --      cases of expressions providing default discriminant values, and
+   --      expressions used to initialize record components.
 
    --      The expression of a type conversion. In this case the range check is
    --      against the target type of the conversion. See also the use of
@@ -870,64 +1144,36 @@ package Sinfo is
    --    listed above (e.g. in a return statement), an additional type
    --    conversion node is introduced to represent the required check.
 
-   --  Do_Storage_Check (Flag17-Sem)
-   --    This flag is set in an N_Allocator node to indicate that a storage
-   --    check is required for the allocation, or in an N_Subprogram_Body node
-   --    to indicate that a stack check is required in the subprogram prolog.
-   --    The N_Allocator case is handled by the routine that expands the call
-   --    to the runtime routine. The N_Subprogram_Body case is handled by the
-   --    backend, and all the semantics does is set the flag.
-
-   --  Do_Tag_Check (Flag13-Sem)
-   --    This flag is set on an N_Assignment_Statement, N_Function_Call,
-   --    N_Procedure_Call_Statement, N_Type_Conversion,
-   --    N_Simple_Return_Statement, or N_Extended_Return_Statement
-   --    node to indicate that the tag check can be suppressed. It is not
-   --    yet decided how this flag is used (TBD ???).
-
-   --  Elaborate_Present (Flag4-Sem)
+   --  Elaborate_Present
    --    This flag is set in the N_With_Clause node to indicate that pragma
    --    Elaborate pragma appears for the with'ed units.
 
-   --  Elaborate_All_Desirable (Flag9-Sem)
+   --  Elaborate_All_Desirable
    --    This flag is set in the N_With_Clause mode to indicate that the static
    --    elaboration processing has determined that an Elaborate_All pragma is
    --    desirable for correct elaboration for this unit.
 
-   --  Elaborate_All_Present (Flag14-Sem)
+   --  Elaborate_All_Present
    --    This flag is set in the N_With_Clause node to indicate that a
    --    pragma Elaborate_All pragma appears for the with'ed units.
 
-   --  Elaborate_Desirable (Flag11-Sem)
+   --  Elaborate_Desirable
    --    This flag is set in the N_With_Clause mode to indicate that the static
    --    elaboration processing has determined that an Elaborate pragma is
    --    desirable for correct elaboration for this unit.
 
-   --  Elaboration_Boolean (Node2-Sem)
-   --    This field is present in function and procedure specification nodes.
-   --    If set, it points to the entity for a Boolean flag that must be tested
-   --    for certain calls to check for access before elaboration. See body of
-   --    Sem_Elab for further details. This field is Empty if no elaboration
-   --    boolean is required.
-
-   --  Else_Actions (List3-Sem)
-   --    This field is present in conditional expression nodes. During code
+   --  Else_Actions
+   --    This field is present in if expression nodes. During code
    --    expansion we use the Insert_Actions procedure (in Exp_Util) to insert
    --    actions at an appropriate place in the tree to get elaborated at the
-   --    right time. For conditional expressions, we have to be sure that the
-   --    actions for the Else branch are only elaborated if the condition is
-   --    False. The Else_Actions field is used as a temporary parking place for
+   --    right time. For if expressions, we have to be sure that the actions
+   --    for the Else branch are only elaborated if the condition is False.
+   --    The Else_Actions field is used as a temporary parking place for
    --    these actions. The final tree is always rewritten to eliminate the
    --    need for this field, so in the tree passed to Gigi, this field is
    --    always set to No_List.
 
-   --  Enclosing_Variant (Node2-Sem)
-   --    This field is present in the N_Variant node and identifies the Node_Id
-   --    corresponding to the immediately enclosing variant when the variant is
-   --    nested, and N_Empty otherwise. Set during semantic processing of the
-   --    variant part of a record type.
-
-   --  Entity (Node4-Sem)
+   --  Entity
    --    Appears in all direct names (identifiers, character literals, and
    --    operator symbols), as well as expanded names, and attributes that
    --    denote entities, such as 'Class. Points to entity for corresponding
@@ -959,12 +1205,18 @@ package Sinfo is
    --    there is no requirement that these match, and there are obscure cases
    --    of generated code where they do not match.
 
-   --  Entity_Or_Associated_Node (Node4-Sem)
+   --    Note: Ada 2012 aspect specifications require additional links between
+   --    identifiers and various attributes. These attributes can be of
+   --    arbitrary types, and the entity field of identifiers that denote
+   --    aspects must be used to store arbitrary expressions for later semantic
+   --    checks. See section on aspect specifications for details.
+
+   --  Entity_Or_Associated_Node
    --    A synonym for both Entity and Associated_Node. Used by convention in
    --    the code when referencing this field in cases where it is not known
    --    whether the field contains an Entity or an Associated_Node.
 
-   --  Etype (Node5-Sem)
+   --  Etype
    --    Appears in all expression nodes, all direct names, and all entities.
    --    Points to the entity for the related type. Set after type resolution.
    --    Normally this is the actual subtype of the expression. However, in
@@ -976,14 +1228,14 @@ package Sinfo is
    --    points to an essentially arbitrary choice from the possible set of
    --    types.
 
-   --  Exception_Junk (Flag8-Sem)
+   --  Exception_Junk
    --    This flag is set in a various nodes appearing in a statement sequence
    --    to indicate that the corresponding node is an artifact of the
    --    generated code for exception handling, and should be ignored when
    --    analyzing the control flow of the relevant sequence of statements
    --    (e.g. to check that it does not end with a bad return statement).
 
-   --  Exception_Label (Node5-Sem)
+   --  Exception_Label
    --    Appears in N_Push_xxx_Label nodes. Points to the entity of the label
    --    to be used for transforming the corresponding exception into a goto,
    --    or contains Empty, if this exception is not to be transformed. Also
@@ -992,29 +1244,48 @@ package Sinfo is
    --    to allow a goto is required (and this field contains the label for
    --    this goto). See Exp_Ch11.Expand_Local_Exception_Handlers for details.
 
-   --  Expansion_Delayed (Flag11-Sem)
+   --  Expansion_Delayed
    --    Set on aggregates and extension aggregates that need a top-down rather
    --    than bottom-up expansion. Typically aggregate expansion happens bottom
    --    up. For nested aggregates the expansion is delayed until the enclosing
    --    aggregate itself is expanded, e.g. in the context of a declaration. To
    --    delay it we set this flag. This is done to avoid creating a temporary
-   --    for each level of a nested aggregates, and also to prevent the
+   --    for each level of a nested aggregate, and also to prevent the
    --    premature generation of constraint checks. This is also a requirement
    --    if we want to generate the proper attachment to the internal
    --    finalization lists (for record with controlled components). Top down
    --    expansion of aggregates is also used for in-place array aggregate
    --    assignment or initialization. When the full context is known, the
    --    target of the assignment or initialization is used to generate the
-   --    left-hand side of individual assignment to each sub-component.
+   --    left-hand side of individual assignment to each subcomponent.
+   --    Also set on conditional expressions whose dependent expressions are
+   --    nested aggregates (recursively), or which are expressions of simple
+   --    return statements (recursively again), in order to avoid creating a
+   --    temporary for them.
 
-   --  First_Inlined_Subprogram (Node3-Sem)
+   --  Expression_Copy
+   --    Present in N_Pragma_Argument_Association nodes. Contains a copy of the
+   --    original expression. This field is best used to store pragma-dependent
+   --    modifications performed on the original expression such as replacement
+   --    of the current type instance or substitutions of primitives.
+
+   --  File_Index
+   --    Present in N_External_Initializer nodes. Contains a Source_File_Index
+   --    that references the file the external initializer points to.
+
+   --  Finally_Statements
+   --    Present in N_Handled_Sequence_Of_Statements nodes. Points to a list
+   --    of statements to be executed on all possible execution paths on exit
+   --    to the sequence of statements.
+
+   --  First_Inlined_Subprogram
    --    Present in the N_Compilation_Unit node for the main program. Points
    --    to a chain of entities for subprograms that are to be inlined. The
    --    Next_Inlined_Subprogram field of these entities is used as a link
    --    pointer with Empty marking the end of the list. This field is Empty
    --    if there are no inlined subprograms or inlining is not active.
 
-   --  First_Named_Actual (Node4-Sem)
+   --  First_Named_Actual
    --    Present in procedure call statement and function call nodes, and also
    --    in Intrinsic nodes. Set during semantic analysis to point to the first
    --    named parameter where parameters are ordered by declaration order (as
@@ -1022,27 +1293,17 @@ package Sinfo is
    --    named associations). Note: this field points to the explicit actual
    --    parameter itself, not the N_Parameter_Association node (its parent).
 
-   --  First_Real_Statement (Node2-Sem)
-   --    Present in N_Handled_Sequence_Of_Statements node. Normally set to
-   --    Empty. Used only when declarations are moved into the statement part
-   --    of a construct as a result of wrapping an AT END handler that is
-   --    required to cover the declarations. In this case, this field is used
-   --    to remember the location in the statements list of the first real
-   --    statement, i.e. the statement that used to be first in the statement
-   --    list before the declarations were prepended.
-
-   --  First_Subtype_Link (Node5-Sem)
+   --  First_Subtype_Link
    --    Present in N_Freeze_Entity node for an anonymous base type that is
    --    implicitly created by the declaration of a first subtype. It points
    --    to the entity for the first subtype.
 
-   --  Float_Truncate (Flag11-Sem)
-   --    A flag present in type conversion nodes. This is used for float to
-   --    integer conversions where truncation is required rather than rounding.
-   --    Note that Gigi does not handle type conversions from real to integer
-   --    with rounding (see Expand_N_Type_Conversion).
+   --  Float_Truncate
+   --    A flag present in type conversion nodes. It is used for floating-point
+   --    to fixed-point or integer conversions, where truncation is required
+   --    rather than rounding.
 
-   --  Forwards_OK (Flag5-Sem)
+   --  Forwards_OK
    --    A flag present in the N_Assignment_Statement node. It is used only
    --    if the type being assigned is an array type, and is set if analysis
    --    determines that it is definitely safe to do the copy forwards, i.e.
@@ -1056,14 +1317,21 @@ package Sinfo is
    --    cannot figure it out. If both flags Forwards_OK and Backwards_OK are
    --    set, it means that the front end can assure no overlap of operands.
 
-   --  From_At_End (Flag4-Sem)
-   --    This flag is set on an N_Raise_Statement node if it corresponds to
-   --    the reraise statement generated as the last statement of an AT END
-   --    handler when SJLJ exception handling is active. It is used to stop
-   --    a bogus violation of restriction (No_Exception_Propagation), bogus
-   --    because if the restriction is set, the reraise is not generated.
+   --  For_Allocator
+   --    Present in N_Free_Statement nodes. True if the statement is generated
+   --    for the cleanup of an allocator.
 
-   --  From_At_Mod (Flag4-Sem)
+   --  For_Special_Return_Object
+   --    Present in N_Allocator nodes. True if the allocator is generated for
+   --    the initialization of a special return object.
+
+   --  From_Aspect_Specification
+   --    Processing of aspect specifications typically results in insertion in
+   --    the tree of corresponding pragma or attribute definition clause nodes.
+   --    These generated nodes have the From_Aspect_Specification flag set to
+   --    indicate that they came from aspect specifications originally.
+
+   --  From_At_Mod
    --    This flag is set on the attribute definition clause node that is
    --    generated by a transformation of an at mod phrase in a record
    --    representation clause. This is used to give slightly different (Ada 83
@@ -1073,22 +1341,32 @@ package Sinfo is
    --    must be a multiple of the given value, and the representation clause
    --    is considered to be type specific instead of subtype specific.
 
-   --  From_Default (Flag6-Sem)
+   --  From_Conditional_Expression
+   --    This flag is set on if and case statements generated by the expansion
+   --    of if and case expressions respectively. The flag is used to suppress
+   --    any finalization of controlled objects found within these statements.
+
+   --  From_Default
    --    This flag is set on the subprogram renaming declaration created in an
    --    instance for a formal subprogram, when the formal is declared with a
    --    box, and there is no explicit actual. If the flag is present, the
    --    declaration is treated as an implicit reference to the formal in the
    --    ali file.
 
-   --  Generic_Parent (Node5-Sem)
+   --  Generalized_Indexing
+   --    Present in N_Indexed_Component nodes. Set for Indexed_Component nodes
+   --    that are Ada 2012 container indexing operations. The value of the
+   --    attribute is a function call (possibly dereferenced) that corresponds
+   --    to the proper expansion of the source indexing operation. Before
+   --    expansion, the source node is rewritten as the resolved generalized
+   --    indexing.
+
+   --  Generic_Parent
    --    Generic_Parent is defined on declaration nodes that are instances. The
    --    value of Generic_Parent is the generic entity from which the instance
-   --    is obtained. Generic_Parent is also defined for the renaming
-   --    declarations and object declarations created for the actuals in an
-   --    instantiation. The generic parent of such a declaration is the
-   --    corresponding generic association in the Instantiation node.
+   --    is obtained.
 
-   --  Generic_Parent_Type (Node4-Sem)
+   --  Generic_Parent_Type
    --    Generic_Parent_Type is defined on Subtype_Declaration nodes for the
    --    actuals of formal private and derived types. Within the instance, the
    --    operations on the actual are those inherited from the parent. For a
@@ -1096,15 +1374,26 @@ package Sinfo is
    --    Generic_Parent_Type is also used in an instance to determine whether a
    --    private operation overrides an inherited one.
 
-   --  Handler_List_Entry (Node2-Sem)
-   --    This field is present in N_Object_Declaration nodes. It is set only
-   --    for the Handler_Record entry generated for an exception in zero cost
-   --    exception handling mode. It references the corresponding item in the
-   --    handler list, and is used to delete this entry if the corresponding
-   --    handler is deleted during optimization. For further details on why
-   --    this is required, see Exp_Ch11.Remove_Handler_Entries.
+   --  Has_Dereference_Action
+   --    This flag is present in N_Explicit_Dereference nodes. It is set to
+   --    indicate that the expansion has aready produced a call to primitive
+   --    Dereference of a System.Checked_Pools.Checked_Pool implementation.
+   --    Such dereference actions are produced for debugging purposes.
 
-   --  Has_No_Elaboration_Code (Flag17-Sem)
+   --  Has_Dynamic_Length_Check
+   --    This flag is present in all expression nodes. It is set to indicate
+   --    that one of the routines in unit Checks has generated a length check
+   --    action which has been inserted at the flagged node. This is used to
+   --    avoid the generation of duplicate checks.
+
+   --  Has_Local_Raise
+   --    Present in exception handler nodes. Set if the handler can be entered
+   --    via a local raise that gets transformed to a goto statement. This will
+   --    always be set if Local_Raise_Statements is non-empty, but can also be
+   --    set as a result of generation of N_Raise_xxx nodes, or flags set in
+   --    nodes requiring generation of back end checks.
+
+   --  Has_No_Elaboration_Code
    --    A flag that appears in the N_Compilation_Unit node to indicate whether
    --    or not elaboration code is present for this unit. It is initially set
    --    true for subprogram specs and bodies and for all generic units and
@@ -1115,64 +1404,81 @@ package Sinfo is
    --    generate elaboration code, and non-preelaborated packages which do
    --    not generate elaboration code.
 
-   --  Has_Priority_Pragma (Flag6-Sem)
-   --    A flag present in N_Subprogram_Body, N_Task_Definition and
-   --    N_Protected_Definition nodes to flag the presence of either a Priority
-   --    or Interrupt_Priority pragma in the declaration sequence (public or
-   --    private in the task and protected cases)
+   --  Has_Pragma_Suppress_All
+   --    This flag is set in an N_Compilation_Unit node if the Suppress_All
+   --    pragma appears anywhere in the unit. This accommodates the rather
+   --    strange placement rules of other compilers (DEC permits it at the
+   --    end of a unit, and Rational allows it as a program unit pragma). We
+   --    allow it anywhere at all, and consider it equivalent to a pragma
+   --    Suppress (All_Checks) appearing at the start of the configuration
+   --    pragmas for the unit.
 
-   --  Has_Private_View (Flag11-Sem)
+   --  Has_Private_View
    --    A flag present in generic nodes that have an entity, to indicate that
    --    the node has a private type. Used to exchange private and full
    --    declarations if the visibility at instantiation is different from the
    --    visibility at generic definition.
 
-   --  Has_Relative_Deadline_Pragma (Flag9-Sem)
+   --  Has_Relative_Deadline_Pragma
    --    A flag present in N_Subprogram_Body and N_Task_Definition nodes to
    --    flag the presence of a pragma Relative_Deadline.
 
-   --  Has_Self_Reference (Flag13-Sem)
+   --  Has_Secondary_Private_View
+   --    A flag present in generic nodes that have an entity, to indicate that
+   --    the node is either of an access type whose Designated_Type is private
+   --    or of an array type whose Component_Type is private. Used to exchange
+   --    private and full declarations if the visibility at instantiation is
+   --    different from the visibility at generic definition.
+
+   --  Has_Self_Reference
    --    Present in N_Aggregate and N_Extension_Aggregate. Indicates that one
    --    of the expressions contains an access attribute reference to the
    --    enclosing type. Such a self-reference can only appear in default-
    --    initialized aggregate for a record type.
 
-   --  Has_Storage_Size_Pragma (Flag5-Sem)
+   --  Has_SP_Choice
+   --    Present in all nodes containing a Discrete_Choices field (N_Variant,
+   --    N_Case_Expression_Alternative, N_Case_Statement_Alternative). Set to
+   --    True if the Discrete_Choices list has at least one occurrence of a
+   --    statically predicated subtype.
+
+   --  Has_Storage_Size_Pragma
    --    A flag present in an N_Task_Definition node to flag the presence of a
    --    Storage_Size pragma.
 
-   --  Has_Task_Info_Pragma (Flag7-Sem)
-   --    A flag present in an N_Task_Definition node to flag the presence of a
-   --    Task_Info pragma. Used to detect duplicate pragmas.
+   --  Has_Target_Names
+   --    Present in assignment statements. Indicates that the RHS contains
+   --    target names ("@" -- see AI12-0125-3).
 
-   --  Has_Task_Name_Pragma (Flag8-Sem)
-   --    A flag present in N_Task_Definition nodes to flag the presence of a
-   --    Task_Name pragma in the declaration sequence for the task.
-
-   --  Has_Wide_Character (Flag11-Sem)
+   --  Has_Wide_Character
    --    Present in string literals, set if any wide character (i.e. character
    --    code outside the Character range but within Wide_Character range)
    --    appears in the string. Used to implement pragma preference rules.
 
-   --  Has_Wide_Wide_Character (Flag13-Sem)
+   --  Has_Wide_Wide_Character
    --    Present in string literals, set if any wide character (i.e. character
    --    code outside the Wide_Character range) appears in the string. Used to
    --    implement pragma preference rules.
 
-   --  Hidden_By_Use_Clause (Elist4-Sem)
-   --     An entity list present in use clauses that appear within
-   --     instantiations. For the resolution of local entities, entities
-   --     introduced by these use clauses have priority over global ones, and
-   --     outer entities must be explicitly hidden/restored on exit.
+   --  Header_Size_Added
+   --    Present in N_Attribute_Reference nodes, set only for attribute
+   --    Max_Size_In_Storage_Elements. The flag indicates that the size of the
+   --    hidden list header used by the runtime finalization support has been
+   --    added to the size of the prefix. The flag also prevents the infinite
+   --    expansion of the same attribute in the said context.
 
-   --  Implicit_With (Flag16-Sem)
-   --    This flag is set in the N_With_Clause node that is implicitly
-   --    generated for runtime units that are loaded by the expander, and also
-   --    for package System, if it is loaded implicitly by a use of the
-   --    'Address or 'Tag attribute. ???There are other implicit with clauses
-   --    as well.
+   --  Hidden_By_Use_Clause
+   --    An entity list present in use clauses that appear within
+   --    instantiations. For the resolution of local entities, entities
+   --    introduced by these use clauses have priority over global ones,
+   --    and outer entities must be explicitly hidden/restored on exit.
 
-   --  Includes_Infinities (Flag11-Sem)
+   --  Import_Interface_Present
+   --    This flag is set in an Interface or Import pragma if a matching
+   --    pragma of the other kind is also present. This is used to avoid
+   --    generating some unwanted error messages.
+
+   --  Includes_Infinities
    --    This flag is present in N_Range nodes. It is set for the range of
    --    unconstrained float types defined in Standard, which include not only
    --    the given range of values, but also legitimately can include infinite
@@ -1180,164 +1486,441 @@ package Sinfo is
    --    range is given by the programmer, even if that range is identical to
    --    the range for Float.
 
-   --  Instance_Spec (Node5-Sem)
+   --  Inherited_Discriminant
+   --    This flag is present in N_Component_Association nodes. It indicates
+   --    that a given component association in an extension aggregate is the
+   --    value obtained from a constraint on an ancestor. Used to prevent
+   --    double expansion when the aggregate has expansion delayed.
+
+   --  Instance_Spec
    --    This field is present in generic instantiation nodes, and also in
    --    formal package declaration nodes (formal package declarations are
-   --    treated in a manner very similar to package instantiations). It points
-   --    to the node for the spec of the instance, inserted as part of the
-   --    semantic processing for instantiations in Sem_Ch12.
+   --    treated similarly to package instantiations). It points to the node
+   --    for the spec of the instance, inserted as part of the semantic
+   --    processing for instantiations in Sem_Ch12.
 
-   --  Is_Accessibility_Actual (Flag12-Sem)
+   --  Is_Abort_Block
+   --    Present in N_Block_Statement nodes. True if the block protects a list
+   --    of statements with an Abort_Defer / Abort_Undefer_Direct pair.
+
+   --  Is_Accessibility_Actual
    --    Present in N_Parameter_Association nodes. True if the parameter is
    --    an extra actual that carries the accessibility level of the actual
    --    for an access parameter, in a function that dispatches on result and
    --    is called in a dispatching context. Used to prevent a formal/actual
    --    mismatch when the call is rewritten as a dispatching call.
 
-   --  Is_Asynchronous_Call_Block (Flag7-Sem)
+   --  Is_Analyzed_Pragma
+   --    Present in N_Pragma nodes. Set for delayed pragmas that require a two
+   --    step analysis. The initial step is performed by routine Analyze_Pragma
+   --    and verifies the overall legality of the pragma. The second step takes
+   --    place in the various Analyze_xxx_In_Decl_Part routines which perform
+   --    full analysis. The flag prevents the reanalysis of a delayed pragma.
+
+   --  Is_Asynchronous_Call_Block
    --    A flag set in a Block_Statement node to indicate that it is the
    --    expansion of an asynchronous entry call. Such a block needs cleanup
    --    handler to assure that the call is cancelled.
 
-   --  Is_Component_Left_Opnd  (Flag13-Sem)
-   --  Is_Component_Right_Opnd (Flag14-Sem)
+   --  Is_Boolean_Aspect
+   --    Present in N_Aspect_Specification node. Set if the aspect is for a
+   --    boolean aspect (i.e. Aspect_Id is in Boolean_Aspect subtype).
+
+   --  Is_Checked
+   --    Present in N_Aspect_Specification and N_Pragma nodes. Set for an
+   --    assertion aspect or pragma, or check pragma for an assertion, that
+   --    is to be checked at run time. If either Is_Checked or Is_Ignored
+   --    is set (they cannot both be set), then this means that the status of
+   --    the pragma has been checked at the appropriate point and should not
+   --    be further modified (in some cases these flags are copied when a
+   --    pragma is rewritten).
+
+   --  Is_Checked_Ghost_Pragma
+   --    This flag is present in N_Pragma nodes. It is set when the pragma is
+   --    related to a checked Ghost entity or encloses a checked Ghost entity.
+   --    This flag has no relation to Is_Checked.
+
+   --  Is_Component_Left_Opnd
+   --  Is_Component_Right_Opnd
    --    Present in concatenation nodes, to indicate that the corresponding
    --    operand is of the component type of the result. Used in resolving
    --    concatenation nodes in instances.
 
-   --  Is_Controlling_Actual (Flag16-Sem)
-   --    This flag is set on in an expression that is a controlling argument in
+   --  Is_Controlling_Actual
+   --    This flag is set on an expression that is a controlling argument in
    --    a dispatching call. It is off in all other cases. See Sem_Disp for
    --    details of its use.
 
-   --  Is_Dynamic_Coextension (Flag18-Sem)
+   --  Is_Declaration_Level_Node
+   --    Present in call marker and instantiation nodes. Set when the constuct
+   --    appears within the declarations of a block statement, an entry body,
+   --    a subprogram body, or a task body. The flag aids the ABE Processing
+   --    phase to catch certain forms of guaranteed ABEs.
+
+   --  Is_Delayed_Aspect
+   --    Present in N_Pragma and N_Attribute_Definition_Clause nodes which
+   --    come from aspect specifications, where the evaluation of the aspect
+   --    must be delayed to the freeze point. This flag is also set True in
+   --    the corresponding N_Aspect_Specification node.
+
+   --  Is_Disabled
+   --    A flag set in an N_Aspect_Specification or N_Pragma node if there was
+   --    a Check_Policy or Assertion_Policy (or in the case of a Debug_Pragma)
+   --    a Debug_Policy pragma that resulted in totally disabling the flagged
+   --    aspect or policy as a result of using the GNAT-defined policy DISABLE.
+   --    If this flag is set, the aspect or policy is not analyzed for semantic
+   --    correctness, so any expressions etc will not be marked as analyzed.
+
+   --  Is_Dispatching_Call
+   --    Present in call marker nodes. Set when the related call which prompted
+   --    the creation of the marker is dispatching.
+
+   --  Is_Dynamic_Coextension
    --    Present in allocator nodes, to indicate that this is an allocator
    --    for an access discriminant of a dynamically allocated object. The
    --    coextension must be deallocated and finalized at the same time as
-   --    the enclosing object.
+   --    the enclosing object. The partner flag Is_Static_Coextension must
+   --    be cleared before setting this flag to True.
 
-   --  Is_Entry_Barrier_Function (Flag8-Sem)
-   --    This flag is set in an N_Subprogram_Body node which is the expansion
-   --    of an entry barrier from a protected entry body. It is used for the
-   --    circuitry checking for incorrect use of Current_Task.
+   --  Is_Effective_Use_Clause
+   --    Present in both N_Use_Type_Clause and N_Use_Package_Clause to indicate
+   --    a use clause is "used" in the current source.
 
-   --  Is_Expanded_Build_In_Place_Call (Flag11-Sem)
+   --  Is_Elaboration_Checks_OK_Node
+   --    Present in the following nodes:
+   --
+   --      assignment statement
+   --      attribute reference
+   --      call marker
+   --      entry call statement
+   --      expanded name
+   --      function call
+   --      function instantiation
+   --      identifier
+   --      package instantiation
+   --      procedure call statement
+   --      procedure instantiation
+   --      requeue statement
+   --      variable reference marker
+   --
+   --    Set when the node appears within a context which allows the generation
+   --    of run-time ABE checks. This flag determines whether the ABE
+   --    Processing phase generates conditional ABE checks and guaranteed ABE
+   --    failures.
+
+   --  Is_Elaboration_Code
+   --    Present in assignment statements. Set for an assignment which updates
+   --    the elaboration flag of a package or subprogram when the corresponding
+   --    body is successfully elaborated.
+
+   --  Is_Elaboration_Warnings_OK_Node
+   --    Present in the following nodes:
+   --
+   --      attribute reference
+   --      call marker
+   --      entry call statement
+   --      expanded name
+   --      function call
+   --      function instantiation
+   --      identifier
+   --      package instantiation
+   --      procedure call statement
+   --      procedure instantiation
+   --      requeue statement
+   --      variable reference marker
+   --
+   --    Set when the node appears within a context where elaboration warnings
+   --    are enabled. This flag determines whether the ABE processing phase
+   --    generates diagnostics on various elaboration issues.
+
+   --  Is_Entry_Barrier_Function
+   --    This flag is set on N_Subprogram_Declaration and N_Subprogram_Body
+   --    nodes which emulate the barrier function of a protected entry body.
+   --    The flag is used when checking for incorrect use of Current_Task.
+
+   --  Is_Expanded_Build_In_Place_Call
    --    This flag is set in an N_Function_Call node to indicate that the extra
    --    actuals to support a build-in-place style of call have been added to
    --    the call.
 
-   --  Is_In_Discriminant_Check (Flag11-Sem)
+   --  Is_Expanded_Dispatching_Call
+   --    This flag is set in N_Block_Statement, and expression nodes to
+   --    indicate that it is an expanded dispatching call.
+
+   --  Is_Expanded_Prefixed_Call
+   --    This flag is set in N_Function_Call and N_Procedure_Call_Statement
+   --    nodes to indicate that it is an expanded prefixed call.
+
+   --  Is_Generic_Contract_Pragma
+   --    This flag is present in N_Pragma nodes. It is set when the pragma is
+   --    a source construct, applies to a generic unit or its body, and denotes
+   --    one of the following contract-related annotations:
+   --      Abstract_State
+   --      Always_Terminates
+   --      Contract_Cases
+   --      Depends
+   --      Exceptional_Cases
+   --      Exit_Cases
+   --      Extensions_Visible
+   --      Global
+   --      Initial_Condition
+   --      Initializes
+   --      Post
+   --      Post_Class
+   --      Postcondition
+   --      Pre
+   --      Pre_Class
+   --      Precondition
+   --      Program_Exit
+   --      Refined_Depends
+   --      Refined_Global
+   --      Refined_Post
+   --      Refined_State
+   --      Subprogram_Variant
+   --      Test_Case
+
+   --  Is_Homogeneous_Aggregate
+   --    A flag set on an Ada 2022 aggregate that uses square brackets as
+   --    delimiters, and thus denotes an array or container aggregate, or
+   --    the prefix of a reduction attribute.
+
+   --  Is_Ignored
+   --    A flag set in an N_Aspect_Specification or N_Pragma node if there was
+   --    a Check_Policy or Assertion_Policy (or in the case of a Debug_Pragma)
+   --    a Debug_Policy pragma that specified a policy of IGNORE, DISABLE, or
+   --    OFF, for the pragma/aspect. If there was a Policy pragma specifying
+   --    a Policy of ON or CHECK, then this flag is reset. If no Policy pragma
+   --    gives a policy for the aspect or pragma, then there are two cases. For
+   --    an assertion aspect or pragma (one of the assertion kinds allowed in
+   --    an Assertion_Policy pragma), then Is_Ignored is set if assertions are
+   --    ignored because of the absence of a -gnata switch. For any other
+   --    aspects or pragmas, the flag is off. If this flag is set, the
+   --    aspect/pragma is fully analyzed and checked for other syntactic
+   --    and semantic errors, but it does not have any semantic effect.
+
+   --  Is_Ignored_Ghost_Pragma
+   --    This flag is present in N_Pragma nodes. It is set when the pragma is
+   --    related to an ignored Ghost entity or encloses ignored Ghost entity.
+   --    This flag has no relation to Is_Ignored.
+
+   --  Is_Implicit_With
+   --    Present in N_With_Clause nodes. Indicates that the clause does not
+   --    come from source, or is self referential. Is_Implicit_With is True
+   --    in the following cases:
+   --
+   --      * ABE mechanism - The static elaboration model of both the default
+   --        and the legacy ABE mechanism use with clauses to encode implicit
+   --        Elaborate[_All] pragmas.
+   --
+   --      * Analysis - A with clause for child unit A.B.C is equivalent to
+   --        a series of clauses for A, A.B, and A.B.C.
+   --
+   --      * RTSfind - The compiler generates code that references entities
+   --        from the runtime.
+   --
+   --      * Self-referential withs. If a with clause on the body of X says
+   --        "with X", this is legal but useless. These are not really
+   --        implicit, but are treated as such.
+
+   --  Is_In_Discriminant_Check
    --    This flag is present in a selected component, and is used to indicate
    --    that the reference occurs within a discriminant check. The
    --    significance is that optimizations based on assuming that the
    --    discriminant check has a correct value cannot be performed in this
-   --    case (or the discriminant check may be optimized away!)
+   --    case (or the discriminant check may be optimized away).
 
-   --  Is_Machine_Number (Flag11-Sem)
+   --  Is_Initialization_Block
+   --    Defined in block nodes. Set when the block statement was created by
+   --    the finalization machinery to wrap initialization statements. This
+   --    flag aids the ABE Processing phase to suppress the diagnostics of
+   --    finalization actions in initialization contexts.
+
+   --  Is_Interpolated_String_Literal
+   --    Defined in string literals. Used to differentiate string literals
+   --    composed of interpolated string elements from string literals found
+   --    in interpolated expressions.
+
+   --  Is_Interface_Pointer_Displacement
+   --    This flag is set in N_Type_Conversion nodes, and is used to indicate
+   --    that the type conversion was generated to displace the pointer to one
+   --    tagged object (pointer named "this" in the C++ terminology) from a
+   --    dispatch table to another dispatch table.
+
+   --  Is_Known_Guaranteed_ABE
+   --    Note: this flag is shared between the legacy ABE mechanism and the
+   --    default ABE mechanism.
+   --
+   --    Present in the following nodes:
+   --
+   --      call marker
+   --      formal package declaration
+   --      function call
+   --      function instantiation
+   --      package instantiation
+   --      procedure call statement
+   --      procedure instantiation
+   --
+   --    Set when the elaboration or evaluation of the scenario results in
+   --    a guaranteed ABE. The flag is used to suppress the instantiation of
+   --    generic bodies because gigi cannot handle certain forms of premature
+   --    instantiation, as well as to prevent the reexamination of the node by
+   --    the ABE Processing phase.
+
+   --  Is_Machine_Number
    --    This flag is set in an N_Real_Literal node to indicate that the value
    --    is a machine number. This avoids some unnecessary cases of converting
    --    real literals to machine numbers.
 
-   --  Is_Null_Loop (Flag16-Sem)
+   --  Is_Null_Loop
    --    This flag is set in an N_Loop_Statement node if the corresponding loop
    --    can be determined to be null at compile time. This is used to remove
    --    the loop entirely at expansion time.
 
-   --  Is_Overloaded (Flag5-Sem)
+   --  Is_Overloaded
    --    A flag present in all expression nodes. Used temporarily during
    --    overloading determination. The setting of this flag is not relevant
    --    once overloading analysis is complete.
 
-   --  Is_Power_Of_2_For_Shift (Flag13-Sem)
-   --    A flag present only in N_Op_Expon nodes. It is set when the
-   --    exponentiation is of the form 2 ** N, where the type of N is an
-   --    unsigned integral subtype whose size does not exceed the size of
-   --    Standard_Integer (i.e. a type that can be safely converted to
-   --    Natural), and the exponentiation appears as the right operand of an
-   --    integer multiplication or an integer division where the dividend is
-   --    unsigned. It is also required that overflow checking is off for both
-   --    the exponentiation and the multiply/divide node. If this set of
-   --    conditions holds, and the flag is set, then the division or
-   --    multiplication can be (and is) converted to a shift.
+   --  Is_Parenthesis_Aggregate
+   --    A flag set on an aggregate that uses parentheses as delimiters
 
-   --  Is_Protected_Subprogram_Body (Flag7-Sem)
+   --  Is_Power_Of_2_For_Shift
+   --    Present in N_Op_Expon nodes. It is set when the exponentiation is of
+   --    the form 2 ** N, where the type of N is an integer subtype whose size
+   --    does not exceed the size of Standard.Integer (i.e. a type that can be
+   --    safely converted to Natural), and the exponentiation appears as the
+   --    right operand of an integer multiplication or an integer division
+   --    where the dividend is unsigned. It is also required that overflow
+   --    checking is off for both the exponentiation and the multiply/divide
+   --    node. If this set of conditions holds, and the flag is set, then the
+   --    division or multiplication is converted to a shift.
+
+   --  Is_Preelaborable_Call
+   --    Present in call marker nodes. Set when the related call is non-static
+   --    but preelaborable.
+
+   --  Is_Prefixed_Call
+   --    This flag is set in a selected component within a generic unit, if
+   --    it resolves to a prefixed call to a primitive operation. The flag
+   --    is used to prevent accidental overloadings in an instance, when a
+   --    primitive operation and a private record component may be homographs.
+
+   --  Is_Protected_Subprogram_Body
    --    A flag set in a Subprogram_Body block to indicate that it is the
    --    implementation of a protected subprogram. Such a body needs cleanup
    --    handler to make sure that the associated protected object is unlocked
    --    when the subprogram completes.
 
-   --  Is_Static_Coextension (Flag14-Sem)
+   --  Is_Qualified_Universal_Literal
+   --    Present in N_Qualified_Expression nodes. Set when the qualification is
+   --    converting a universal literal to a specific type. Such qualifiers aid
+   --    the resolution of accidental overloading of binary or unary operators
+   --    which may occur in instances.
+
+   --  Is_Read
+   --    Present in variable reference markers. Set when the original variable
+   --    reference constitutes a read of the variable.
+
+   --  Is_Source_Call
+   --    Present in call marker nodes. Set when the related call came from
+   --    source.
+
+   --  Is_SPARK_Mode_On_Node
+   --    Present in the following nodes:
+   --
+   --      assignment statement
+   --      attribute reference
+   --      call marker
+   --      entry call statement
+   --      expanded name
+   --      function call
+   --      function instantiation
+   --      identifier
+   --      package instantiation
+   --      procedure call statement
+   --      procedure instantiation
+   --      requeue statement
+   --      variable reference marker
+   --
+   --    Set when the node appears within a context subject to SPARK_Mode On.
+   --    This flag determines when the SPARK model of elaboration be activated
+   --    by the ABE Processing phase.
+
+   --  Is_Static_Coextension
    --    Present in N_Allocator nodes. Set if the allocator is a coextension
-   --    of an object allocated on the stack rather than the heap.
+   --    of an object allocated on the stack rather than the heap. The partner
+   --    flag Is_Dynamic_Coextension must be cleared before setting this flag
+   --    to True.
 
-   --  Is_Static_Expression (Flag6-Sem)
-   --    Indicates that an expression is a static expression (RM 4.9). See spec
-   --    of package Sem_Eval for full details on the use of this flag.
+   --  Is_Static_Expression
+   --    Indicates that an expression is a static expression according to the
+   --    rules in RM-4.9. See Sem_Eval for details.
 
-   --  Is_Subprogram_Descriptor (Flag16-Sem)
-   --    Present in N_Object_Declaration, and set only for the object
-   --    declaration generated for a subprogram descriptor in fast exception
-   --    mode. See Exp_Ch11 for details of use.
+   --  Is_Structural
+   --    Present in N_Generic_Instantiation nodes. Set if the instantiation is
+   --    structural, that is to say, is the unique anonymous instantiation of
+   --    the generic unit on the actual parameters done in the outermost scope
+   --    where it would be legal to declare an identical named instantiation.
 
-   --  Is_Task_Allocation_Block (Flag6-Sem)
+   --  Is_Task_Allocation_Block
    --    A flag set in a Block_Statement node to indicate that it is the
    --    expansion of a task allocator, or the allocator of an object
    --    containing tasks. Such a block requires a cleanup handler to call
    --    Expunge_Unactivated_Tasks to complete any tasks that have been
    --    allocated but not activated when the allocator completes abnormally.
 
-   --  Is_Task_Master (Flag5-Sem)
-   --    A flag set in a Subprogram_Body, Block_Statement or Task_Body node to
+   --  Is_Task_Body_Procedure
+   --    This flag is set on N_Subprogram_Declaration and N_Subprogram_Body
+   --    nodes which emulate the body of a task unit.
+
+   --  Is_Task_Master
+   --    A flag set in a Subprogram_Body, Block_Statement, or Task_Body node to
    --    indicate that the construct is a task master (i.e. has declared tasks
    --    or declares an access to a task type).
 
-   --  Itype (Node1-Sem)
+   --  Is_Write
+   --    Present in variable reference markers. Set when the original variable
+   --    reference constitutes a write of the variable.
+
+   --  Iterator_Filter
+   --    Present in N_Loop_Parameter_Specification and N_Iterator_Specification
+   --    nodes for Ada 2022. It is used to store the condition present in the
+   --    eponymous Ada 2022 construct.
+
+   --  Itype
    --    Used in N_Itype_Reference node to reference an itype for which it is
    --    important to ensure that it is defined. See description of this node
    --    for further details.
 
-   --  Kill_Range_Check (Flag11-Sem)
-   --    Used in an N_Unchecked_Type_Conversion node to indicate that the
-   --    result should not be subjected to range checks. This is used for the
-   --    implementation of Normalize_Scalars.
+   --  Kill_Range_Check
+   --    Used in N_Indexed_Component to indicate that its expressions should
+   --    not be subjected to range checks and in N_Unchecked_Type_Conversion
+   --    to indicate that the result of the conversion should not be subjected
+   --    to range checks. This is used for the implementation of aggregates and
+   --    Normalize_Scalars respectively.
 
-   --  Label_Construct (Node2-Sem)
+   --  Label_Construct
    --    Used in an N_Implicit_Label_Declaration node. Refers to an N_Label,
    --    N_Block_Statement or N_Loop_Statement node to which the label
-   --    declaration applies. This is not currently used in the compiler
-   --    itself, but it is useful in the implementation of ASIS queries.
-   --    This field is left empty for the special labels generated as part
-   --    of expanding raise statements with a local exception handler.
+   --    declaration applies. The field is left empty for the special labels
+   --    generated as part of expanding raise statements with a local exception
+   --    handler.
 
-   --  Library_Unit (Node4-Sem)
-   --    In a stub node, Library_Unit points to the compilation unit node of
-   --    the corresponding subunit.
+   --  Library_Unit
+   --    Direct use of this field should be avoided; use the wrappers in
+   --    Sinfo.Utils instead.
    --
-   --    In a with clause node, Library_Unit points to the spec of the with'ed
-   --    unit.
+   --    This field is used to store the following:
    --
-   --    In a compilation unit node, the usage depends on the unit type:
+   --    In N_Compilation_Unit: Spec_Lib_Unit, Body_Lib_Unit, Subunit_Parent.
    --
-   --     For a library unit body, Library_Unit points to the compilation unit
-   --     node of the corresponding spec, unless it's a subprogram body with
-   --     Acts_As_Spec set, in which case it points to itself.
+   --    In N_Body_Stub: Stub_Subunit.
    --
-   --     For a spec, Library_Unit points to the compilation unit node of the
-   --     corresponding body, if present. The body will be present if the spec
-   --     is or contains generics that we needed to instantiate. Similarly, the
-   --     body will be present if we needed it for inlining purposes. Thus, if
-   --     we have a spec/body pair, both of which are present, they point to
-   --     each other via Library_Unit.
+   --    In N_With_Clause: Withed_Lib_Unit
    --
-   --     For a subunit, Library_Unit points to the compilation unit node of
-   --     the parent body.
-   --
-   --    Note that this field is not used to hold the parent pointer for child
-   --    unit (which might in any case need to use it for some other purpose as
-   --    described above). Instead for a child unit, implicit with's are
-   --    generated for all parents.
+   --    See Sinfo.Utils for details.
 
-   --  Local_Raise_Statements (Elist1)
+   --  Local_Raise_Statements
    --    This field is present in exception handler nodes. It is set to
    --    No_Elist in the normal case. If there is at least one raise statement
    --    which can potentially be handled as a local raise, then this field
@@ -1348,12 +1931,12 @@ package Sinfo is
    --    N_Raise_xxx_Error nodes since the transformation of these nodes is
    --    handled by the back end (using the N_Push/N_Pop mechanism).
 
-   --  Loop_Actions (List2-Sem)
+   --  Loop_Actions
    --    A list present in Component_Association nodes in array aggregates.
    --    Used to collect actions that must be executed within the loop because
    --    they may need to be evaluated anew each time through.
 
-   --  Limited_View_Installed (Flag18-Sem)
+   --  Limited_View_Installed
    --    Present in With_Clauses and in package specifications. If set on
    --    with_clause, it indicates that this clause has created the current
    --    limited view of the designated package. On a package specification, it
@@ -1361,13 +1944,13 @@ package Sinfo is
    --    package is mentioned in a limited_with_clause in the closure of the
    --    unit being compiled.
 
-   --  Local_Raise_Not_OK (Flag7-Sem)
+   --  Local_Raise_Not_OK
    --    Present in N_Exception_Handler nodes. Set if the handler contains
    --    a construct (reraise statement, or call to subprogram in package
    --    GNAT.Current_Exception) that makes the handler unsuitable as a target
    --    for a local raise (one that could otherwise be converted to a goto).
 
-   --  Must_Be_Byte_Aligned (Flag14-Sem)
+   --  Must_Be_Byte_Aligned
    --    This flag is present in N_Attribute_Reference nodes. It can be set
    --    only for the Address and Unrestricted_Access attributes. If set it
    --    means that the object for which the address/access is given must be on
@@ -1380,7 +1963,7 @@ package Sinfo is
    --    has more information about type layout and may be able to (but is not
    --    guaranteed to) prevent making unnecessary copies.
 
-   --  Must_Not_Freeze (Flag8-Sem)
+   --  Must_Not_Freeze
    --    A flag present in all expression nodes. Normally expressions cause
    --    freezing as described in the RM. If this flag is set, then this is
    --    inhibited. This is used by the analyzer and expander to label nodes
@@ -1389,31 +1972,37 @@ package Sinfo is
    --    present in an N_Subtype_Indication node, since we also use these in
    --    calls to Freeze_Expression.
 
-   --  Next_Entity (Node2-Sem)
-   --    Present in defining identifiers, defining character literals and
+   --  Next_Entity
+   --    Present in defining identifiers, defining character literals, and
    --    defining operator symbols (i.e. in all entities). The entities of a
    --    scope are chained, and this field is used as the forward pointer for
    --    this list. See Einfo for further details.
 
-   --  Next_Implicit_With (Node3-Sem)
+   --  Next_Exit_Statement
+   --    Present in N_Exit_Statement nodes. The exit statements for a loop are
+   --    chained (in reverse order of appearance) from the First_Exit_Statement
+   --    field of the E_Loop entity for the loop. Next_Exit_Statement points to
+   --    the next entry on this chain (Empty = end of list).
+
+   --  Next_Implicit_With
    --    Present in N_With_Clause. Part of a chain of with_clauses generated
    --    in rtsfind to indicate implicit dependencies on predefined units. Used
    --    to prevent multiple with_clauses for the same unit in a given context.
    --    A postorder traversal of the tree whose nodes are units and whose
-   --    links are with_clauses defines the order in which Inspector must
+   --    links are with_clauses defines the order in which CodePeer must
    --    examine a compiled unit and its full context. This ordering ensures
-   --    that any subprogram call is examined after the subprogram declartion
+   --    that any subprogram call is examined after the subprogram declaration
    --    has been seen.
 
-   --  Next_Named_Actual (Node4-Sem)
-   --    Present in parameter association node. Set during semantic analysis to
-   --    point to the next named parameter, where parameters are ordered by
+   --  Next_Named_Actual
+   --    Present in parameter association nodes. Set during semantic analysis
+   --    to point to the next named parameter, where parameters are ordered by
    --    declaration order (as opposed to the actual order in the call, which
    --    may be different due to named associations). Not that this field
    --    points to the explicit actual parameter itself, not to the
    --    N_Parameter_Association node (its parent).
 
-   --  Next_Pragma (Node1-Sem)
+   --  Next_Pragma
    --    Present in N_Pragma nodes. Used to create a linked list of pragma
    --    nodes. Currently used for two purposes:
    --
@@ -1423,13 +2012,18 @@ package Sinfo is
    --      Used by processing for Pre/Postcondition pragmas to store a list of
    --      pragmas associated with the spec of a subprogram (see Sem_Prag for
    --      details).
+   --
+   --      Used by processing for pragma SPARK_Mode to store multiple pragmas
+   --      the apply to the same construct. These are visible/private mode for
+   --      a package spec and declarative/statement mode for package body.
 
-   --  Next_Rep_Item (Node5-Sem)
-   --    Present in pragma nodes and attribute definition nodes. Used to link
-   --    representation items that apply to an entity. See description of
-   --    First_Rep_Item field in Einfo for full details.
+   --  Next_Rep_Item
+   --    Present in pragma nodes, attribute definition nodes, enumeration rep
+   --    clauses, record rep clauses, aspect specification and null statement
+   --    nodes. Used to link representation items that apply to an entity. See
+   --    full description of First_Rep_Item field in Einfo for further details.
 
-   --  Next_Use_Clause (Node3-Sem)
+   --  Next_Use_Clause
    --    While use clauses are active during semantic processing, they are
    --    chained from the scope stack entry, using Next_Use_Clause as a link
    --    pointer, with Empty marking the end of the list. The head pointer is
@@ -1437,37 +2031,66 @@ package Sinfo is
    --    processing (i.e. when Gigi sees the tree, the contents of this field
    --    is undefined and should not be read).
 
-   --  No_Ctrl_Actions (Flag7-Sem)
-   --    Present in N_Assignment_Statement to indicate that no finalize nor
-   --    adjust should take place on this assignment even though the rhs is
-   --    controlled. This is used in init procs and aggregate expansions where
-   --    the generated assignments are more initialisations than real
-   --    assignments.
+   --  No_Ctrl_Actions
+   --    Present in N_Assignment_Statement to indicate that neither Finalize
+   --    nor Adjust should take place on this assignment even though the LHS
+   --    and RHS are controlled. Also to indicate that the primitive _assign
+   --    should not be used for a tagged assignment. This flag is only used
+   --    in initialization procedures, and the expansion of aggregates, object
+   --    declarations and allocators, where the generated assignments are
+   --    initializations, not real assignments. Note that it also suppresses
+   --    the creation of transient scopes around the N_Assignment_Statement,
+   --    in other words it disables all controlled actions for the assignment.
+   --    Additional note: the code generator should avoid creating a temporary
+   --    for the RHS when this flag is set on the N_Assignment_Statement node,
+   --    including when this RHS is a function call.
 
-   --  No_Elaboration_Check (Flag14-Sem)
+   --  No_Elaboration_Check
+   --    Note: this flag is relevant only for the legacy ABE mechanism and
+   --    should not be used outside of that context.
+   --
    --    Present in N_Function_Call and N_Procedure_Call_Statement. Indicates
    --    that no elaboration check is needed on the call, because it appears in
    --    the context of a local Suppress pragma. This is used on calls within
    --    task bodies, where the actual elaboration checks are applied after
    --    analysis, when the local scope stack is not present.
 
-   --  No_Entities_Ref_In_Spec (Flag8-Sem)
+   --  No_Entities_Ref_In_Spec
    --    Present in N_With_Clause nodes. Set if the with clause is on the
    --    package or subprogram spec where the main unit is the corresponding
    --    body, and no entities of the with'ed unit are referenced by the spec
    --    (an entity may still be referenced in the body, so this flag is used
    --    to generate the proper message (see Sem_Util.Check_Unused_Withs for
-   --    full details)
+   --    full details).
 
-   --  No_Initialization (Flag13-Sem)
+   --  No_Finalize_Actions
+   --    Present in N_Assignment_Statement to indicate that no Finalize should
+   --    take place on this assignment even though the LHS is controlled. Also
+   --    to indicate that the primitive _assign should not be used for a tagged
+   --    assignment. This flag is only used in initialization procedures, and
+   --    the expansion of aggregates, object declarations and allocators, where
+   --    the generated assignments are initializations, not real assignments.
+   --    Note that, unlike No_Ctrl_Actions, this flag does *not* suppress the
+   --    creation of transient scopes around the N_Assignment_Statement.
+   --    Additional note: the code generator should avoid creating a temporary
+   --    for the RHS when this flag is set on the N_Assignment_Statement node,
+   --    including when this RHS is a function call.
+
+   --  No_Initialization
    --    Present in N_Object_Declaration and N_Allocator to indicate that the
    --    object must not be initialized (by Initialize or call to an init
    --    proc). This is needed for controlled aggregates. When the Object
    --    declaration has an expression, this flag means that this expression
    --    should not be taken into account (needed for in place initialization
-   --    with aggregates).
+   --    with aggregates, and for object with an address clause, which are
+   --    initialized with an assignment at freeze time).
 
-   --  No_Truncation (Flag17-Sem)
+   --  No_Minimize_Eliminate
+   --    This flag is present in membership operator nodes (N_In/N_Not_In).
+   --    It is used to indicate that processing for extended overflow checking
+   --    modes is not required (this is used to prevent infinite recursion).
+
+   --  No_Truncation
    --    Present in N_Unchecked_Type_Conversion node. This flag has an effect
    --    only if the RM_Size of the source is greater than the RM_Size of the
    --    target for scalar operands. Normally in such a case we truncate some
@@ -1479,23 +2102,40 @@ package Sinfo is
    --    is used for properly setting out of range values for use by pragmas
    --    Initialize_Scalars and Normalize_Scalars.
 
-   --  Original_Discriminant (Node2-Sem)
+   --  Null_Excluding_Subtype
+   --    Present in N_Access_To_Object_Definition. Indicates that the subtype
+   --    indication carries a null-exclusion indicator, which is distinct from
+   --    the null-exclusion indicator that may precede the access keyword.
+
+   --  Original_Pragma
+   --    When aspects with assertion level associations are transformed in to
+   --    individual aspects without the assertion level we store the original
+   --    aspect in this attribute. This is used to avoid duplicate detection on
+   --    these aspects.
+
+   --  Original_Discriminant
    --    Present in identifiers. Used in references to discriminants that
    --    appear in generic units. Because the names of the discriminants may be
    --    different in an instance, we use this field to recover the position of
    --    the discriminant in the original type, and replace it with the
    --    discriminant at the same position in the instantiated type.
 
-   --  Original_Entity (Node2-Sem)
+   --  Original_Entity
    --    Present in numeric literals. Used to denote the named number that has
    --    been constant-folded into the given literal. If literal is from
    --    source, or the result of some other constant-folding operation, then
    --    Original_Entity is empty. This field is needed to handle properly
    --    named numbers in generic units, where the Associated_Node field
    --    interferes with the Entity field, making it impossible to preserve the
-   --    original entity at the point of instantiation (ASIS problem).
+   --    original entity at the point of instantiation.
 
-   --  Others_Discrete_Choices (List1-Sem)
+   --  Original_Pragma
+   --    When pragmas with assertion level associations are transformed in to
+   --    individual pragmas without the assertion level we store the original
+   --    prama in this attribute. This is used to avoid duplicate detection on
+   --    these pragmas.
+
+   --  Others_Discrete_Choices
    --    When a case statement or variant is analyzed, the semantic checks
    --    determine the actual list of choices that correspond to an others
    --    choice. This list is materialized for later use by the expander and
@@ -1504,52 +2144,54 @@ package Sinfo is
    --    list of discrete choices, except that of course it cannot contain an
    --    N_Others_Choice entry.
 
-   --  Parameter_List_Truncated (Flag17-Sem)
-   --    Present in N_Function_Call and N_Procedure_Call_Statement nodes. Set
-   --    (for OpenVMS ports of GNAT only) if the parameter list is truncated as
-   --    a result of a First_Optional_Parameter specification in an
-   --    Import_Function, Import_Procedure, or Import_Valued_Procedure pragma.
-   --    The truncation is done by the expander by removing trailing parameters
-   --    from the argument list, in accordance with the set of rules allowing
-   --    such parameter removal. In particular, parameters can be removed
-   --    working from the end of the parameter list backwards up to and
-   --    including the entry designated by First_Optional_Parameter in the
-   --    Import pragma. Parameters can be removed if they are implicit and the
-   --    default value is a known-at-compile-time value, including the use of
-   --    the Null_Parameter attribute, or if explicit parameter values are
-   --    present that match the corresponding defaults.
-
-   --  Parent_Spec (Node4-Sem)
+   --  Parent_Spec
    --    For a library unit that is a child unit spec (package or subprogram
    --    declaration, generic declaration or instantiation, or library level
-   --    rename, this field points to the compilation unit node for the parent
+   --    rename) this field points to the compilation unit node for the parent
    --    package specification. This field is Empty for library bodies (the
    --    parent spec in this case can be found from the corresponding spec).
 
-   --  Pragma_Enabled (Flag5-Sem)
-   --    Present in N_Pragma nodes. This flag is relevant only for pragmas
-   --    Assert, Check, Precondition, and Postcondition. It is true if the
-   --    check corresponding to the pragma type is enabled at the point where
-   --    the pragma appears.
+   --  Parent_With
+   --    Present in N_With_Clause nodes. The flag indicates that the clause
+   --    was generated for an ancestor unit to provide proper visibility. A
+   --    with clause for child unit A.B.C produces two implicit parent with
+   --    clauses for A and A.B.
 
-   --  Present_Expr (Uint3-Sem)
+   --  Premature_Use
+   --    Present in N_Incomplete_Type_Declaration node. Used for improved
+   --    error diagnostics: if there is a premature usage of an incomplete
+   --    type, a subsequently generated error message indicates the position
+   --    of its full declaration.
+
+   --  Pragma_Ghost_Assertion_Level
+   --     Assertion_Level that was originally used in the assertion level
+   --     associations of its arguments. These pragmas are transformed to new
+   --     pragmas with the associated arguments and the original assertion
+   --     level is stored in this attribute.
+
+   --  Present_Expr
    --    Present in an N_Variant node. This has a meaningful value only after
    --    Gigi has back annotated the tree with representation information. At
    --    this point, it contains a reference to a gcc expression that depends
-   --    on the values of one or more discriminants. Give a set of discriminant
-   --    values, this expression evaluates to False (zero) if variant is not
-   --    present, and True (non-zero) if it is present. See unit Repinfo for
-   --    further details on gigi back annotation. This field is used during
-   --    ASIS processing (data decomposition annex) to determine if a field is
-   --    present or not.
+   --    on the values of one or more discriminants. Given a set of
+   --    discriminant values, this expression evaluates to False (zero) if
+   --    variant is not present, and True (non-zero) if it is present. See
+   --    unit Repinfo for further details on gigi back annotation. This field
+   --    is used during back-annotation processing (for -gnatR -gnatc) to
+   --    determine if a field is present or not.
 
-   --  Print_In_Hex (Flag13-Sem)
+   --  Prev_Use_Clause
+   --    Present in both N_Use_Package_Clause and N_Use_Type_Clause. Used in
+   --    detection of ineffective use clauses by allowing a chain of related
+   --    clauses together to avoid traversing the current scope stack.
+
+   --  Print_In_Hex
    --    Set on an N_Integer_Literal node to indicate that the value should be
    --    printed in hexadecimal in the sprint listing. Has no effect on
    --    legality or semantics of program, only on the displayed output. This
    --    is used to clarify output from the packed array cases.
 
-   --  Procedure_To_Call (Node2-Sem)
+   --  Procedure_To_Call
    --    Present in N_Allocator, N_Free_Statement, N_Simple_Return_Statement,
    --    and N_Extended_Return_Statement nodes. References the entity for the
    --    declaration of the procedure to be called to accomplish the required
@@ -1558,45 +2200,29 @@ package Sinfo is
    --    allocating the return value), and for the Deallocate procedure in the
    --    case of N_Free_Statement.
 
-   --  Raises_Constraint_Error (Flag7-Sem)
+   --  Raises_Constraint_Error
    --    Set on an expression whose evaluation will definitely fail constraint
-   --    error check. In the case of static expressions, this flag must be set
-   --    accurately (and if it is set, the expression is typically illegal
-   --    unless it appears as a non-elaborated branch of a short-circuit form).
-   --    For a non-static expression, this flag may be set whenever an
-   --    expression (e.g. an aggregate) is known to raise constraint error. If
-   --    set, the expression definitely will raise CE if elaborated at runtime.
-   --    If not set, the expression may or may not raise CE. In other words, on
-   --    static expressions, the flag is set accurately, on non-static
-   --    expressions it is set conservatively.
+   --    error check. See Sem_Eval for details.
 
-   --  Redundant_Use (Flag13-Sem)
+   --  Redundant_Use
    --    Present in nodes that can appear as an operand in a use clause or use
    --    type clause (identifiers, expanded names, attribute references). Set
    --    to indicate that a use is redundant (and therefore need not be undone
    --    on scope exit).
 
-   --  Renaming_Exception (Node2-Sem)
-   --    Present in N_Exception_Declaration node. Used to point back to the
-   --    exception renaming for an exception declared within a subprogram.
-   --    What happens is that an exception declared in a subprogram is moved
-   --    to the library level with a unique name, and the original exception
-   --    becomes a renaming. This link from the library level exception to the
-   --    renaming declaration allows registering of the proper exception name.
-
-   --  Return_Statement_Entity (Node5-Sem)
+   --  Return_Statement_Entity
    --    Present in N_Simple_Return_Statement and N_Extended_Return_Statement.
    --    Points to an E_Return_Statement representing the return statement.
 
-   --  Return_Object_Declarations (List3)
-   --    Present in N_Extended_Return_Statement.
-   --    Points to a list initially containing a single
-   --    N_Object_Declaration representing the return object.
-   --    We use a list (instead of just a pointer to the object decl)
-   --    because Analyze wants to insert extra actions on this list.
+   --  Return_Object_Declarations
+   --    Present in N_Extended_Return_Statement. Points to a list initially
+   --    containing a single N_Object_Declaration representing the return
+   --    object. We use a list (instead of just a pointer to the object decl)
+   --    because Analyze wants to insert extra actions on this list, before the
+   --    N_Object_Declaration, which always remains last on the list.
 
-   --  Rounded_Result (Flag18-Sem)
-   --    Present in N_Type_Conversion, N_Op_Divide and N_Op_Multiply nodes.
+   --  Rounded_Result
+   --    Present in N_Type_Conversion, N_Op_Divide, and N_Op_Multiply nodes.
    --    Used in the fixed-point cases to indicate that the result must be
    --    rounded as a result of the use of the 'Round attribute. Also used for
    --    integer N_Op_Divide nodes to indicate that the result should be
@@ -1605,56 +2231,63 @@ package Sinfo is
    --    are the result of expansion of rounded fixed-point divide, conversion
    --    and multiplication operations.
 
-   --  SCIL_Entity (Node4-Sem)
-   --    Present in SCIL nodes. Used to reference the tagged type associated
-   --    with the SCIL node.
+   --  Save_Invocation_Graph_Of_Body
+   --    Present in compilation unit nodes. Set when the elaboration mechanism
+   --    must record all invocation constructs and invocation relations within
+   --    the body of the compilation unit.
+   --
+   --  SCIL_Entity
+   --    Present in SCIL nodes. References the specific tagged type associated
+   --    with the SCIL node (for an N_SCIL_Dispatching_Call node, this is
+   --    the controlling type of the call; for an N_SCIL_Membership_Test node
+   --    generated as part of testing membership in T'Class, this is T; for an
+   --    N_SCIL_Dispatch_Table_Tag_Init node, this is the type being declared).
 
-   --  SCIL_Related_Node (Node1-Sem)
-   --    Present in SCIL nodes. Used to reference a tree node that requires
-   --    special processing in the CodePeer backend.
+   --  SCIL_Controlling_Tag
+   --    Present in N_SCIL_Dispatching_Call nodes. References the controlling
+   --    tag of a dispatching call. This is usually an N_Selected_Component
+   --    node (for a _tag component), but may be an N_Object_Declaration or
+   --    N_Parameter_Specification node in some cases (e.g., for a call to
+   --    a classwide streaming operation or a call to an instance of
+   --    Ada.Tags.Generic_Dispatching_Constructor).
 
-   --  SCIL_Controlling_Tag (Node5-Sem)
-   --    Present in N_SCIL_Dispatching_Call nodes. Used to reference the
-   --    controlling tag of a dispatching call.
-
-   --  SCIL_Tag_Value (Node5-Sem)
+   --  SCIL_Tag_Value
    --    Present in N_SCIL_Membership_Test nodes. Used to reference the tag
-   --    value that is being tested.
+   --    of the value that is being tested.
 
-   --  SCIL_Target_Prim (Node2-Sem)
-   --    Present in N_SCIL_Dispatching_Call nodes. Used to reference the tagged
-   --    type primitive associated with the SCIL node.
+   --  SCIL_Target_Prim
+   --    Present in N_SCIL_Dispatching_Call nodes. References the primitive
+   --    operation named (statically) in a dispatching call.
 
-   --  Scope (Node3-Sem)
-   --    Present in defining identifiers, defining character literals and
+   --  Scope
+   --    Present in defining identifiers, defining character literals, and
    --    defining operator symbols (i.e. in all entities). The entities of a
    --    scope all use this field to reference the corresponding scope entity.
    --    See Einfo for further details.
 
-   --  Shift_Count_OK (Flag4-Sem)
+   --  Scope_Link
+   --    Present in N_Expression_With_Actions nodes. References the internally
+   --    built scope created to provide proper visibility of the declare_items
+   --    to the expander.
+
+   --  Selector_Name
+   --    Present in N_Expanded_Name N_Selected_Component,
+   --    N_Generic_Association, and N_Parameter_Association nodes.
+
+   --  Shift_Count_OK
    --    A flag present in shift nodes to indicate that the shift count is
    --    known to be in range, i.e. is in the range from zero to word length
    --    minus one. If this flag is not set, then the shift count may be
    --    outside this range, i.e. larger than the word length, and the code
-   --    must ensure that such shift counts give the appropriate result.
+   --    generated by the back end must ensure that such shift counts give the
+   --    appropriate result.
 
-   --  Source_Type (Node1-Sem)
+   --  Source_Type
    --    Used in an N_Validate_Unchecked_Conversion node to point to the
    --    source type entity for the unchecked conversion instantiation
    --    which gigi must do size validation for.
 
-   --  Static_Processing_OK (Flag4-Sem)
-   --    Present in N_Aggregate nodes. When the Compile_Time_Known_Aggregate
-   --    flag is set, the full value of the aggregate can be determined at
-   --    compile time and the aggregate can be passed as is to the back-end.
-   --    In this event it is irrelevant whether this flag is set or not.
-   --    However, if the flag Compile_Time_Known_Aggregate is not set but
-   --    Static_Processing_OK is set, the aggregate can (but need not) be
-   --    converted into a compile time known aggregate by the expander. See
-   --    Sem_Aggr for the specific conditions under which an aggregate has its
-   --    Static_Processing_OK flag set.
-
-   --  Storage_Pool (Node1-Sem)
+   --  Storage_Pool
    --    Present in N_Allocator, N_Free_Statement, N_Simple_Return_Statement,
    --    and N_Extended_Return_Statement nodes. References the entity for the
    --    storage pool to be used for the allocate or free call or for the
@@ -1664,43 +2297,59 @@ package Sinfo is
    --    value of a type whose size is not known at compile time on the
    --    secondary stack.
 
-   --  Suppress_Loop_Warnings (Flag17-Sem)
+   --  Suppress_Assignment_Checks
+   --    Used in generated N_Assignment_Statement nodes to suppress predicate
+   --    and range checks in cases where the generated code knows that the
+   --    value being assigned is in range and satisfies any predicate. Also
+   --    can be set in N_Object_Declaration nodes, to similarly suppress any
+   --    checks on the initializing value. In assignment statements it also
+   --    suppresses access checks in the generated code for out- and in-out
+   --    parameters in entry calls, as well as discriminant and length checks.
+
+   --  Suppress_Loop_Warnings
    --    Used in N_Loop_Statement node to indicate that warnings within the
    --    body of the loop should be suppressed. This is set when the range
    --    of a FOR loop is known to be null, or is probably null (loop would
    --    only execute if invalid values are present).
 
-   --  Target_Type (Node2-Sem)
+   --  Target
+   --    Present in call and variable reference marker nodes. References the
+   --    entity of the original entity, operator, or subprogram being invoked,
+   --    or the original variable being read or written.
+
+   --  Call_Or_Target_Loop
+   --    Present in continue statements. Set by Analyze_Continue_Statement and
+   --    used by Expand_Continue_Statement. If Analyze_Continue_Statement
+   --    concluded that its input node was in fact a call to a procedure named
+   --    "Continue", it contains the corresponding N_Procedure_Call_Statement
+   --    node. Otherwise it contains the E_Loop_Id of the loop the continue
+   --    statement applies to. Finally, if Analyze_Continue_Statement detects
+   --    an error, this field is set to Empty.
+
+   --  Tag_Propagated
+   --    This flag is set in N_Identifier, N_Explicit_Dereference, and N_Type_
+   --    Conversion nodes that are the LHS of an assignment statement. Used to
+   --    remember that the RHS of the assignment has tag indeterminate function
+   --    calls and the tag has been propagated to the calls (as part of the
+   --    bottom-up analysis of the RHS of the assignment statement).
+
+   --  Target_Type
    --    Used in an N_Validate_Unchecked_Conversion node to point to the target
    --    type entity for the unchecked conversion instantiation which gigi must
    --    do size validation for.
 
-   --  Then_Actions (List3-Sem)
-   --    This field is present in conditional expression nodes. During code
-   --    expansion we use the Insert_Actions procedure (in Exp_Util) to insert
-   --    actions at an appropriate place in the tree to get elaborated at the
-   --    right time. For conditional expressions, we have to be sure that the
-   --    actions for the Then branch are only elaborated if the condition is
-   --    True. The Then_Actions field is used as a temporary parking place for
+   --  Then_Actions
+   --    This field is present in if expression nodes. During code expansion
+   --    we use the Insert_Actions procedure (in Exp_Util) to insert actions
+   --    at an appropriate place in the tree to get elaborated at the right
+   --    time. For if expressions, we have to be sure that the actions for
+   --    for the Then branch are only elaborated if the condition is True.
+   --    The Then_Actions field is used as a temporary parking place for
    --    these actions. The final tree is always rewritten to eliminate the
    --    need for this field, so in the tree passed to Gigi, this field is
    --    always set to No_List.
 
-   --  Treat_Fixed_As_Integer (Flag14-Sem)
-   --    This flag appears in operator nodes for divide, multiply, mod and rem
-   --    on fixed-point operands. It indicates that the operands are to be
-   --    treated as integer values, ignoring small values. This flag is only
-   --    set as a result of expansion of fixed-point operations. Typically a
-   --    fixed-point multiplication in the source generates subsidiary
-   --    multiplication and division operations that work with the underlying
-   --    integer values and have this flag set. Note that this flag is not
-   --    needed on other arithmetic operations (add, neg, subtract etc.) since
-   --    in these cases it is always the case that fixed is treated as integer.
-   --    The Etype field MUST be set if this flag is set. The analyzer knows to
-   --    leave such nodes alone, and whoever makes them must set the correct
-   --    Etype value.
-
-   --  TSS_Elist (Elist3-Sem)
+   --  TSS_Elist
    --    Present in N_Freeze_Entity nodes. Holds an element list containing
    --    entries for each TSS (type support subprogram) associated with the
    --    frozen type. The elements of the list are the entities for the
@@ -1708,28 +2357,58 @@ package Sinfo is
    --    if there are no type support subprograms for the type or if the freeze
    --    node is not for a type.
 
-   --  Unreferenced_In_Spec (Flag7-Sem)
+   --  Uneval_Old_Accept
+   --    Present in N_Pragma nodes. Set True if Opt.Uneval_Old is set to 'A'
+   --    (accept) at the point where the pragma is encountered (including the
+   --    case of a pragma generated from an aspect specification). It is this
+   --    setting that is relevant, rather than the setting at the point where
+   --    a contract is finally analyzed after the delay till the freeze point.
+
+   --  Uneval_Old_Warn
+   --    Present in N_Pragma nodes. Set True if Opt.Uneval_Old is set to 'W'
+   --    (warn) at the point where the pragma is encountered (including the
+   --    case of a pragma generated from an aspect specification). It is this
+   --    setting that is relevant, rather than the setting at the point where
+   --    a contract is finally analyzed after the delay till the freeze point.
+
+   --  Unreferenced_In_Spec
    --    Present in N_With_Clause nodes. Set if the with clause is on the
    --    package or subprogram spec where the main unit is the corresponding
    --    body, and is not referenced by the spec (it may still be referenced by
    --    the body, so this flag is used to generate the proper message (see
    --    Sem_Util.Check_Unused_Withs for details)
 
-   --  Was_Originally_Stub (Flag13-Sem)
+   --  Uninitialized_Variable
+   --    Present in N_Formal_Private_Type_Definition and in N_Private_
+   --    Extension_Declarations. Indicates that a variable in a generic unit
+   --    whose type is a formal private or derived type is read without being
+   --    initialized. Used to warn if the corresponding actual type is not
+   --    a fully initialized type.
+
+   --  Used_Operations
+   --    Present in N_Use_Type_Clause nodes. Holds the list of operations that
+   --    are made potentially use-visible by the clause. Simplifies processing
+   --    on exit from the scope of the use_type_clause, in particular in the
+   --    case of Use_All_Type, when those operations several scopes.
+
+   --  Was_Attribute_Reference
+   --    Present in N_Subprogram_Body. Set to True if the original source is an
+   --    attribute reference which is an actual in a generic instantiation. The
+   --    instantiation prologue renames these attributes, and expansion later
+   --    converts them into subprogram bodies.
+
+   --  Was_Expression_Function
+   --    Present in N_Subprogram_Body. True if the original source had an
+   --    N_Expression_Function, which was converted to the N_Subprogram_Body
+   --    by Analyze_Expression_Function.
+
+   --  Was_Originally_Stub
    --    This flag is set in the node for a proper body that replaces stub.
    --    During the analysis procedure, stubs in some situations get rewritten
    --    by the corresponding bodies, and we set this flag to remember that
    --    this happened. Note that it is not good enough to rely on the use of
    --    Original_Node here because of the case of nested instantiations where
    --    the substituted node can be copied.
-
-   --  Zero_Cost_Handling (Flag5-Sem)
-   --    This flag is set in all handled sequence of statement and exception
-   --    handler nodes if exceptions are to be handled using the zero-cost
-   --    mechanism (see Ada.Exceptions and System.Exceptions in files
-   --    a-except.ads/adb and s-except.ads for full details). What gigi needs
-   --    to do for such a handler is simply to put the code in the handler
-   --    somewhere. The front end has generated all necessary labels.
 
    --------------------------------------------------
    -- Note on Use of End_Label and End_Span Fields --
@@ -1830,12 +2509,18 @@ package Sinfo is
 
       --  N_Identifier
       --  Sloc points to identifier
-      --  Chars (Name1) contains the Name_Id for the identifier
-      --  Entity (Node4-Sem)
-      --  Associated_Node (Node4-Sem)
-      --  Original_Discriminant (Node2-Sem)
-      --  Redundant_Use (Flag13-Sem)
-      --  Has_Private_View (Flag11-Sem) (set in generic units)
+      --  Chars contains the Name_Id for the identifier
+      --  Entity
+      --  Associated_Node
+      --  Original_Discriminant
+      --  Is_Elaboration_Checks_OK_Node
+      --  Is_SPARK_Mode_On_Node
+      --  Is_Elaboration_Warnings_OK_Node
+      --  Has_Private_View (set in generic units)
+      --  Has_Secondary_Private_View (set in generic units)
+      --  Redundant_Use
+      --  Tag_Propagated
+      --  Atomic_Sync_Required
       --  plus fields for expression
 
       --------------------------
@@ -1866,25 +2551,25 @@ package Sinfo is
 
       --  Note: the value of an integer literal node created by the front end
       --  is never outside the range of values of the base type. However, it
-      --  can be the case that the value is outside the range of the
+      --  can be the case that the created value is outside the range of the
       --  particular subtype. This happens in the case of integer overflows
       --  with checks suppressed.
 
       --  N_Integer_Literal
       --  Sloc points to literal
-      --  Original_Entity (Node2-Sem) If not Empty, holds Named_Number that
+      --  Original_Entity If not Empty, holds Named_Number that
       --  has been constant-folded into its literal value.
-      --  Intval (Uint3) contains integer value of literal
+      --  Intval contains integer value of literal
+      --  Print_In_Hex
       --  plus fields for expression
-      --  Print_In_Hex (Flag13-Sem)
 
       --  N_Real_Literal
       --  Sloc points to literal
-      --  Original_Entity (Node2-Sem) If not Empty, holds Named_Number that
+      --  Original_Entity If not Empty, holds Named_Number that
       --  has been constant-folded into its literal value.
-      --  Realval (Ureal3) contains real value of literal
-      --  Corresponding_Integer_Value (Uint4-Sem)
-      --  Is_Machine_Number (Flag11-Sem)
+      --  Realval contains real value of literal
+      --  Corresponding_Integer_Value
+      --  Is_Machine_Number
       --  plus fields for expression
 
       --------------------------
@@ -1912,11 +2597,12 @@ package Sinfo is
 
       --  N_Character_Literal
       --  Sloc points to literal
-      --  Chars (Name1) contains the Name_Id for the identifier
-      --  Char_Literal_Value (Uint2) contains the literal value
-      --  Entity (Node4-Sem)
-      --  Associated_Node (Node4-Sem)
-      --  Has_Private_View (Flag11-Sem) set in generic units.
+      --  Chars contains the Name_Id for the identifier
+      --  Char_Literal_Value contains the literal value
+      --  Entity
+      --  Associated_Node
+      --  Has_Private_View (set in generic units)
+      --  Has_Secondary_Private_View (set in generic units)
       --  plus fields for expression
 
       --  Note: the Entity field will be missing (set to Empty) for character
@@ -1944,10 +2630,37 @@ package Sinfo is
 
       --  N_String_Literal
       --  Sloc points to literal
-      --  Strval (Str3) contains Id of string value
-      --  Has_Wide_Character (Flag11-Sem)
-      --  Has_Wide_Wide_Character (Flag13-Sem)
-      --  Is_Folded_In_Parser (Flag4)
+      --  Strval contains Id of string value
+      --  Has_Wide_Character
+      --  Has_Wide_Wide_Character
+      --  Is_Folded_In_Parser
+      --  Is_Interpolated_String_Literal
+      --  plus fields for expression
+
+      ---------------------------------------
+      --  2.6  Interpolated String Literal --
+      ---------------------------------------
+
+      --  INTERPOLATED_STRING_LITERAL ::=
+      --    'f' "{INTERPOLATED_STRING_ELEMENT}"
+
+      --  INTERPOLATED_STRING_ELEMENT ::=
+      --      ESCAPED_CHARACTER | INTERPOLATED_EXPRESSION
+      --    | non_quotation_mark_non_left_brace_GRAPHIC_CHARACTER
+
+      --  ESCAPED_CHARACTER ::= '\GRAPHIC_CHARACTER'
+
+      --  INTERPOLATED_EXPRESSION ::= '{' EXPRESSION '}'
+
+      --  Most of these syntax rules are omitted as tree nodes to simplify
+      --  semantic processing. The scanner handles escaped characters as part
+      --  of processing an interpolated string literal, and the parser stores
+      --  in the Expressions field of this node a list containing the sequence
+      --  of string literals and the roots of the interpolated expressions.
+
+      --  N_Interpolated_String_Literal
+      --  Sloc points to literal
+      --  Expressions
       --  plus fields for expression
 
       ------------------
@@ -1974,21 +2687,40 @@ package Sinfo is
       --  which are explicitly documented.
 
       --  N_Pragma
-      --  Sloc points to pragma identifier
-      --  Next_Pragma (Node1-Sem)
-      --  Pragma_Argument_Associations (List2) (set to No_List if none)
-      --  Debug_Statement (Node3) (set to Empty if not Debug, Assert)
-      --  Pragma_Identifier (Node4)
-      --  Next_Rep_Item (Node5-Sem)
-      --  Pragma_Enabled (Flag5-Sem)
+      --  Sloc points to PRAGMA
+      --  Next_Pragma
+      --  Pragma_Argument_Associations (set to No_List if none)
+      --  Corresponding_Aspect (set to Empty if not present)
+      --  Pragma_Identifier
+      --  Next_Rep_Item
+      --  Is_Generic_Contract_Pragma
+      --  Is_Checked_Ghost_Pragma
+      --  Is_Analyzed_Pragma
+      --  Class_Present set if from Aspect with 'Class
+      --  Uneval_Old_Accept
+      --  Is_Ignored_Ghost_Pragma
+      --  Is_Ignored
+      --  Is_Checked
+      --  From_Aspect_Specification
+      --  Is_Delayed_Aspect
+      --  Is_Disabled
+      --  Import_Interface_Present
+      --  Original_Pragma
+      --  Pragma_Ghost_Assertion_Level
+      --  Uneval_Old_Warn
 
       --  Note: we should have a section on what pragmas are passed on to
       --  the back end to be processed. This section should note that pragma
       --  Psect_Object is always converted to Common_Object, but there are
       --  undoubtedly many other similar notes required ???
 
-      --  Note: a utility function Pragma_Name may be applied to pragma nodes
-      --  to conveniently obtain the Chars field of the Pragma_Identifier.
+      --  Note: utility functions Pragma_Name_Unmapped and Pragma_Name may be
+      --  applied to pragma nodes to obtain the Chars or its mapped version.
+
+      --  Note: if From_Aspect_Specification is set, then Sloc points to the
+      --  aspect name, as does the Pragma_Identifier. In this case if the
+      --  pragma has a local name argument (such as pragma Inline), it is
+      --  resolved to point to the specific entity affected by the pragma.
 
       --------------------------------------
       -- 2.8  Pragma Argument Association --
@@ -1998,10 +2730,35 @@ package Sinfo is
       --    [pragma_argument_IDENTIFIER =>] NAME
       --  | [pragma_argument_IDENTIFIER =>] EXPRESSION
 
+      --  In Ada 2012, there are two more possibilities:
+
+      --  PRAGMA_ARGUMENT_ASSOCIATION ::=
+      --    [pragma_argument_ASPECT_MARK =>] NAME
+      --  | [pragma_argument_ASPECT_MARK =>] EXPRESSION
+
+      --  where the interesting allowed cases (which do not fit the syntax of
+      --  the first alternative above) are
+
+      --  ASPECT_MARK => Pre'Class |
+      --                 Post'Class |
+      --                 Type_Invariant'Class |
+      --                 Invariant'Class
+
+      --  We allow this special usage in all Ada modes, but it would be a
+      --  pain to allow these aspects to pervade the pragma syntax, and the
+      --  representation of pragma nodes internally. So what we do is to
+      --  replace these ASPECT_MARK forms with identifiers whose name is one
+      --  of the special internal names _Pre, _Post, or _Type_Invariant.
+
+      --  We do a similar replacement of these Aspect_Mark forms in the
+      --  Expression of a pragma argument association for the cases of
+      --  the first arguments of any Check pragmas and Check_Policy pragmas
+
       --  N_Pragma_Argument_Association
       --  Sloc points to first token in association
-      --  Chars (Name1) (set to No_Name if no pragma argument identifier)
-      --  Expression (Node3)
+      --  Chars (set to No_Name if no pragma argument identifier)
+      --  Expression_Copy
+      --  Expression
 
       ------------------------
       -- 2.9  Reserved Word --
@@ -2039,18 +2796,12 @@ package Sinfo is
       --  fields are defined (and access subprograms declared) in package
       --  Einfo.
 
-      --  Note: N_Defining_Identifier is an extended node whose fields are
-      --  deliberate layed out to match the layout of fields in an ordinary
-      --  N_Identifier node allowing for easy alteration of an identifier
-      --  node into a defining identifier node. For details, see procedure
-      --  Sinfo.CN.Change_Identifier_To_Defining_Identifier.
-
       --  N_Defining_Identifier
       --  Sloc points to identifier
-      --  Chars (Name1) contains the Name_Id for the identifier
-      --  Next_Entity (Node2-Sem)
-      --  Scope (Node3-Sem)
-      --  Etype (Node5-Sem)
+      --  Chars contains the Name_Id for the identifier
+      --  Next_Entity
+      --  Scope
+      --  Etype
 
       -----------------------------
       -- 3.2.1  Type Declaration --
@@ -2068,7 +2819,8 @@ package Sinfo is
 
       --  FULL_TYPE_DECLARATION ::=
       --    type DEFINING_IDENTIFIER [KNOWN_DISCRIMINANT_PART]
-      --      is TYPE_DEFINITION;
+      --      is TYPE_DEFINITION
+      --        [ASPECT_SPECIFICATIONS];
       --  | TASK_TYPE_DECLARATION
       --  | PROTECTED_TYPE_DECLARATION
 
@@ -2078,10 +2830,11 @@ package Sinfo is
 
       --  N_Full_Type_Declaration
       --  Sloc points to TYPE
-      --  Defining_Identifier (Node1)
-      --  Discriminant_Specifications (List4) (set to No_List if none)
-      --  Type_Definition (Node3)
-      --  Discr_Check_Funcs_Built (Flag11-Sem)
+      --  Defining_Identifier
+      --  Incomplete_View
+      --  Discriminant_Specifications (set to No_List if none)
+      --  Type_Definition
+      --  Discr_Check_Funcs_Built
 
       ----------------------------
       -- 3.2.1  Type Definition --
@@ -2098,18 +2851,19 @@ package Sinfo is
       --------------------------------
 
       --  SUBTYPE_DECLARATION ::=
-      --    subtype DEFINING_IDENTIFIER is [NULL_EXCLUSION] SUBTYPE_INDICATION;
+      --    subtype DEFINING_IDENTIFIER is [NULL_EXCLUSION] SUBTYPE_INDICATION
+      --      [ASPECT_SPECIFICATIONS];
 
       --  The subtype indication field is set to Empty for subtypes
       --  declared in package Standard (Positive, Natural).
 
       --  N_Subtype_Declaration
       --  Sloc points to SUBTYPE
-      --  Defining_Identifier (Node1)
-      --  Null_Exclusion_Present (Flag11)
-      --  Subtype_Indication (Node5)
-      --  Generic_Parent_Type (Node4-Sem) (set for an actual derived type).
-      --  Exception_Junk (Flag8-Sem)
+      --  Defining_Identifier
+      --  Null_Exclusion_Present
+      --  Subtype_Indication
+      --  Generic_Parent_Type (for actual of formal private or derived type)
+      --  Exception_Junk
 
       -------------------------------
       -- 3.2.2  Subtype Indication --
@@ -2131,17 +2885,19 @@ package Sinfo is
 
       --  N_Subtype_Indication
       --  Sloc points to first token of subtype mark
-      --  Subtype_Mark (Node4)
-      --  Constraint (Node3)
-      --  Etype (Node5-Sem)
-      --  Must_Not_Freeze (Flag8-Sem)
+      --  Subtype_Mark
+      --  Constraint
+      --  Etype
+      --  Must_Not_Freeze
 
-      --  Note: Etype is a copy of the Etype field of the Subtype_Mark. The
-      --  reason for this redundancy is so that in a list of array index types,
-      --  the Etype can be uniformly accessed to determine the subscript type.
-      --  This means that no Itype is constructed for the actual subtype that
-      --  is created by the subtype indication. If such an Itype is required,
-      --  it is constructed in the context in which the indication appears.
+      --  Note: Depending on context, the Etype is either the entity of the
+      --  Subtype_Mark field, or it is an itype constructed to reify the
+      --  subtype indication. In particular, such itypes are created for a
+      --  subtype indication that appears in an array type declaration. This
+      --  simplifies constraint checking in indexed components.
+
+      --  For subtype indications that appear in scalar type and subtype
+      --  declarations, the Etype is the entity of the subtype mark.
 
       -------------------------
       -- 3.2.2  Subtype Mark --
@@ -2175,17 +2931,20 @@ package Sinfo is
 
       --  OBJECT_DECLARATION ::=
       --    DEFINING_IDENTIFIER_LIST : [aliased] [constant]
-      --      [NULL_EXCLUSION] SUBTYPE_INDICATION [:= EXPRESSION];
+      --      [NULL_EXCLUSION] SUBTYPE_INDICATION [:= EXPRESSION]
+      --        [ASPECT_SPECIFICATIONS];
       --  | DEFINING_IDENTIFIER_LIST : [aliased] [constant]
-      --      ACCESS_DEFINITION [:= EXPRESSION];
+      --      ACCESS_DEFINITION [:= EXPRESSION]
+      --        [ASPECT_SPECIFICATIONS];
       --  | DEFINING_IDENTIFIER_LIST : [aliased] [constant]
-      --      ARRAY_TYPE_DEFINITION [:= EXPRESSION];
+      --      ARRAY_TYPE_DEFINITION [:= EXPRESSION]
+      --        [ASPECT_SPECIFICATIONS];
       --  | SINGLE_TASK_DECLARATION
       --  | SINGLE_PROTECTED_DECLARATION
 
       --  Note: aliased is not permitted in Ada 83 mode
 
-      --  The N_Object_Declaration node is only for the first two cases.
+      --  The N_Object_Declaration node is only for the first three cases.
       --  Single task declaration is handled by P_Task (9.1)
       --  Single protected declaration is handled by P_protected (9.5)
 
@@ -2219,27 +2978,26 @@ package Sinfo is
       --  case the front end must generate an extra temporary and initialize
       --  this temporary as required (the temporary itself is not atomic).
 
-      --  Note: there is not node kind for object definition. Instead, the
+      --  Note: there is no node kind for object definition. Instead, the
       --  corresponding field holds a subtype indication, an array type
       --  definition, or (Ada 2005, AI-406) an access definition.
 
       --  N_Object_Declaration
       --  Sloc points to first identifier
-      --  Defining_Identifier (Node1)
-      --  Aliased_Present (Flag4) set if ALIASED appears
-      --  Constant_Present (Flag17) set if CONSTANT appears
-      --  Null_Exclusion_Present (Flag11)
-      --  Object_Definition (Node4) subtype indic./array type def./access def.
-      --  Expression (Node3) (set to Empty if not present)
-      --  Handler_List_Entry (Node2-Sem)
-      --  Corresponding_Generic_Association (Node5-Sem)
-      --  More_Ids (Flag5) (set to False if no more identifiers in list)
-      --  Prev_Ids (Flag6) (set to False if no previous identifiers in list)
-      --  No_Initialization (Flag13-Sem)
-      --  Assignment_OK (Flag15-Sem)
-      --  Exception_Junk (Flag8-Sem)
-      --  Is_Subprogram_Descriptor (Flag16-Sem)
-      --  Has_Init_Expression (Flag14)
+      --  Defining_Identifier
+      --  Aliased_Present
+      --  Constant_Present set if CONSTANT appears
+      --  Null_Exclusion_Present
+      --  Object_Definition subtype indic./array type def./access def.
+      --  Expression (set to Empty if not present)
+      --  Corresponding_Generic_Association
+      --  More_Ids (set to False if no more identifiers in list)
+      --  Prev_Ids (set to False if no previous identifiers in list)
+      --  No_Initialization
+      --  Assignment_OK
+      --  Exception_Junk
+      --  Has_Init_Expression
+      --  Suppress_Assignment_Checks
 
       -------------------------------------
       -- 3.3.1  Defining Identifier List --
@@ -2265,10 +3023,10 @@ package Sinfo is
 
       --  N_Number_Declaration
       --  Sloc points to first identifier
-      --  Defining_Identifier (Node1)
-      --  Expression (Node3)
-      --  More_Ids (Flag5) (set to False if no more identifiers in list)
-      --  Prev_Ids (Flag6) (set to False if no previous identifiers in list)
+      --  Defining_Identifier
+      --  Expression
+      --  More_Ids (set to False if no more identifiers in list)
+      --  Prev_Ids (set to False if no previous identifiers in list)
 
       ----------------------------------
       -- 3.4  Derived Type Definition --
@@ -2278,23 +3036,23 @@ package Sinfo is
       --    [abstract] [limited] new [NULL_EXCLUSION] parent_SUBTYPE_INDICATION
       --    [[and INTERFACE_LIST] RECORD_EXTENSION_PART]
 
-      --  Note: ABSTRACT, LIMITED and record extension part are not permitted
-      --  in Ada 83 mode
+      --  Note: ABSTRACT, LIMITED, and record extension part are not permitted
+      --  in Ada 83 mode.
 
       --  Note: a record extension part is required if ABSTRACT is present
 
       --  N_Derived_Type_Definition
       --  Sloc points to NEW
-      --  Abstract_Present (Flag4)
-      --  Null_Exclusion_Present (Flag11) (set to False if not present)
-      --  Subtype_Indication (Node5)
-      --  Record_Extension_Part (Node3) (set to Empty if not present)
-      --  Limited_Present (Flag17)
-      --  Task_Present (Flag5) set in task interfaces
-      --  Protected_Present (Flag6) set in protected interfaces
-      --  Synchronized_Present (Flag7) set in interfaces
-      --  Interface_List (List2) (set to No_List if none)
-      --  Interface_Present (Flag16) set in abstract interfaces
+      --  Abstract_Present
+      --  Null_Exclusion_Present (set to False if not present)
+      --  Subtype_Indication
+      --  Record_Extension_Part (set to Empty if not present)
+      --  Limited_Present
+      --  Task_Present set in task interfaces
+      --  Protected_Present set in protected interfaces
+      --  Synchronized_Present set in interfaces
+      --  Interface_List (set to No_List if none)
+      --  Interface_Present set in abstract interfaces
 
       --  Note: Task_Present, Protected_Present, Synchronized_Present,
       --        Interface_List, and Interface_Present are used for abstract
@@ -2308,7 +3066,7 @@ package Sinfo is
 
       --  N_Range_Constraint
       --  Sloc points to RANGE
-      --  Range_Expression (Node4)
+      --  Range_Expression
 
       ----------------
       -- 3.5  Range --
@@ -2322,7 +3080,7 @@ package Sinfo is
       --  appears directly in the tree as an attribute reference.
 
       --  Note: the field name for a reference to a range is Range_Expression
-      --  rather than Range, because range is a reserved keyword in Ada!
+      --  rather than Range, because range is a reserved keyword in Ada.
 
       --  Note: the reason that this node has expression fields is that a
       --  range can appear as an operand of a membership test. The Etype
@@ -2331,9 +3089,10 @@ package Sinfo is
 
       --  N_Range
       --  Sloc points to ..
-      --  Low_Bound (Node1)
-      --  High_Bound (Node2)
-      --  Includes_Infinities (Flag11)
+      --  Low_Bound
+      --  High_Bound
+      --  Cannot_Be_Superflat
+      --  Includes_Infinities
       --  plus fields for expression
 
       --  Note: if the range appears in a context, such as a subtype
@@ -2355,8 +3114,8 @@ package Sinfo is
 
       --  N_Enumeration_Type_Definition
       --  Sloc points to left parenthesis
-      --  Literals (List1) (Empty for CHARACTER or WIDE_CHARACTER)
-      --  End_Label (Node4) (set to Empty if internally generated record)
+      --  Literals (Empty for CHARACTER or WIDE_CHARACTER)
+      --  End_Label (set to Empty if internally generated record)
 
       ----------------------------------------------
       -- 3.5.1  Enumeration Literal Specification --
@@ -2376,18 +3135,12 @@ package Sinfo is
       --  additional fields are defined (and access subprograms declared)
       --  in package Einfo.
 
-      --  Note: N_Defining_Character_Literal is an extended node whose fields
-      --  are deliberate layed out to match the layout of fields in an ordinary
-      --  N_Character_Literal node allowing for easy alteration of a character
-      --  literal node into a defining character literal node. For details, see
-      --  Sinfo.CN.Change_Character_Literal_To_Defining_Character_Literal.
-
       --  N_Defining_Character_Literal
       --  Sloc points to literal
-      --  Chars (Name1) contains the Name_Id for the identifier
-      --  Next_Entity (Node2-Sem)
-      --  Scope (Node3-Sem)
-      --  Etype (Node5-Sem)
+      --  Chars contains the Name_Id for the identifier
+      --  Next_Entity
+      --  Scope
+      --  Etype
 
       ------------------------------------
       -- 3.5.4  Integer Type Definition --
@@ -2412,8 +3165,8 @@ package Sinfo is
 
       --  N_Signed_Integer_Type_Definition
       --  Sloc points to RANGE
-      --  Low_Bound (Node1)
-      --  High_Bound (Node2)
+      --  Low_Bound
+      --  High_Bound
 
       ------------------------------------
       -- 3.5.4  Modular Type Definition --
@@ -2423,7 +3176,7 @@ package Sinfo is
 
       --  N_Modular_Type_Definition
       --  Sloc points to MOD
-      --  Expression (Node3)
+      --  Expression
 
       ---------------------------------
       -- 3.5.6  Real Type Definition --
@@ -2444,8 +3197,8 @@ package Sinfo is
 
       --  N_Floating_Point_Definition
       --  Sloc points to DIGITS
-      --  Digits_Expression (Node2)
-      --  Real_Range_Specification (Node4) (set to Empty if not present)
+      --  Digits_Expression
+      --  Real_Range_Specification (set to Empty if not present)
 
       -------------------------------------
       -- 3.5.7  Real Range Specification --
@@ -2456,8 +3209,8 @@ package Sinfo is
 
       --  N_Real_Range_Specification
       --  Sloc points to RANGE
-      --  Low_Bound (Node1)
-      --  High_Bound (Node2)
+      --  Low_Bound
+      --  High_Bound
 
       -----------------------------------
       -- 3.5.9  Fixed Point Definition --
@@ -2477,8 +3230,8 @@ package Sinfo is
 
       --  N_Ordinary_Fixed_Point_Definition
       --  Sloc points to DELTA
-      --  Delta_Expression (Node3)
-      --  Real_Range_Specification (Node4)
+      --  Delta_Expression
+      --  Real_Range_Specification
 
       -------------------------------------------
       -- 3.5.9  Decimal Fixed Point Definition --
@@ -2492,9 +3245,9 @@ package Sinfo is
 
       --  N_Decimal_Fixed_Point_Definition
       --  Sloc points to DELTA
-      --  Delta_Expression (Node3)
-      --  Digits_Expression (Node2)
-      --  Real_Range_Specification (Node4) (set to Empty if not present)
+      --  Delta_Expression
+      --  Digits_Expression
+      --  Real_Range_Specification (set to Empty if not present)
 
       ------------------------------
       -- 3.5.9  Digits Constraint --
@@ -2508,8 +3261,8 @@ package Sinfo is
 
       --  N_Digits_Constraint
       --  Sloc points to DIGITS
-      --  Digits_Expression (Node2)
-      --  Range_Constraint (Node4) (set to Empty if not present)
+      --  Digits_Expression
+      --  Range_Constraint (set to Empty if not present)
 
       --------------------------------
       -- 3.6  Array Type Definition --
@@ -2531,8 +3284,8 @@ package Sinfo is
 
       --  N_Unconstrained_Array_Definition
       --  Sloc points to ARRAY
-      --  Subtype_Marks (List2)
-      --  Component_Definition (Node4)
+      --  Subtype_Marks
+      --  Component_Definition
 
       -----------------------------------
       -- 3.6  Index Subtype Definition --
@@ -2559,8 +3312,12 @@ package Sinfo is
 
       --  N_Constrained_Array_Definition
       --  Sloc points to ARRAY
-      --  Discrete_Subtype_Definitions (List2)
-      --  Component_Definition (Node4)
+      --  Discrete_Subtype_Definitions
+      --  Component_Definition
+
+      --  Note: although the language allows the full syntax for discrete
+      --  subtype definitions (i.e. a discrete subtype indication or a range),
+      --  in the generated tree, we always rewrite these as N_Range nodes.
 
       --------------------------------------
       -- 3.6  Discrete Subtype Definition --
@@ -2586,11 +3343,11 @@ package Sinfo is
       --  Subtype_Indication field or else the Access_Definition field.
 
       --  N_Component_Definition
-      --  Sloc points to ALIASED, ACCESS or to first token of subtype mark
-      --  Aliased_Present (Flag4)
-      --  Null_Exclusion_Present (Flag11)
-      --  Subtype_Indication (Node5) (set to Empty if not present)
-      --  Access_Definition (Node3) (set to Empty if not present)
+      --  Sloc points to ALIASED, ACCESS, or to first token of subtype mark
+      --  Aliased_Present
+      --  Null_Exclusion_Present
+      --  Subtype_Indication (set to Empty if not present)
+      --  Access_Definition (set to Empty if not present)
 
       -----------------------------
       -- 3.6.1  Index Constraint --
@@ -2660,12 +3417,12 @@ package Sinfo is
 
       --  N_Discriminant_Specification
       --  Sloc points to first identifier
-      --  Defining_Identifier (Node1)
-      --  Null_Exclusion_Present (Flag11)
-      --  Discriminant_Type (Node5) subtype mark or access parameter definition
-      --  Expression (Node3) (set to Empty if no default expression)
-      --  More_Ids (Flag5) (set to False if no more identifiers in list)
-      --  Prev_Ids (Flag6) (set to False if no previous identifiers in list)
+      --  Defining_Identifier
+      --  Null_Exclusion_Present
+      --  Discriminant_Type subtype mark or access parameter definition
+      --  Expression (set to Empty if no default expression)
+      --  More_Ids (set to False if no more identifiers in list)
+      --  Prev_Ids (set to False if no previous identifiers in list)
 
       -----------------------------
       -- 3.7  Default Expression --
@@ -2690,7 +3447,7 @@ package Sinfo is
 
       --  N_Index_Or_Discriminant_Constraint
       --  Sloc points to left paren
-      --  Constraints (List1) points to list of discrete ranges or
+      --  Constraints points to list of discrete ranges or
       --    discriminant associations
 
       -------------------------------------
@@ -2706,9 +3463,9 @@ package Sinfo is
 
       --  N_Discriminant_Association
       --  Sloc points to first token of discriminant association
-      --  Selector_Names (List1) (always non-empty, since if no selector
-      --   names are present, this node is not used, see comment above)
-      --  Expression (Node3)
+      --  Selector_Names (always non-empty, since if no selector
+      --    names are present, this node is not used, see comment above)
+      --  Expression
 
       ---------------------------------
       -- 3.8  Record Type Definition --
@@ -2734,7 +3491,7 @@ package Sinfo is
       --    end record
       --  | null record
 
-      --  Note: the Abstract_Present, Tagged_Present and Limited_Present
+      --  Note: the Abstract_Present, Tagged_Present, and Limited_Present
       --  flags appear only for a record definition appearing in a record
       --  type definition.
 
@@ -2742,17 +3499,17 @@ package Sinfo is
 
       --  N_Record_Definition
       --  Sloc points to RECORD or NULL
-      --  End_Label (Node4) (set to Empty if internally generated record)
-      --  Abstract_Present (Flag4)
-      --  Tagged_Present (Flag15)
-      --  Limited_Present (Flag17)
-      --  Component_List (Node1) empty in null record case
-      --  Null_Present (Flag13) set in null record case
-      --  Task_Present (Flag5) set in task interfaces
-      --  Protected_Present (Flag6) set in protected interfaces
-      --  Synchronized_Present (Flag7) set in interfaces
-      --  Interface_Present (Flag16) set in abstract interfaces
-      --  Interface_List (List2) (set to No_List if none)
+      --  End_Label (set to Empty if internally generated record)
+      --  Abstract_Present
+      --  Tagged_Present
+      --  Limited_Present
+      --  Component_List empty in null record case
+      --  Null_Present set in null record case
+      --  Task_Present set in task interfaces
+      --  Protected_Present set in protected interfaces
+      --  Synchronized_Present set in interfaces
+      --  Interface_Present set in abstract interfaces
+      --  Interface_List (set to No_List if none)
 
       --  Note: Task_Present, Protected_Present, Synchronized _Present,
       --        Interface_List and Interface_Present are used for abstract
@@ -2769,9 +3526,9 @@ package Sinfo is
 
       --  N_Component_List
       --  Sloc points to first token of component list
-      --  Component_Items (List3)
-      --  Variant_Part (Node4) (set to Empty if no variant part)
-      --  Null_Present (Flag13)
+      --  Component_Items
+      --  Variant_Part (set to Empty if no variant part)
+      --  Null_Present
 
       -------------------------
       -- 3.8  Component Item --
@@ -2790,6 +3547,7 @@ package Sinfo is
       --  COMPONENT_DECLARATION ::=
       --    DEFINING_IDENTIFIER_LIST : COMPONENT_DEFINITION
       --      [:= DEFAULT_EXPRESSION]
+      --        [ASPECT_SPECIFICATIONS];
 
       --  Note: although the syntax does not permit a component definition to
       --  be an anonymous array (and the parser will diagnose such an attempt
@@ -2807,11 +3565,11 @@ package Sinfo is
 
       --  N_Component_Declaration
       --  Sloc points to first identifier
-      --  Defining_Identifier (Node1)
-      --  Component_Definition (Node4)
-      --  Expression (Node3) (set to Empty if no default expression)
-      --  More_Ids (Flag5) (set to False if no more identifiers in list)
-      --  Prev_Ids (Flag6) (set to False if no previous identifiers in list)
+      --  Defining_Identifier
+      --  Component_Definition
+      --  Expression (set to Empty if no default expression)
+      --  More_Ids (set to False if no more identifiers in list)
+      --  Prev_Ids (set to False if no previous identifiers in list)
 
       -------------------------
       -- 3.8.1  Variant Part --
@@ -2819,8 +3577,7 @@ package Sinfo is
 
       --  VARIANT_PART ::=
       --    case discriminant_DIRECT_NAME is
-      --      VARIANT
-      --      {VARIANT}
+      --      VARIANT {VARIANT}
       --    end case;
 
       --  Note: the variants list can contain pragmas as well as variants.
@@ -2828,8 +3585,8 @@ package Sinfo is
 
       --  N_Variant_Part
       --  Sloc points to CASE
-      --  Name (Node2)
-      --  Variants (List1)
+      --  Name
+      --  Variants
 
       --------------------
       -- 3.8.1  Variant --
@@ -2841,11 +3598,16 @@ package Sinfo is
 
       --  N_Variant
       --  Sloc points to WHEN
-      --  Discrete_Choices (List4)
-      --  Component_List (Node1)
-      --  Enclosing_Variant (Node2-Sem)
-      --  Present_Expr (Uint3-Sem)
-      --  Dcheck_Function (Node5-Sem)
+      --  Discrete_Choices
+      --  Component_List
+      --  Present_Expr
+      --  Dcheck_Function
+      --  Has_SP_Choice
+
+      --  Note: in the list of Discrete_Choices, the tree passed to the back
+      --  end does not have choice entries corresponding to names of statically
+      --  predicated subtypes. Such entries are always expanded out to the list
+      --  of equivalent values or ranges.
 
       ---------------------------------
       -- 3.8.1  Discrete Choice List --
@@ -2863,8 +3625,8 @@ package Sinfo is
 
       --  The only choice that appears explicitly is the OTHERS choice, as
       --  defined here. Other cases of discrete choice (expression and
-      --  discrete range) appear directly. This production is also used
-      --  for the OTHERS possibility of an exception choice.
+      --  discrete range) appear directly. N_Others_Choice is also used
+      --  in exception handlers and generic formal packages.
 
       --  Note: in accordance with the syntax, the parser does not check that
       --  OTHERS appears at the end on its own in a choice list context. This
@@ -2872,8 +3634,8 @@ package Sinfo is
 
       --  N_Others_Choice
       --  Sloc points to OTHERS
-      --  Others_Discrete_Choices (List1-Sem)
-      --  All_Others (Flag11-Sem)
+      --  Others_Discrete_Choices
+      --  All_Others
 
       ----------------------------------
       -- 3.9.1  Record Extension Part --
@@ -2920,10 +3682,11 @@ package Sinfo is
 
       --  N_Access_To_Object_Definition
       --  Sloc points to ACCESS
-      --  All_Present (Flag15)
-      --  Null_Exclusion_Present (Flag11)
-      --  Subtype_Indication (Node5)
-      --  Constant_Present (Flag17)
+      --  All_Present
+      --  Null_Exclusion_Present
+      --  Null_Excluding_Subtype
+      --  Subtype_Indication
+      --  Constant_Present
 
       -----------------------------------
       -- 3.10  General Access Modifier --
@@ -2950,17 +3713,17 @@ package Sinfo is
 
       --  N_Access_Function_Definition
       --  Sloc points to ACCESS
-      --  Null_Exclusion_Present (Flag11)
-      --  Null_Exclusion_In_Return_Present (Flag14)
-      --  Protected_Present (Flag6)
-      --  Parameter_Specifications (List3) (set to No_List if no formal part)
-      --  Result_Definition (Node4) result subtype (subtype mark or access def)
+      --  Null_Exclusion_Present
+      --  Null_Exclusion_In_Return_Present
+      --  Protected_Present
+      --  Parameter_Specifications (set to No_List if no formal part)
+      --  Result_Definition result subtype (subtype mark or access def)
 
       --  N_Access_Procedure_Definition
       --  Sloc points to ACCESS
-      --  Null_Exclusion_Present (Flag11)
-      --  Protected_Present (Flag6)
-      --  Parameter_Specifications (List3) (set to No_List if no formal part)
+      --  Null_Exclusion_Present
+      --  Protected_Present
+      --  Parameter_Specifications (set to No_List if no formal part)
 
       -----------------------------
       -- 3.10  Access Definition --
@@ -2974,11 +3737,11 @@ package Sinfo is
 
       --  N_Access_Definition
       --  Sloc points to ACCESS
-      --  Null_Exclusion_Present (Flag11)
-      --  All_Present (Flag15)
-      --  Constant_Present (Flag17)
-      --  Subtype_Mark (Node4)
-      --  Access_To_Subprogram_Definition (Node3) (set to Empty if not present)
+      --  Null_Exclusion_Present
+      --  All_Present
+      --  Constant_Present
+      --  Subtype_Mark
+      --  Access_To_Subprogram_Definition (set to Empty if not present)
 
       -----------------------------------------
       -- 3.10.1  Incomplete Type Declaration --
@@ -2989,12 +3752,13 @@ package Sinfo is
 
       --  N_Incomplete_Type_Declaration
       --  Sloc points to TYPE
-      --  Defining_Identifier (Node1)
-      --  Discriminant_Specifications (List4) (set to No_List if no
+      --  Defining_Identifier
+      --  Discriminant_Specifications (set to No_List if no
       --   discriminant part, or if the discriminant part is an
       --   unknown discriminant part)
-      --  Unknown_Discriminants_Present (Flag13) set if (<>) discriminant
-      --  Tagged_Present (Flag15)
+      --  Premature_Use used for improved diagnostics.
+      --  Unknown_Discriminants_Present set if (<>) discriminant
+      --  Tagged_Present
 
       ----------------------------
       -- 3.11  Declarative Part --
@@ -3065,8 +3829,11 @@ package Sinfo is
 
       --  N_Explicit_Dereference
       --  Sloc points to ALL
-      --  Prefix (Node3)
-      --  Actual_Designated_Subtype (Node4-Sem)
+      --  Prefix
+      --  Actual_Designated_Subtype
+      --  Has_Dereference_Action
+      --  Tag_Propagated
+      --  Atomic_Sync_Required
       --  plus fields for expression
 
       -------------------------------
@@ -3082,13 +3849,16 @@ package Sinfo is
       --  INDEXED_COMPONENT ::= PREFIX (EXPRESSION {, EXPRESSION})
 
       --  Note: the parser may generate this node in some situations where it
-      --  should be a function call. The semantic  pass must correct this
+      --  should be a function call. The semantic pass must correct this
       --  misidentification (which is inevitable at the parser level).
 
       --  N_Indexed_Component
       --  Sloc contains a copy of the Sloc value of the Prefix
-      --  Prefix (Node3)
-      --  Expressions (List1)
+      --  Prefix
+      --  Expressions
+      --  Atomic_Sync_Required
+      --  Generalized_Indexing
+      --  Kill_Range_Check
       --  plus fields for expression
 
       --  Note: if any of the subscripts requires a range check, then the
@@ -3111,8 +3881,8 @@ package Sinfo is
 
       --  N_Slice
       --  Sloc points to first token of prefix
-      --  Prefix (Node3)
-      --  Discrete_Range (Node4)
+      --  Prefix
+      --  Discrete_Range
       --  plus fields for expression
 
       -------------------------------
@@ -3126,12 +3896,14 @@ package Sinfo is
       --  node. See description of this node in the section on semantic nodes.
 
       --  N_Selected_Component
-      --  Sloc points to period
-      --  Prefix (Node3)
-      --  Selector_Name (Node2)
-      --  Associated_Node (Node4-Sem)
-      --  Do_Discriminant_Check (Flag13-Sem)
-      --  Is_In_Discriminant_Check (Flag11-Sem)
+      --  Sloc points to the period
+      --  Prefix
+      --  Selector_Name
+      --  Associated_Node
+      --  Do_Discriminant_Check
+      --  Is_In_Discriminant_Check
+      --  Atomic_Sync_Required
+      --  Is_Prefixed_Call
       --  plus fields for expression
 
       --------------------------
@@ -3198,6 +3970,16 @@ package Sinfo is
       --  references a subprogram that is a renaming, then the front end must
       --  rewrite the attribute to refer directly to the renamed entity.
 
+      --  Note: syntactically the prefix of an attribute reference must be a
+      --  name, and this (somewhat artificial) requirement is enforced by the
+      --  parser. However, for many attributes, such as 'Valid, it is quite
+      --  reasonable to apply the attribute to any value, and hence to any
+      --  expression. Internally in the tree, the prefix is an expression which
+      --  does not have to be a name, and this is handled fine by the semantic
+      --  analysis and expansion, and back ends. This arises for the case of
+      --  attribute references built by the expander (e.g. 'Valid for the case
+      --  of an implicit validity check).
+
       --  Note: In generated code, the Address and Unrestricted_Access
       --  attributes can be applied to any expression, and the meaning is
       --  to create an object containing the value (the object is in the
@@ -3209,14 +3991,17 @@ package Sinfo is
 
       --  N_Attribute_Reference
       --  Sloc points to apostrophe
-      --  Prefix (Node3)
-      --  Attribute_Name (Name2) identifier name from attribute designator
-      --  Expressions (List1) (set to No_List if no associated expressions)
-      --  Entity (Node4-Sem) used if the attribute yields a type
-      --  Associated_Node (Node4-Sem)
-      --  Do_Overflow_Check (Flag17-Sem)
-      --  Redundant_Use (Flag13-Sem)
-      --  Must_Be_Byte_Aligned (Flag14)
+      --  Prefix (general expression, see note above)
+      --  Attribute_Name identifier name from attribute designator
+      --  Expressions (set to No_List if no associated expressions)
+      --  Entity used if the attribute yields a type
+      --  Associated_Node
+      --  Is_Elaboration_Checks_OK_Node
+      --  Is_SPARK_Mode_On_Node
+      --  Is_Elaboration_Warnings_OK_Node
+      --  Header_Size_Added
+      --  Redundant_Use
+      --  Must_Be_Byte_Aligned
       --  plus fields for expression
 
       ---------------------------------
@@ -3231,7 +4016,7 @@ package Sinfo is
       --  Instead the Attribute_Name and Expressions fields of the parent
       --  node (N_Attribute_Reference node) hold the information.
 
-      --  Note: if ACCESS, DELTA or DIGITS appears in an attribute
+      --  Note: if ACCESS, DELTA, or DIGITS appears in an attribute
       --  designator, then they are treated as identifiers internally
       --  rather than the keywords of the same name.
 
@@ -3268,15 +4053,16 @@ package Sinfo is
 
       --  N_Aggregate
       --  Sloc points to left parenthesis
-      --  Expressions (List1) (set to No_List if none or null record case)
-      --  Component_Associations (List2) (set to No_List if none)
-      --  Null_Record_Present (Flag17)
-      --  Aggregate_Bounds (Node3-Sem)
-      --  Associated_Node (Node4-Sem)
-      --  Static_Processing_OK (Flag4-Sem)
-      --  Compile_Time_Known_Aggregate (Flag18-Sem)
-      --  Expansion_Delayed (Flag11-Sem)
-      --  Has_Self_Reference (Flag13-Sem)
+      --  Expressions (set to No_List if none or null record case)
+      --  Component_Associations (set to No_List if none)
+      --  Null_Record_Present
+      --  Aggregate_Bounds (array) or Ancestor_Type (record)
+      --  Associated_Node
+      --  Compile_Time_Known_Aggregate
+      --  Expansion_Delayed
+      --  Has_Self_Reference
+      --  Is_Homogeneous_Aggregate
+      --  Is_Parenthesis_Aggregate
       --  plus fields for expression
 
       --  Note: this structure is used for both record and array aggregates
@@ -3284,7 +4070,7 @@ package Sinfo is
       --  makes no attempt to enforce consistency here, so it is up to the
       --  semantic phase to make sure that the aggregate is consistent (i.e.
       --  that it is not a "half-and-half" case that mixes record and array
-      --  syntax. In particular, for a record aggregate, the expressions
+      --  syntax). In particular, for a record aggregate, the expressions
       --  field will be set if there are positional associations.
 
       --  Note: N_Aggregate is not used for all aggregates; in particular,
@@ -3297,11 +4083,18 @@ package Sinfo is
       --  are not met, then the front end must translate the aggregate into
       --  an appropriate set of assignments into a temporary.
 
-      --  Note: for the record aggregate case, gigi/gcc can handle all cases of
-      --  record aggregates, including those for packed, and rep-claused
+      --  Note: for the record aggregate case, gigi/gcc can handle most cases
+      --  of record aggregates, including those for packed, and rep-claused
       --  records, and also variant records, providing that there are no
-      --  variable length fields whose size is not known at compile time, and
-      --  providing that the aggregate is presented in fully named form.
+      --  variable length fields whose size is not known at compile time,
+      --  and providing that the aggregate is presented in fully named form.
+
+      --  The other situation in which array aggregates and record aggregates
+      --  cannot be passed to the back end is if assignment to one or more
+      --  components itself needs expansion, e.g. in the case of an assignment
+      --  of an object of a controlled type. In such cases, the front end
+      --  must expand the aggregate to a series of assignments, and apply
+      --  the required expansion to the individual assignment statements.
 
       ----------------------------------------------
       -- 4.3.1  Record Component Association List --
@@ -3324,10 +4117,12 @@ package Sinfo is
 
       --  N_Component_Association
       --  Sloc points to first selector name
-      --  Choices (List1)
-      --  Loop_Actions (List2-Sem)
-      --  Expression (Node3)
-      --  Box_Present (Flag15)
+      --  Choices
+      --  Expression (empty if Box_Present)
+      --  Loop_Actions
+      --  Box_Present
+      --  Inherited_Discriminant
+      --  Binding_Chars
 
       --  Note: this structure is used for both record component associations
       --  and array component associations, since the two cases aren't always
@@ -3335,7 +4130,11 @@ package Sinfo is
       --  list of selector names in the record aggregate case, or a list of
       --  discrete choices in the array aggregate case or an N_Others_Choice
       --  node (which appears as a singleton list). Box_Present gives support
-      --  to Ada 2005 (AI-287).
+      --  to Ada 2005 (AI-287). Binding_Chars is only set if GNAT extensions
+      --  are enabled and the given component association occurs within a
+      --  choice_expression; in this case, it is the Name_Id, if any, specified
+      --  via either of two syntactic forms: "Foo => Bar is Abc" or
+      --  "Foo => <Abc>".
 
       ----------------------------------
       -- 4.3.1  Component Choice List --
@@ -3360,13 +4159,13 @@ package Sinfo is
 
       --  N_Extension_Aggregate
       --  Sloc points to left parenthesis
-      --  Ancestor_Part (Node3)
-      --  Associated_Node (Node4-Sem)
-      --  Expressions (List1) (set to No_List if none or null record case)
-      --  Component_Associations (List2) (set to No_List if none)
-      --  Null_Record_Present (Flag17)
-      --  Expansion_Delayed (Flag11-Sem)
-      --  Has_Self_Reference (Flag13-Sem)
+      --  Ancestor_Part
+      --  Associated_Node
+      --  Expressions (set to No_List if none or null record case)
+      --  Component_Associations (set to No_List if none)
+      --  Null_Record_Present
+      --  Expansion_Delayed
+      --  Has_Self_Reference
       --  plus fields for expression
 
       --------------------------
@@ -3397,7 +4196,7 @@ package Sinfo is
       ----------------------------------
 
       --  NAMED_ARRAY_AGGREGATE ::=
-      --  | (ARRAY_COMPONENT_ASSOCIATION {, ARRAY_COMPONENT_ASSOCIATION})
+      --    (ARRAY_COMPONENT_ASSOCIATION {, ARRAY_COMPONENT_ASSOCIATION})
 
       --  See Record_Aggregate (4.3.1) for node structure
 
@@ -3407,22 +4206,100 @@ package Sinfo is
 
       --  ARRAY_COMPONENT_ASSOCIATION ::=
       --    DISCRETE_CHOICE_LIST => EXPRESSION
+      --  | ITERATED_COMPONENT_ASSOCIATION
 
       --  See Record_Component_Association (4.3.1) for node structure
+      --  The iterated_component_association is introduced into the
+      --  Corrigendum of Ada_2012 by AI12-061.
+
+      ------------------------------------------
+      -- 4.3.3 Iterated component Association --
+      ------------------------------------------
+
+      --  ITERATED_COMPONENT_ASSOCIATION ::=
+      --    for DEFINING_IDENTIFIER in DISCRETE_CHOICE_LIST => EXPRESSION
+      --    for ITERATOR_SPECIFICATION => EXPRESSION
+
+      --  At most one of (Defining_Identifier, Iterator_Specification)
+      --  is present at a time, in which case the other one is empty.
+      --  The Reverse_Present flag is present for cases where semantic analysis
+      --  later changes the association to have an N_Iterator_Specification
+      --  rather than a Defining_Identifier (due to the "discrete choice"
+      --  being resolved as an iterator name), and needs to set that flag on
+      --  the N_Iterator_Specification node.
+
+      --  N_Iterated_Component_Association
+      --  Sloc points to FOR
+      --  Defining_Identifier
+      --  Iterator_Specification
+      --  Expression
+      --  Discrete_Choices
+      --  Reverse_Present
+      --  Loop_Actions
+      --  Box_Present
+
+      --  Note that Box_Present is always False, but it is intentionally added
+      --  for completeness.
+
+      ----------------------------
+      --  4.3.4 Delta Aggregate --
+      ----------------------------
+
+      --  N_Delta_Aggregate
+      --  Sloc points to left parenthesis
+      --  Expression
+      --  Component_Associations
+      --  Etype
+
+      ---------------------------------
+      --  4.3.5 Container_Aggregates --
+      ---------------------------------
+
+      --  ITERATED_ELEMENT_ASSOCIATION ::=
+      --    for LOOP_PARAMETER_SPECIFICATION[ use KEY_EXPRESSION] => EXPRESSION
+      --  | for ITERATOR_SPECIFICATION[ use KEY_EXPRESSION] => EXPRESSION
+
+      --  N_Iterated_Element_Association
+      --  Key_Expression
+      --  Iterator_Specification
+      --  Expression
+      --  Loop_Parameter_Specification
+      --  Loop_Actions
+      --  Box_Present
+
+      --  Exactly one of Iterator_Specification or Loop_Parameter_
+      --  specification is present. If the Key_Expression is absent,
+      --  the construct is parsed as an Iterated_Component_Association,
+      --  and legality checks are performed during semantic analysis.
+
+      --  Both iterated associations are Ada 2022 features that are
+      --  expanded during aggregate construction, and do not appear in
+      --  expanded code.
 
       --------------------------------------------------
       -- 4.4  Expression/Relation/Term/Factor/Primary --
       --------------------------------------------------
 
       --  EXPRESSION ::=
-      --    RELATION {and RELATION} | RELATION {and then RELATION}
-      --  | RELATION {or RELATION}  | RELATION {or else RELATION}
-      --  | RELATION {xor RELATION}
+      --    RELATION {LOGICAL_OPERATOR RELATION}
+
+      --  CHOICE_EXPRESSION ::=
+      --    CHOICE_RELATION {LOGICAL_OPERATOR CHOICE_RELATION}
+
+      --  CHOICE_RELATION ::=
+      --    SIMPLE_EXPRESSION [RELATIONAL_OPERATOR SIMPLE_EXPRESSION]
 
       --  RELATION ::=
-      --    SIMPLE_EXPRESSION [RELATIONAL_OPERATOR SIMPLE_EXPRESSION]
-      --  | SIMPLE_EXPRESSION [not] in RANGE
-      --  | SIMPLE_EXPRESSION [not] in SUBTYPE_MARK
+      --    SIMPLE_EXPRESSION [not] in MEMBERSHIP_CHOICE_LIST
+      --  | RAISE_EXPRESSION
+
+      --  MEMBERSHIP_CHOICE_LIST ::=
+      --    MEMBERSHIP_CHOICE {'|' MEMBERSHIP CHOICE}
+
+      --  MEMBERSHIP_CHOICE ::=
+      --    CHOICE_EXPRESSION | RANGE | SUBTYPE_MARK
+
+      --  LOGICAL_OPERATOR ::= and | and then | or | or else | xor
 
       --  SIMPLE_EXPRESSION ::=
       --    [UNARY_ADDING_OPERATOR] TERM {BINARY_ADDING_OPERATOR TERM}
@@ -3436,6 +4313,14 @@ package Sinfo is
       --  expression in this description, we mean any of the possible
       --  constituent components of an expression (e.g. identifier is
       --  an example of an expression).
+
+      --  Note: the above syntax is that Ada 2012 syntax which restricts
+      --  choice relations to simple expressions to avoid ambiguities in
+      --  some contexts with set membership notation. It has been decided
+      --  that in retrospect, the Ada 95 change allowing general expressions
+      --  in this context was a mistake, so we have reverted to the above
+      --  syntax in Ada 95 and Ada 2005 modes (the restriction to simple
+      --  expressions was there in Ada 83 from the start).
 
       ------------------
       -- 4.4  Primary --
@@ -3487,7 +4372,7 @@ package Sinfo is
       --  treated as though it were Empty) if No_Initialization is set True.
 
       --------------------------------------
-      -- 4.5  Short Circuit Control Forms --
+      -- 4.5  Short-Circuit Control Forms --
       --------------------------------------
 
       --  EXPRESSION ::=
@@ -3500,16 +4385,16 @@ package Sinfo is
 
       --  N_And_Then
       --  Sloc points to AND of AND THEN
-      --  Left_Opnd (Node2)
-      --  Right_Opnd (Node3)
-      --  Actions (List1-Sem)
+      --  Left_Opnd
+      --  Right_Opnd
+      --  Actions
       --  plus fields for expression
 
       --  N_Or_Else
       --  Sloc points to OR of OR ELSE
-      --  Left_Opnd (Node2)
-      --  Right_Opnd (Node3)
-      --  Actions (List1-Sem)
+      --  Left_Opnd
+      --  Right_Opnd
+      --  Actions
       --  plus fields for expression
 
       --  Note: The Actions field is used to hold actions associated with
@@ -3522,8 +4407,13 @@ package Sinfo is
       ---------------------------
 
       --  RELATION ::=
-      --    SIMPLE_EXPRESSION [not] in RANGE
-      --  | SIMPLE_EXPRESSION [not] in SUBTYPE_MARK
+      --    SIMPLE_EXPRESSION [not] in MEMBERSHIP_CHOICE_LIST
+
+      --  MEMBERSHIP_CHOICE_LIST ::=
+      --    MEMBERSHIP_CHOICE {'|' MEMBERSHIP CHOICE}
+
+      --  MEMBERSHIP_CHOICE ::=
+      --    CHOICE_EXPRESSION | RANGE | SUBTYPE_MARK
 
       --  Note: although the grammar above allows only a range or a subtype
       --  mark, the parser in fact will accept any simple expression in place
@@ -3531,32 +4421,30 @@ package Sinfo is
       --  to deal with, and diagnose a simple expression other than a name for
       --  the right operand. This simplifies error recovery in the parser.
 
-      --  If extensions are enabled, the grammar is as follows:
-
-      --  RELATION ::=
-      --    SIMPLE_EXPRESSION [not] in SET_ALTERNATIVE {| SET_ALTERNATIVE}
-
-      --  SET_ALTERNATIVE ::= RANGE | SUBTYPE_MARK
-
       --  The Alternatives field below is present only if there is more than
-      --  one Set_Alternative present, in which case Right_Opnd is set to
-      --  Empty, and Alternatives contains the list of alternatives. In the
-      --  tree passed to the back end, Alternatives is always No_List, and
-      --  Right_Opnd is set (i.e. the expansion circuitry expands out the
-      --  complex set membership case using simple membership operations).
+      --  one Membership_Choice present (which is legitimate only in Ada 2012
+      --  mode) in which case Right_Opnd is Empty, and Alternatives contains
+      --  the list of choices. In the tree passed to the back end, Alternatives
+      --  is always No_List, and Right_Opnd is set (i.e. the expansion circuit
+      --  expands out the complex set membership case using simple membership
+      --  and equality operations).
+
+      --  Should we rename Alternatives here to Membership_Choices ???
 
       --  N_In
       --  Sloc points to IN
-      --  Left_Opnd (Node2)
-      --  Right_Opnd (Node3)
-      --  Alternatives (List4) (set to No_List if only one set alternative)
+      --  Left_Opnd
+      --  Right_Opnd
+      --  Alternatives (set to No_List if only one set alternative)
+      --  No_Minimize_Eliminate
       --  plus fields for expression
 
       --  N_Not_In
       --  Sloc points to NOT of NOT IN
-      --  Left_Opnd (Node2)
-      --  Right_Opnd (Node3)
-      --  Alternatives (List4) (set to No_List if only one set alternative)
+      --  Left_Opnd
+      --  Right_Opnd
+      --  Alternatives (set to No_List if only one set alternative)
+      --  No_Minimize_Eliminate
       --  plus fields for expression
 
       --------------------
@@ -3575,20 +4463,13 @@ package Sinfo is
 
       --  HIGHEST_PRECEDENCE_OPERATOR  ::=  **  | abs | not
 
-      --  Sprint syntax if Treat_Fixed_As_Integer is set:
-
-      --     x #* y
-      --     x #/ y
-      --     x #mod y
-      --     x #rem y
-
-      --  Gigi restriction: For * / mod rem with fixed-point operands, Gigi
-      --  will only be given nodes with the Treat_Fixed_As_Integer flag set.
-      --  All handling of smalls for multiplication and division is handled
-      --  by the front end (mod and rem result only from expansion). Gigi
-      --  thus never needs to worry about small values (for other operators
-      --  operating on fixed-point, e.g. addition, the small value does not
-      --  have any semantic effect anyway, these are always integer operations.
+      --  Gigi restriction: Gigi will never be given * / mod rem nodes with
+      --  fixed-point operands. All handling of smalls for multiplication and
+      --  division is handled by the front end (mod and rem result only from
+      --  expansion). Gigi thus never needs to worry about small values (for
+      --  other operators operating on fixed-point, e.g. addition, the small
+      --  value does not have any semantic effect anyway, these are always
+      --  integer operations).
 
       --  Gigi restriction: For all operators taking Boolean operands, the
       --  type is always Standard.Boolean. The expander inserts the required
@@ -3596,49 +4477,55 @@ package Sinfo is
 
       --  N_Op_And
       --  Sloc points to AND
-      --  Do_Length_Check (Flag4-Sem)
+      --  Do_Length_Check
       --  plus fields for binary operator
       --  plus fields for expression
 
       --  N_Op_Or
       --  Sloc points to OR
-      --  Do_Length_Check (Flag4-Sem)
+      --  Do_Length_Check
       --  plus fields for binary operator
       --  plus fields for expression
 
       --  N_Op_Xor
       --  Sloc points to XOR
-      --  Do_Length_Check (Flag4-Sem)
+      --  Do_Length_Check
       --  plus fields for binary operator
       --  plus fields for expression
 
       --  N_Op_Eq
       --  Sloc points to =
+      --  Compare_Type
       --  plus fields for binary operator
       --  plus fields for expression
 
       --  N_Op_Ne
       --  Sloc points to /=
+      --  Compare_Type
       --  plus fields for binary operator
       --  plus fields for expression
 
       --  N_Op_Lt
       --  Sloc points to <
+      --  Compare_Type
       --  plus fields for binary operator
       --  plus fields for expression
 
       --  N_Op_Le
       --  Sloc points to <=
+      --  Compare_Type
       --  plus fields for binary operator
       --  plus fields for expression
 
       --  N_Op_Gt
       --  Sloc points to >
+      --  Compare_Type
       --  plus fields for binary operator
       --  plus fields for expression
 
       --  N_Op_Ge
       --  Sloc points to >=
+      --  Compare_Type
       --  plus fields for binary operator
       --  plus fields for expression
 
@@ -3654,43 +4541,39 @@ package Sinfo is
 
       --  N_Op_Concat
       --  Sloc points to &
-      --  Is_Component_Left_Opnd (Flag13-Sem)
-      --  Is_Component_Right_Opnd (Flag14-Sem)
+      --  Is_Component_Left_Opnd
+      --  Is_Component_Right_Opnd
       --  plus fields for binary operator
       --  plus fields for expression
 
       --  N_Op_Multiply
       --  Sloc points to *
-      --  Treat_Fixed_As_Integer (Flag14-Sem)
-      --  Rounded_Result (Flag18-Sem)
+      --  Rounded_Result
       --  plus fields for binary operator
       --  plus fields for expression
 
       --  N_Op_Divide
       --  Sloc points to /
-      --  Treat_Fixed_As_Integer (Flag14-Sem)
-      --  Do_Division_Check (Flag13-Sem)
-      --  Rounded_Result (Flag18-Sem)
+      --  Do_Division_Check
+      --  Rounded_Result
       --  plus fields for binary operator
       --  plus fields for expression
 
       --  N_Op_Mod
       --  Sloc points to MOD
-      --  Treat_Fixed_As_Integer (Flag14-Sem)
-      --  Do_Division_Check (Flag13-Sem)
+      --  Do_Division_Check
       --  plus fields for binary operator
       --  plus fields for expression
 
       --  N_Op_Rem
       --  Sloc points to REM
-      --  Treat_Fixed_As_Integer (Flag14-Sem)
-      --  Do_Division_Check (Flag13-Sem)
+      --  Do_Division_Check
       --  plus fields for binary operator
       --  plus fields for expression
 
       --  N_Op_Expon
-      --  Is_Power_Of_2_For_Shift (Flag13-Sem)
       --  Sloc points to **
+      --  Is_Power_Of_2_For_Shift
       --  plus fields for binary operator
       --  plus fields for expression
 
@@ -3720,9 +4603,131 @@ package Sinfo is
       --  the semantics is to treat these simply as integer operations, with
       --  the small values being ignored (the bounds are already stored in
       --  units of small, so that constraint checking works as usual). For the
-      --  case of multiply/divide/rem/mod operations, Gigi will only see fixed
-      --  point operands if the Treat_Fixed_As_Integer flag is set and will
-      --  thus treat these nodes in identical manner, ignoring small values.
+      --  case of multiply/divide/rem/mod operations, Gigi will never see them.
+
+      --  Note on equality/inequality tests for records. In the expanded tree,
+      --  record comparisons are always expanded to be a series of component
+      --  comparisons, so the back end will never see an equality or inequality
+      --  operation with operands of a record type.
+
+      --  Note on overflow handling: When the overflow checking mode is set to
+      --  MINIMIZED or ELIMINATED, nodes for signed arithmetic operations may
+      --  be modified to use a larger type for the operands and result. In
+      --  the case where the computed range exceeds that of Long_Long_Integer,
+      --  and we are running in ELIMINATED mode, the operator node will be
+      --  changed to be a call to the appropriate routine in System.Bignums.
+
+      ------------------------------------
+      -- 4.5.7  Conditional Expressions --
+      ------------------------------------
+
+      --  CONDITIONAL_EXPRESSION ::= IF_EXPRESSION | CASE_EXPRESSION
+
+      --------------------------
+      -- 4.5.7  If Expression --
+      --------------------------
+
+      --  IF_EXPRESSION ::=
+      --    if CONDITION then DEPENDENT_EXPRESSION
+      --                {elsif CONDITION then DEPENDENT_EXPRESSION}
+      --                [else DEPENDENT_EXPRESSION]
+
+      --  DEPENDENT_EXPRESSION ::= EXPRESSION
+
+      --  Note: if we have (IF x1 THEN x2 ELSIF x3 THEN x4 ELSE x5) then it
+      --  is represented as (IF x1 THEN x2 ELSE (IF x3 THEN x4 ELSE x5)) and
+      --  the Is_Elsif flag is set on the inner if expression.
+
+      --  N_If_Expression
+      --  Sloc points to IF or ELSIF keyword
+      --  Expressions
+      --  Then_Actions
+      --  Else_Actions
+      --  Is_Elsif (set if comes from ELSIF)
+      --  Do_Overflow_Check
+      --  Expansion_Delayed
+      --  plus fields for expression
+
+      --  Expressions here is a three-element list, whose first element is the
+      --  condition, the second element is the dependent expression after THEN
+      --  and the third element is the dependent expression after the ELSE
+      --  (explicitly set to True if missing).
+
+      --  Note: the Then_Actions and Else_Actions fields are always set to
+      --  No_List in the tree passed to the back end. These are used only
+      --  for temporary processing purposes in the expander. Even though they
+      --  are semantic fields, their parent pointers are set because analysis
+      --  of actions nodes in those lists may generate additional actions that
+      --  need to know their insertion point (for example for the creation of
+      --  transient scopes).
+
+      --  Note: in the tree passed to the back end, if the result type is
+      --  an unconstrained array, the if expression can only appears in the
+      --  initializing expression of an object declaration (this avoids the
+      --  back end having to create a variable length temporary on the fly).
+
+      ----------------------------
+      -- 4.5.7  Case Expression --
+      ----------------------------
+
+      --  CASE_EXPRESSION ::=
+      --    case SELECTING_EXPRESSION is
+      --      CASE_EXPRESSION_ALTERNATIVE
+      --      {,CASE_EXPRESSION_ALTERNATIVE}
+
+      --  Note that the Alternatives cannot include pragmas (this contrasts
+      --  with the situation of case statements where pragmas are allowed).
+
+      --  N_Case_Expression
+      --  Sloc points to CASE
+      --  Expression (the selecting expression)
+      --  Alternatives (the case expression alternatives)
+      --  Etype
+      --  Do_Overflow_Check
+      --  Expansion_Delayed
+
+      ----------------------------------------
+      -- 4.5.7  Case Expression Alternative --
+      ----------------------------------------
+
+      --  CASE_EXPRESSION_ALTERNATIVE ::=
+      --    when DISCRETE_CHOICE_LIST =>
+      --      DEPENDENT_EXPRESSION
+
+      --  N_Case_Expression_Alternative
+      --  Sloc points to WHEN
+      --  Actions
+      --  Discrete_Choices
+      --  Expression
+      --  Has_SP_Choice
+
+      --  Note: The Actions field temporarily holds any actions associated with
+      --  evaluation of the Expression. During expansion of the case expression
+      --  these actions are wrapped into an N_Expression_With_Actions node
+      --  replacing the original expression.
+
+      --  Note: this node never appears in the tree passed to the back end,
+      --  since the expander converts case expressions into case statements.
+
+      ---------------------------------
+      -- 4.5.8 Quantified Expression --
+      ---------------------------------
+
+      --  QUANTIFIED_EXPRESSION ::=
+      --    for QUANTIFIER LOOP_PARAMETER_SPECIFICATION => PREDICATE
+      --  | for QUANTIFIER ITERATOR_SPECIFICATION => PREDICATE
+      --
+      --  QUANTIFIER ::= all | some
+
+      --  At most one of (Iterator_Specification, Loop_Parameter_Specification)
+      --  is present at a time, in which case the other one is empty.
+
+      --  N_Quantified_Expression
+      --  Sloc points to FOR
+      --  Iterator_Specification
+      --  Loop_Parameter_Specification
+      --  Condition
+      --  All_Present
 
       --------------------------
       -- 4.6  Type Conversion --
@@ -3742,7 +4747,8 @@ package Sinfo is
       --  Conversions from floating-point to integer are only handled in
       --  the case where Float_Truncate flag set. Other conversions from
       --  floating-point to integer (involving rounding) and all conversions
-      --  involving fixed-point types are handled by the expander.
+      --  involving fixed-point types are handled by the expander, unless the
+      --  Conversion_OK flag is set.
 
       --  Sprint syntax if Float_Truncate set: X^(Y)
       --  Sprint syntax if Conversion_OK set X?(Y)
@@ -3754,14 +4760,16 @@ package Sinfo is
 
       --  N_Type_Conversion
       --  Sloc points to first token of subtype mark
-      --  Subtype_Mark (Node4)
-      --  Expression (Node3)
-      --  Do_Tag_Check (Flag13-Sem)
-      --  Do_Length_Check (Flag4-Sem)
-      --  Do_Overflow_Check (Flag17-Sem)
-      --  Float_Truncate (Flag11-Sem)
-      --  Rounded_Result (Flag18-Sem)
-      --  Conversion_OK (Flag14-Sem)
+      --  Subtype_Mark
+      --  Expression
+      --  Do_Discriminant_Check
+      --  Do_Length_Check
+      --  Float_Truncate
+      --  Conversion_OK
+      --  Do_Overflow_Check
+      --  Rounded_Result
+      --  Tag_Propagated
+      --  Is_Interface_Pointer_Displacement
       --  plus fields for expression
 
       --  Note: if a range check is required, then the Do_Range_Check flag
@@ -3783,8 +4791,9 @@ package Sinfo is
 
       --  N_Qualified_Expression
       --  Sloc points to apostrophe
-      --  Subtype_Mark (Node4)
-      --  Expression (Node3) expression or aggregate
+      --  Subtype_Mark
+      --  Expression expression or aggregate
+      --  Is_Qualified_Universal_Literal
       --  plus fields for expression
 
       --------------------
@@ -3792,22 +4801,27 @@ package Sinfo is
       --------------------
 
       --  ALLOCATOR ::=
-      --    new [NULL_EXCLUSION] SUBTYPE_INDICATION | new QUALIFIED_EXPRESSION
+      --      new [SUBPOOL_SPECIFICATION] SUBTYPE_INDICATION
+      --    | new [SUBPOOL_SPECIFICATION] QUALIFIED_EXPRESSION
+      --
+      --  SUBPOOL_SPECIFICATION ::= (subpool_handle_NAME)
 
       --  Sprint syntax (when storage pool present)
       --    new xxx (storage_pool = pool)
+      --  or
+      --    new (subpool) xxx (storage_pool = pool)
 
       --  N_Allocator
       --  Sloc points to NEW
-      --  Expression (Node3) subtype indication or qualified expression
-      --  Storage_Pool (Node1-Sem)
-      --  Procedure_To_Call (Node2-Sem)
-      --  Coextensions (Elist4-Sem)
-      --  Null_Exclusion_Present (Flag11)
-      --  No_Initialization (Flag13-Sem)
-      --  Is_Static_Coextension (Flag14-Sem)
-      --  Do_Storage_Check (Flag17-Sem)
-      --  Is_Dynamic_Coextension (Flag18-Sem)
+      --  Expression subtype indication or qualified expression
+      --  Subpool_Handle_Name (set to Empty if not present)
+      --  Storage_Pool
+      --  Procedure_To_Call
+      --  For_Special_Return_Object
+      --  Null_Exclusion_Present
+      --  No_Initialization
+      --  Is_Static_Coextension
+      --  Is_Dynamic_Coextension
       --  plus fields for expression
 
       --  Note: like all nodes, the N_Allocator has the Comes_From_Source flag.
@@ -3838,7 +4852,7 @@ package Sinfo is
       --    {LABEL} SIMPLE_STATEMENT | {LABEL} COMPOUND_STATEMENT
 
       --  There is no explicit node in the tree for a statement. Instead, the
-      --  individual statement appears directly. Labels are treated  as a
+      --  individual statement appears directly. Labels are treated as a
       --  kind of statement, i.e. they are linked into a statement list at
       --  the point they appear, so the labeled statement appears following
       --  the label or labels in the statement list.
@@ -3873,6 +4887,7 @@ package Sinfo is
 
       --  N_Null_Statement
       --  Sloc points to NULL
+      --  Next_Rep_Item
 
       ----------------
       -- 5.1  Label --
@@ -3887,8 +4902,12 @@ package Sinfo is
 
       --  N_Label
       --  Sloc points to <<
-      --  Identifier (Node1) direct name of statement identifier
-      --  Exception_Junk (Flag8-Sem)
+      --  Identifier direct name of statement identifier
+      --  Exception_Junk
+
+      --  Note: Before Ada 2012, a label is always followed by a statement,
+      --  and this is true in the tree even in Ada 2012 mode (the parser
+      --  inserts a null statement marked with Comes_From_Source False).
 
       -------------------------------
       -- 5.1  Statement Identifier --
@@ -3908,14 +4927,20 @@ package Sinfo is
 
       --  N_Assignment_Statement
       --  Sloc points to :=
-      --  Name (Node2)
-      --  Expression (Node3)
-      --  Do_Tag_Check (Flag13-Sem)
-      --  Do_Length_Check (Flag4-Sem)
-      --  Forwards_OK (Flag5-Sem)
-      --  Backwards_OK (Flag6-Sem)
-      --  No_Ctrl_Actions (Flag7-Sem)
-      --  Componentwise_Assignment (Flag14-Sem)
+      --  Name
+      --  Expression
+      --  Is_Elaboration_Checks_OK_Node
+      --  Is_SPARK_Mode_On_Node
+      --  Do_Discriminant_Check
+      --  Do_Length_Check
+      --  Forwards_OK
+      --  Backwards_OK
+      --  No_Ctrl_Actions
+      --  No_Finalize_Actions
+      --  Has_Target_Names
+      --  Is_Elaboration_Code
+      --  Componentwise_Assignment
+      --  Suppress_Assignment_Checks
 
       --  Note: if a range check is required, then the Do_Range_Check flag
       --  is set in the Expression (right hand side), with the check being
@@ -3927,6 +4952,19 @@ package Sinfo is
       --  might cause the back end to generate separate assignments). In this
       --  case the front end must generate an extra temporary and initialize
       --  this temporary as required (the temporary itself is not atomic).
+
+      ------------------
+      --  Target_Name --
+      ------------------
+
+      --  N_Target_Name
+      --  Sloc points to @
+      --  Etype
+
+      --  Note (Ada 2022): node is used during analysis as a placeholder for
+      --  the value of the LHS of the enclosing assignment statement. Node is
+      --  eventually rewritten together with enclosing assignment, and backends
+      --  are not aware of it.
 
       -----------------------
       -- 5.3  If Statement --
@@ -3947,17 +4985,18 @@ package Sinfo is
 
       --  N_If_Statement
       --  Sloc points to IF
-      --  Condition (Node1)
-      --  Then_Statements (List2)
-      --  Elsif_Parts (List3) (set to No_List if none present)
-      --  Else_Statements (List4) (set to No_List if no else part present)
-      --  End_Span (Uint5) (set to No_Uint if expander generated)
+      --  Condition
+      --  Then_Statements
+      --  Elsif_Parts (set to No_List if none present)
+      --  Else_Statements (set to No_List if no else part present)
+      --  End_Span (set to Uint_0 if expander generated)
+      --  From_Conditional_Expression
 
       --  N_Elsif_Part
       --  Sloc points to ELSIF
-      --  Condition (Node1)
-      --  Then_Statements (List2)
-      --  Condition_Actions (List3-Sem)
+      --  Condition
+      --  Then_Statements
+      --  Condition_Actions
 
       --------------------
       -- 5.3  Condition --
@@ -3981,9 +5020,15 @@ package Sinfo is
 
       --  N_Case_Statement
       --  Sloc points to CASE
-      --  Expression (Node3)
-      --  Alternatives (List4)
-      --  End_Span (Uint5) (set to No_Uint if expander generated)
+      --  Expression
+      --  Alternatives
+      --  End_Span (set to Uint_0 if expander generated)
+      --  From_Conditional_Expression
+
+      --  Note: Before Ada 2012, a pragma in a statement sequence is always
+      --  followed by a statement, and this is true in the tree even in Ada
+      --  2012 mode (the parser inserts a null statement marked with the flag
+      --  Comes_From_Source False).
 
       -------------------------------------
       -- 5.4  Case Statement Alternative --
@@ -3995,8 +5040,19 @@ package Sinfo is
 
       --  N_Case_Statement_Alternative
       --  Sloc points to WHEN
-      --  Discrete_Choices (List4)
-      --  Statements (List3)
+      --  Discrete_Choices
+      --  Statements
+      --  Has_SP_Choice
+      --  Multidefined_Bindings
+
+      --  Note: in the list of Discrete_Choices, the tree passed to the back
+      --  end does not have choice entries corresponding to names of statically
+      --  predicated subtypes. Such entries are always expanded out to the list
+      --  of equivalent values or ranges. Multidefined_Bindings is True iff
+      --  more than one choice is present and each choice contains
+      --  at least one component association having a non-null Binding_Chars
+      --  attribute; this can only occur if GNAT extensions are enabled
+      --  and the type of the case selector is composite.
 
       -------------------------
       -- 5.5  Loop Statement --
@@ -4013,56 +5069,93 @@ package Sinfo is
       --  the implicit label declaration which occurs in the innermost
       --  enclosing block.
 
-      --  Note: there is always a loop statement identifier present in
-      --  the tree, even if none was given in the source. In the case where
-      --  no loop identifier is given in the source, the parser creates
-      --  a name of the form _Loop_n, where n is a decimal integer (the
-      --  two underlines ensure that the loop names created in this manner
-      --  do not conflict with any user defined identifiers), and the flag
-      --  Has_Created_Identifier is set to True. The only exception to the
-      --  rule that all loop statement nodes have identifiers occurs for
-      --  loops constructed by the expander, and the semantic analyzer will
-      --  create and supply dummy loop identifiers in these cases.
+      --  Note: there is always a loop statement identifier present in the
+      --  tree, even if none was given in the source. In the case where no loop
+      --  identifier is given in the source, the parser creates a name of the
+      --  form _Loop_n, where n is a decimal integer (the two underlines ensure
+      --  that the loop names created in this manner do not conflict with any
+      --  user defined identifiers), and the flag Has_Created_Identifier is set
+      --  to True. The only exception to the rule that all loop statement nodes
+      --  have identifiers occurs for loops constructed by the expander, and
+      --  the semantic analyzer will create and supply dummy loop identifiers
+      --  in these cases.
 
       --  N_Loop_Statement
       --  Sloc points to LOOP
-      --  Identifier (Node1) loop identifier (set to Empty if no identifier)
-      --  Iteration_Scheme (Node2) (set to Empty if no iteration scheme)
-      --  Statements (List3)
-      --  End_Label (Node4)
-      --  Has_Created_Identifier (Flag15)
-      --  Is_Null_Loop (Flag16)
-      --  Suppress_Loop_Warnings (Flag17)
+      --  Identifier loop identifier (set to Empty if no identifier)
+      --  Iteration_Scheme (set to Empty if no iteration scheme)
+      --  Statements
+      --  End_Label
+      --  Has_Created_Identifier
+      --  Is_Null_Loop
+      --  Suppress_Loop_Warnings
 
-      --------------------------
-      -- 5.5 Iteration Scheme --
-      --------------------------
+      --  Note: the parser fills in the Identifier field if there is an
+      --  explicit loop identifier. Otherwise the parser leaves this field
+      --  set to Empty, and then the semantic processing for a loop statement
+      --  creates an identifier, setting the Has_Created_Identifier flag to
+      --  True. So after semantic analysis, the Identifier is always set,
+      --  referencing an identifier whose entity has an Ekind of E_Loop.
+
+      ---------------------------
+      -- 5.5  Iteration Scheme --
+      ---------------------------
 
       --  ITERATION_SCHEME ::=
-      --    while CONDITION | for LOOP_PARAMETER_SPECIFICATION
+      --    while CONDITION
+      --  | for LOOP_PARAMETER_SPECIFICATION
+      --  | for ITERATOR_SPECIFICATION
 
-      --  Gigi restriction: This expander ensures that the type of the
-      --  Condition field is always Standard.Boolean, even if the type
-      --  in the source is some non-standard boolean type.
+      --  At most one of (Iterator_Specification, Loop_Parameter_Specification)
+      --  is present at a time, in which case the other one is empty. Both are
+      --  empty in the case of a WHILE loop.
+
+      --  Gigi restriction: The expander ensures that the type of the Condition
+      --  field is always Standard.Boolean, even if the type in the source is
+      --  some non-standard boolean type.
 
       --  N_Iteration_Scheme
       --  Sloc points to WHILE or FOR
-      --  Condition (Node1) (set to Empty if FOR case)
-      --  Condition_Actions (List3-Sem)
-      --  Loop_Parameter_Specification (Node4) (set to Empty if WHILE case)
+      --  Condition (set to Empty if FOR case)
+      --  Condition_Actions
+      --  Iterator_Specification (set to Empty if WHILE case)
+      --  Loop_Parameter_Specification (set to Empty if WHILE case)
 
       ---------------------------------------
-      -- 5.5  Loop parameter specification --
+      -- 5.5  Loop Parameter Specification --
       ---------------------------------------
 
       --  LOOP_PARAMETER_SPECIFICATION ::=
       --    DEFINING_IDENTIFIER in [reverse] DISCRETE_SUBTYPE_DEFINITION
+      --    [Iterator_Filter]
+
+      --  Note: the optional Iterator_Filter is an Ada 2022 construct.
 
       --  N_Loop_Parameter_Specification
       --  Sloc points to first identifier
-      --  Defining_Identifier (Node1)
-      --  Reverse_Present (Flag15)
-      --  Discrete_Subtype_Definition (Node4)
+      --  Defining_Identifier
+      --  Reverse_Present
+      --  Iterator_Filter (set to Empty if not present)
+      --  Discrete_Subtype_Definition
+
+      -----------------------------------
+      -- 5.5.1  Iterator Specification --
+      -----------------------------------
+
+      --  ITERATOR_SPECIFICATION ::=
+      --    DEFINING_IDENTIFIER in [reverse] NAME
+      --  | DEFINING_IDENTIFIER [: SUBTYPE_INDICATION] of [reverse] NAME
+
+      --  N_Iterator_Specification
+      --  Sloc points to defining identifier
+      --  Defining_Identifier
+      --  Name
+      --  Reverse_Present
+      --  Of_Present
+      --  Iterator_Filter (set to Empty if not present)
+      --  Subtype_Indication
+
+      --  Note: The Of_Present flag distinguishes the two forms
 
       --------------------------
       -- 5.6  Block Statement --
@@ -4083,12 +5176,12 @@ package Sinfo is
       --  or body; the block identifier denotes that E_Block.
 
       --  For block statements that come from source code, there is always a
-      --  block statement identifier present in the tree, denoting an
-      --  E_Block. In the case where no block identifier is given in the
-      --  source, the parser creates a name of the form B_n, where n is a
-      --  decimal integer, and the flag Has_Created_Identifier is set to
-      --  True. Blocks constructed by the expander usually have no identifier,
-      --  and no corresponding entity.
+      --  block statement identifier present in the tree, denoting an E_Block.
+      --  In the case where no block identifier is given in the source,
+      --  the parser creates a name of the form B_n, where n is a decimal
+      --  integer, and the flag Has_Created_Identifier is set to True. Blocks
+      --  constructed by the expander usually have no identifier, and no
+      --  corresponding entity.
 
       --  Note: the block statement created for an extended return statement
       --  has an entity, and this entity is an E_Return_Statement, rather than
@@ -4097,17 +5190,30 @@ package Sinfo is
       --  Note: Exception_Junk is set for the wrapping blocks created during
       --  local raise optimization (Exp_Ch11.Expand_Local_Exception_Handlers).
 
+      --  Note: from a control flow viewpoint, a block statement defines an
+      --  extended basic block, i.e. the entry of the block dominates every
+      --  statement in the sequence. When generating new statements with
+      --  exception handlers in the expander at the end of a sequence that
+      --  comes from source code, it can be necessary to wrap them all in a
+      --  block statement in order to expose the implicit control flow to
+      --  gigi and thus prevent it from issuing bogus control flow warnings.
+
       --  N_Block_Statement
       --  Sloc points to DECLARE or BEGIN
-      --  Identifier (Node1) block direct name (set to Empty if not present)
-      --  Declarations (List2) (set to No_List if no DECLARE part)
-      --  Handled_Statement_Sequence (Node4)
-      --  Is_Task_Master (Flag5-Sem)
-      --  Activation_Chain_Entity (Node3-Sem)
-      --  Has_Created_Identifier (Flag15)
-      --  Is_Task_Allocation_Block (Flag6)
-      --  Is_Asynchronous_Call_Block (Flag7)
-      --  Exception_Junk (Flag8-Sem)
+      --  Identifier block direct name (set to Empty if not present)
+      --  Declarations (set to No_List if no DECLARE part)
+      --  Handled_Statement_Sequence
+      --  Activation_Chain_Entity
+      --  Cleanup_Actions
+      --  At_End_Proc (set to Empty if no clean up procedure)
+      --  Exception_Junk
+      --  Has_Created_Identifier
+      --  Is_Abort_Block
+      --  Is_Asynchronous_Call_Block
+      --  Is_Expanded_Dispatching_Call
+      --  Is_Initialization_Block
+      --  Is_Task_Allocation_Block
+      --  Is_Task_Master
 
       -------------------------
       -- 5.7  Exit Statement --
@@ -4115,14 +5221,32 @@ package Sinfo is
 
       --  EXIT_STATEMENT ::= exit [loop_NAME] [when CONDITION];
 
-      --  Gigi restriction: This expander ensures that the type of the
-      --  Condition field is always Standard.Boolean, even if the type
-      --  in the source is some non-standard boolean type.
+      --  Gigi restriction: The expander ensures that the type of the Condition
+      --  field is always Standard.Boolean, even if the type in the source is
+      --  some non-standard boolean type.
 
       --  N_Exit_Statement
       --  Sloc points to EXIT
-      --  Name (Node2) (set to Empty if no loop name present)
-      --  Condition (Node1) (set to Empty if no when part present)
+      --  Name (set to Empty if no loop name present)
+      --  Condition (set to Empty if no WHEN part present)
+      --  Next_Exit_Statement : Next exit on chain
+
+      ------------------------
+      -- Continue Statement --
+      ------------------------
+
+      --  This is a GNAT extension
+
+      --  CONTINUE_STATEMENT ::= continue [loop_NAME] [when CONDITION];
+
+      --  Gigi restriction: The expander ensures that the type of the Condition
+      --  field is always Standard.Boolean, even if the type in the source is
+      --  some non-standard boolean type.
+
+      --  N_Continue_Statement
+      --  Sloc points to CONTINUE
+      --  Name (set to Empty if no loop name present)
+      --  Condition (set to Empty if no WHEN part present)
 
       -------------------------
       -- 5.9  Goto Statement --
@@ -4132,32 +5256,37 @@ package Sinfo is
 
       --  N_Goto_Statement
       --  Sloc points to GOTO
-      --  Name (Node2)
-      --  Exception_Junk (Flag8-Sem)
+      --  Name
+      --  Exception_Junk
 
       ---------------------------------
       -- 6.1  Subprogram Declaration --
       ---------------------------------
 
-      --  SUBPROGRAM_DECLARATION ::= SUBPROGRAM_SPECIFICATION;
+      --  SUBPROGRAM_DECLARATION ::=
+      --    SUBPROGRAM_SPECIFICATION
+      --      [ASPECT_SPECIFICATIONS];
 
       --  N_Subprogram_Declaration
       --  Sloc points to FUNCTION or PROCEDURE
-      --  Specification (Node1)
-      --  Body_To_Inline (Node3-Sem)
-      --  Corresponding_Body (Node5-Sem)
-      --  Parent_Spec (Node4-Sem)
+      --  Specification
+      --  Body_To_Inline
+      --  Corresponding_Body
+      --  Parent_Spec
+      --  Is_Entry_Barrier_Function
+      --  Is_Task_Body_Procedure
 
       ------------------------------------------
       -- 6.1  Abstract Subprogram Declaration --
       ------------------------------------------
 
       --  ABSTRACT_SUBPROGRAM_DECLARATION ::=
-      --    SUBPROGRAM_SPECIFICATION is abstract;
+      --    SUBPROGRAM_SPECIFICATION is abstract
+      --      [ASPECT_SPECIFICATIONS];
 
       --  N_Abstract_Subprogram_Declaration
       --  Sloc points to ABSTRACT
-      --  Specification (Node1)
+      --  Specification
 
       -----------------------------------
       -- 6.1  Subprogram Specification --
@@ -4174,24 +5303,23 @@ package Sinfo is
 
       --  N_Function_Specification
       --  Sloc points to FUNCTION
-      --  Defining_Unit_Name (Node1) (the designator)
-      --  Elaboration_Boolean (Node2-Sem)
-      --  Parameter_Specifications (List3) (set to No_List if no formal part)
-      --  Null_Exclusion_Present (Flag11)
-      --  Result_Definition (Node4) for result subtype
-      --  Generic_Parent (Node5-Sem)
-      --  Must_Override (Flag14) set if overriding indicator present
-      --  Must_Not_Override (Flag15) set if not_overriding indicator present
+      --  Defining_Unit_Name (the designator)
+      --  Parameter_Specifications (set to No_List if no formal part)
+      --  Null_Exclusion_Present
+      --  Result_Definition for result subtype
+      --  Generic_Parent
+      --  Must_Override set if overriding indicator present
+      --  Must_Not_Override set if not_overriding indicator present
 
       --  N_Procedure_Specification
       --  Sloc points to PROCEDURE
-      --  Defining_Unit_Name (Node1)
-      --  Elaboration_Boolean (Node2-Sem)
-      --  Parameter_Specifications (List3) (set to No_List if no formal part)
-      --  Generic_Parent (Node5-Sem)
-      --  Null_Present (Flag13) set for null procedure case (Ada 2005 feature)
-      --  Must_Override (Flag14) set if overriding indicator present
-      --  Must_Not_Override (Flag15) set if not_overriding indicator present
+      --  Defining_Unit_Name
+      --  Null_Statement NULL statement for body, if Null_Present
+      --  Parameter_Specifications (set to No_List if no formal part)
+      --  Generic_Parent
+      --  Null_Present set for null procedure case (Ada 2005 feature)
+      --  Must_Override set if overriding indicator present
+      --  Must_Not_Override set if not_overriding indicator present
 
       --  Note: overriding indicator is an Ada 2005 feature
 
@@ -4208,10 +5336,11 @@ package Sinfo is
 
       --  N_Designator
       --  Sloc points to period
-      --  Name (Node2) holds the parent unit name. Note that this is always
-      --   non-Empty, since this node is only used for the case where a
-      --   parent library unit package name is present.
-      --  Identifier (Node1)
+      --  Name holds the parent unit name
+      --  Identifier
+
+      --  Note: Name is always non-Empty, since this node is only used for the
+      --  case where a parent library unit package name is present.
 
       --  Note that the identifier can also be an operator symbol here
 
@@ -4229,19 +5358,20 @@ package Sinfo is
       --  DEFINING_PROGRAM_UNIT_NAME ::=
       --    [PARENT_UNIT_NAME .] DEFINING_IDENTIFIER
 
-      --  The parent unit name is present only in the case of a child unit
-      --  name (permissible only for Ada 95 for a library level unit, i.e.
-      --  a unit at scope level one). If no such name is present, the defining
-      --  program unit name is represented simply as the defining identifier.
-      --  In the child unit case, the following node is used to represent the
-      --  child unit name.
+      --  The parent unit name is present only in the case of a child unit name
+      --  (permissible only for Ada 95 for a library level unit, i.e. a unit
+      --  at scope level one). If no such name is present, the defining program
+      --  unit name is represented simply as the defining identifier. In the
+      --  child unit case, the following node is used to represent the child
+      --  unit name.
 
       --  N_Defining_Program_Unit_Name
       --  Sloc points to period
-      --  Name (Node2) holds the parent unit name. Note that this is always
-      --   non-Empty, since this node is only used for the case where a
-      --   parent unit name is present.
-      --  Defining_Identifier (Node1)
+      --  Name holds the parent unit name
+      --  Defining_Identifier
+
+      --  Note: Name is always non-Empty, since this node is only used for the
+      --  case where a parent unit name is present.
 
       --------------------------
       -- 6.1  Operator Symbol --
@@ -4249,23 +5379,24 @@ package Sinfo is
 
       --  OPERATOR_SYMBOL ::= STRING_LITERAL
 
-      --  Note: the fields of the N_Operator_Symbol node are laid out to
-      --  match the corresponding fields of an N_Character_Literal node. This
-      --  allows easy conversion of the operator symbol node into a character
-      --  literal node in the case where a string constant of the form of an
-      --  operator symbol is scanned out as such, but turns out semantically
-      --  to be a string literal that is not an operator. For details see
-      --  Sinfo.CN.Change_Operator_Symbol_To_String_Literal.
+      --  Note: the fields of the N_Operator_Symbol node are laid out to match
+      --  the corresponding fields of an N_Character_Literal node. This allows
+      --  easy conversion of the operator symbol node into a character literal
+      --  node in the case where a string constant of the form of an operator
+      --  symbol is scanned out as such, but turns out semantically to be a
+      --  string literal that is not an operator. For details see Sinfo.CN.
+      --  Change_Operator_Symbol_To_String_Literal.
 
       --  N_Operator_Symbol
       --  Sloc points to literal
-      --  Chars (Name1) contains the Name_Id for the operator symbol
-      --  Strval (Str3) Id of string value. This is used if the operator
+      --  Chars contains the Name_Id for the operator symbol
+      --  Strval Id of string value. This is used if the operator
       --   symbol turns out to be a normal string after all.
-      --  Entity (Node4-Sem)
-      --  Associated_Node (Node4-Sem)
-      --  Has_Private_View (Flag11-Sem) set in generic units.
-      --  Etype (Node5-Sem)
+      --  Entity
+      --  Associated_Node Note this is shared with Entity
+      --  Etype
+      --  Has_Private_View (set in generic units)
+      --  Has_Secondary_Private_View (set in generic units)
 
       --  Note: the Strval field may be set to No_String for generated
       --  operator symbols that are known not to be string literals
@@ -4282,19 +5413,12 @@ package Sinfo is
       --  additional fields are defined (and access subprograms declared)
       --  in package Einfo.
 
-      --  Note: N_Defining_Operator_Symbol is an extended node whose fields
-      --  are deliberately layed out to match the layout of fields in an
-      --  ordinary N_Operator_Symbol node allowing for easy alteration of
-      --  an operator symbol node into a defining operator symbol node.
-      --  See Sinfo.CN.Change_Operator_Symbol_To_Defining_Operator_Symbol
-      --  for further details.
-
       --  N_Defining_Operator_Symbol
       --  Sloc points to literal
-      --  Chars (Name1) contains the Name_Id for the operator symbol
-      --  Next_Entity (Node2-Sem)
-      --  Scope (Node3-Sem)
-      --  Etype (Node5-Sem)
+      --  Chars contains the Name_Id for the operator symbol
+      --  Next_Entity
+      --  Scope
+      --  Etype
 
       ----------------------------
       -- 6.1  Parameter Profile --
@@ -4314,21 +5438,21 @@ package Sinfo is
       --  profile. Instead the information appears directly in the parent.
 
       ----------------------
-      -- 6.1  Formal part --
+      -- 6.1  Formal Part --
       ----------------------
 
       --  FORMAL_PART ::=
       --    (PARAMETER_SPECIFICATION {; PARAMETER_SPECIFICATION})
 
       ----------------------------------
-      -- 6.1  Parameter specification --
+      -- 6.1  Parameter Specification --
       ----------------------------------
 
       --  PARAMETER_SPECIFICATION ::=
-      --    DEFINING_IDENTIFIER_LIST : MODE [NULL_EXCLUSION] SUBTYPE_MARK
-      --      [:= DEFAULT_EXPRESSION]
+      --    DEFINING_IDENTIFIER_LIST : [ALIASED] MODE [NULL_EXCLUSION]
+      --      SUBTYPE_MARK [:= DEFAULT_EXPRESSION] [ASPECT_SPECIFICATIONS]
       --  | DEFINING_IDENTIFIER_LIST : ACCESS_DEFINITION
-      --      [:= DEFAULT_EXPRESSION]
+      --      [:= DEFAULT_EXPRESSION] [ASPECT_SPECIFICATIONS]
 
       --  Although the syntax allows multiple identifiers in the list, the
       --  semantics is as though successive specifications were given with
@@ -4338,18 +5462,19 @@ package Sinfo is
       --  Prev_Ids flags to preserve the original source form as described
       --  in the section on "Handling of Defining Identifier Lists".
 
+      --  ALIASED can only be present in Ada 2012 mode
+
       --  N_Parameter_Specification
       --  Sloc points to first identifier
-      --  Defining_Identifier (Node1)
-      --  In_Present (Flag15)
-      --  Out_Present (Flag17)
-      --  Null_Exclusion_Present (Flag11)
-      --  Parameter_Type (Node2) subtype mark or access definition
-      --  Expression (Node3) (set to Empty if no default expression present)
-      --  Do_Accessibility_Check (Flag13-Sem)
-      --  More_Ids (Flag5) (set to False if no more identifiers in list)
-      --  Prev_Ids (Flag6) (set to False if no previous identifiers in list)
-      --  Default_Expression (Node5-Sem)
+      --  Defining_Identifier
+      --  Aliased_Present
+      --  In_Present
+      --  Out_Present
+      --  Null_Exclusion_Present
+      --  Parameter_Type subtype mark or access definition
+      --  Expression (set to Empty if no default expression)
+      --  More_Ids (set to False if no more identifiers in list)
+      --  Prev_Ids (set to False if no previous identifiers in list)
 
       ---------------
       -- 6.1  Mode --
@@ -4366,7 +5491,7 @@ package Sinfo is
       --------------------------
 
       --  SUBPROGRAM_BODY ::=
-      --    SUBPROGRAM_SPECIFICATION is
+      --    SUBPROGRAM_SPECIFICATION [ASPECT_SPECIFICATIONS] is
       --      DECLARATIVE_PART
       --    begin
       --      HANDLED_SEQUENCE_OF_STATEMENTS
@@ -4374,20 +5499,22 @@ package Sinfo is
 
       --  N_Subprogram_Body
       --  Sloc points to FUNCTION or PROCEDURE
-      --  Specification (Node1)
-      --  Declarations (List2)
-      --  Handled_Statement_Sequence (Node4)
-      --  Activation_Chain_Entity (Node3-Sem)
-      --  Corresponding_Spec (Node5-Sem)
-      --  Acts_As_Spec (Flag4-Sem)
-      --  Bad_Is_Detected (Flag15) used only by parser
-      --  Do_Storage_Check (Flag17-Sem)
-      --  Has_Priority_Pragma (Flag6-Sem)
-      --  Is_Protected_Subprogram_Body (Flag7-Sem)
-      --  Is_Entry_Barrier_Function (Flag8-Sem)
-      --  Is_Task_Master (Flag5-Sem)
-      --  Was_Originally_Stub (Flag13-Sem)
-      --  Has_Relative_Deadline_Pragma (Flag9-Sem)
+      --  Specification
+      --  Declarations
+      --  Handled_Statement_Sequence
+      --  Activation_Chain_Entity
+      --  Corresponding_Spec
+      --  At_End_Proc (set to Empty if no clean up procedure)
+      --  Acts_As_Spec
+      --  Bad_Is_Detected used only by parser
+      --  Has_Relative_Deadline_Pragma
+      --  Is_Entry_Barrier_Function
+      --  Is_Protected_Subprogram_Body
+      --  Is_Task_Body_Procedure
+      --  Is_Task_Master
+      --  Was_Attribute_Reference
+      --  Was_Expression_Function
+      --  Was_Originally_Stub
 
       -----------------------------------
       -- 6.4  Procedure Call Statement --
@@ -4396,30 +5523,32 @@ package Sinfo is
       --  PROCEDURE_CALL_STATEMENT ::=
       --    procedure_NAME; | procedure_PREFIX ACTUAL_PARAMETER_PART;
 
-      --  Note: the reason that a procedure call has expression fields is
-      --  that it semantically resembles an expression, e.g. overloading is
-      --  allowed and a type is concocted for semantic processing purposes.
-      --  Certain of these fields, such as Parens are not relevant, but it
-      --  is easier to just supply all of them together!
+      --  Note: the reason that a procedure call has expression fields is that
+      --  it semantically resembles an expression, e.g. overloading is allowed
+      --  and a type is concocted for semantic processing purposes. Certain of
+      --  these fields, such as Parens are not relevant, but it is easier to
+      --  just supply all of them together.
 
       --  N_Procedure_Call_Statement
       --  Sloc points to first token of name or prefix
-      --  Name (Node2) stores name or prefix
-      --  Parameter_Associations (List3) (set to No_List if no
+      --  Name stores name or prefix
+      --  Parameter_Associations (set to No_List if no
       --   actual parameter part)
-      --  First_Named_Actual (Node4-Sem)
-      --  Controlling_Argument (Node1-Sem) (set to Empty if not dispatching)
-      --  Do_Tag_Check (Flag13-Sem)
-      --  No_Elaboration_Check (Flag14-Sem)
-      --  Parameter_List_Truncated (Flag17-Sem)
-      --  ABE_Is_Certain (Flag18-Sem)
+      --  First_Named_Actual
+      --  Controlling_Argument (set to Empty if not dispatching)
+      --  Is_Elaboration_Checks_OK_Node
+      --  Is_Expanded_Prefixed_Call
+      --  Is_SPARK_Mode_On_Node
+      --  Is_Elaboration_Warnings_OK_Node
+      --  No_Elaboration_Check
+      --  Is_Known_Guaranteed_ABE
       --  plus fields for expression
 
       --  If any IN parameter requires a range check, then the corresponding
       --  argument expression has the Do_Range_Check flag set, and the range
       --  check is done against the formal type. Note that this argument
       --  expression may appear directly in the Parameter_Associations list,
-      --  or may be a descendent of an N_Parameter_Association node that
+      --  or may be a descendant of an N_Parameter_Association node that
       --  appears in this list.
 
       ------------------------
@@ -4435,16 +5564,18 @@ package Sinfo is
 
       --  N_Function_Call
       --  Sloc points to first token of name or prefix
-      --  Name (Node2) stores name or prefix
-      --  Parameter_Associations (List3) (set to No_List if no
+      --  Name stores name or prefix
+      --  Parameter_Associations (set to No_List if no
       --   actual parameter part)
-      --  First_Named_Actual (Node4-Sem)
-      --  Controlling_Argument (Node1-Sem) (set to Empty if not dispatching)
-      --  Is_Expanded_Build_In_Place_Call (Flag11-Sem)
-      --  Do_Tag_Check (Flag13-Sem)
-      --  No_Elaboration_Check (Flag14-Sem)
-      --  Parameter_List_Truncated (Flag17-Sem)
-      --  ABE_Is_Certain (Flag18-Sem)
+      --  First_Named_Actual
+      --  Controlling_Argument (set to Empty if not dispatching)
+      --  Is_Elaboration_Checks_OK_Node
+      --  Is_SPARK_Mode_On_Node
+      --  Is_Elaboration_Warnings_OK_Node
+      --  No_Elaboration_Check
+      --  Is_Expanded_Build_In_Place_Call
+      --  Is_Expanded_Prefixed_Call
+      --  Is_Known_Guaranteed_ABE
       --  plus fields for expression
 
       --------------------------------
@@ -4468,24 +5599,21 @@ package Sinfo is
 
       --  N_Parameter_Association
       --  Sloc points to formal parameter
-      --  Selector_Name (Node2) (always non-Empty)
-      --  Explicit_Actual_Parameter (Node3)
-      --  Next_Named_Actual (Node4-Sem)
-      --  Is_Accessibility_Actual (Flag13-Sem)
+      --  Selector_Name (always non-Empty)
+      --  Explicit_Actual_Parameter
+      --  Next_Named_Actual
+      --  Is_Accessibility_Actual
 
       ---------------------------
       -- 6.4  Actual Parameter --
       ---------------------------
 
-      --  EXPLICIT_ACTUAL_PARAMETER ::= EXPRESSION | variable_NAME
+      --  EXPLICIT_ACTUAL_PARAMETER ::=
+      --    EXPRESSION | variable_NAME | REDUCTION_EXPRESSION_PARAMETER
 
       ---------------------------
       -- 6.5  Return Statement --
       ---------------------------
-
-      --  RETURN_STATEMENT ::= return [EXPRESSION]; -- Ada 95
-
-      --  In Ada 2005, we have:
 
       --  SIMPLE_RETURN_STATEMENT ::= return [EXPRESSION];
 
@@ -4497,25 +5625,18 @@ package Sinfo is
 
       --  RETURN_SUBTYPE_INDICATION ::= SUBTYPE_INDICATION | ACCESS_DEFINITION
 
-      --  So in Ada 2005, RETURN_STATEMENT is no longer a nonterminal, but
-      --  "return statement" is defined in 6.5 to mean a
-      --  SIMPLE_RETURN_STATEMENT or an EXTENDED_RETURN_STATEMENT.
+      --  The term "return statement" is defined in 6.5 to mean either a
+      --  SIMPLE_RETURN_STATEMENT or an EXTENDED_RETURN_STATEMENT. We avoid
+      --  the use of this term, since it used to mean something else in earlier
+      --  versions of Ada.
 
-      --  N_Return_Statement
+      --  N_Simple_Return_Statement
       --  Sloc points to RETURN
-      --  Return_Statement_Entity (Node5-Sem)
-      --  Expression (Node3) (set to Empty if no expression present)
-      --  Storage_Pool (Node1-Sem)
-      --  Procedure_To_Call (Node2-Sem)
-      --  Do_Tag_Check (Flag13-Sem)
-      --  By_Ref (Flag5-Sem)
-      --  Comes_From_Extended_Return_Statement (Flag18-Sem)
-
-      --  N_Return_Statement represents a simple_return_statement, and is
-      --  renamed to be N_Simple_Return_Statement below. Clients should refer
-      --  to N_Simple_Return_Statement. We retain N_Return_Statement because
-      --  that's how gigi knows it. See also renaming of Make_Return_Statement
-      --  as Make_Simple_Return_Statement in Sem_Util.
+      --  Return_Statement_Entity
+      --  Expression (set to Empty if no expression present)
+      --  Storage_Pool
+      --  Procedure_To_Call
+      --  Comes_From_Extended_Return_Statement
 
       --  Note: Return_Statement_Entity points to an E_Return_Statement
 
@@ -4524,18 +5645,19 @@ package Sinfo is
 
       --  N_Extended_Return_Statement
       --  Sloc points to RETURN
-      --  Return_Statement_Entity (Node5-Sem)
-      --  Return_Object_Declarations (List3)
-      --  Handled_Statement_Sequence (Node4) (set to Empty if not present)
-      --  Storage_Pool (Node1-Sem)
-      --  Procedure_To_Call (Node2-Sem)
-      --  Do_Tag_Check (Flag13-Sem)
-      --  By_Ref (Flag5-Sem)
+      --  Return_Statement_Entity
+      --  Return_Object_Declarations
+      --  Handled_Statement_Sequence (set to Empty if not present)
+      --  Storage_Pool
+      --  Procedure_To_Call
 
       --  Note: Return_Statement_Entity points to an E_Return_Statement.
+
       --  Note that Return_Object_Declarations is a list containing the
       --  N_Object_Declaration -- see comment on this field above.
+
       --  The declared object will have Is_Return_Object = True.
+
       --  There is no such syntactic category as return_object_declaration
       --  in the RM. Return_Object_Declarations represents this portion of
       --  the syntax for EXTENDED_RETURN_STATEMENT:
@@ -4543,33 +5665,50 @@ package Sinfo is
       --                                      [:= EXPRESSION]
 
       --  There are two entities associated with an extended_return_statement:
-      --  the Return_Statement_Entity represents the statement itself, and the
-      --  Defining_Identifier of the Object_Declaration in
+      --  the Return_Statement_Entity represents the statement itself,
+      --  and the Defining_Identifier of the Object_Declaration in
       --  Return_Object_Declarations represents the object being
       --  returned. N_Simple_Return_Statement has only the former.
+
+      ------------------------------
+      -- 6.8  Expression Function --
+      ------------------------------
+
+      --  EXPRESSION_FUNCTION ::=
+      --    FUNCTION SPECIFICATION IS (EXPRESSION)
+      --      [ASPECT_SPECIFICATIONS];
+
+      --  N_Expression_Function
+      --  Sloc points to FUNCTION
+      --  Specification
+      --  Expression
+      --  Corresponding_Spec
 
       ------------------------------
       -- 7.1  Package Declaration --
       ------------------------------
 
-      --  PACKAGE_DECLARATION ::= PACKAGE_SPECIFICATION;
+      --  PACKAGE_DECLARATION ::=
+      --    PACKAGE_SPECIFICATION;
 
       --  Note: the activation chain entity for a package spec is used for
       --  all tasks declared in the package spec, or in the package body.
 
       --  N_Package_Declaration
       --  Sloc points to PACKAGE
-      --  Specification (Node1)
-      --  Corresponding_Body (Node5-Sem)
-      --  Parent_Spec (Node4-Sem)
-      --  Activation_Chain_Entity (Node3-Sem)
+      --  Specification
+      --  Corresponding_Body
+      --  Parent_Spec
+      --  Activation_Chain_Entity
 
       --------------------------------
       -- 7.1  Package Specification --
       --------------------------------
 
       --  PACKAGE_SPECIFICATION ::=
-      --    package DEFINING_PROGRAM_UNIT_NAME is
+      --    package DEFINING_PROGRAM_UNIT_NAME
+      --      [ASPECT_SPECIFICATIONS]
+      --    is
       --      {BASIC_DECLARATIVE_ITEM}
       --    [private
       --      {BASIC_DECLARATIVE_ITEM}]
@@ -4577,20 +5716,22 @@ package Sinfo is
 
       --  N_Package_Specification
       --  Sloc points to PACKAGE
-      --  Defining_Unit_Name (Node1)
-      --  Visible_Declarations (List2)
-      --  Private_Declarations (List3) (set to No_List if no private
+      --  Defining_Unit_Name
+      --  Visible_Declarations
+      --  Private_Declarations (set to No_List if no private
       --   part present)
-      --  End_Label (Node4)
-      --  Generic_Parent (Node5-Sem)
-      --  Limited_View_Installed (Flag18-Sem)
+      --  End_Label
+      --  Generic_Parent
+      --  Limited_View_Installed
 
       -----------------------
       -- 7.1  Package Body --
       -----------------------
 
       --  PACKAGE_BODY ::=
-      --    package body DEFINING_PROGRAM_UNIT_NAME is
+      --    package body DEFINING_PROGRAM_UNIT_NAME
+      --      [ASPECT_SPECIFICATIONS]
+      --    is
       --      DECLARATIVE_PART
       --    [begin
       --      HANDLED_SEQUENCE_OF_STATEMENTS]
@@ -4598,11 +5739,12 @@ package Sinfo is
 
       --  N_Package_Body
       --  Sloc points to PACKAGE
-      --  Defining_Unit_Name (Node1)
-      --  Declarations (List2)
-      --  Handled_Statement_Sequence (Node4) (set to Empty if no HSS present)
-      --  Corresponding_Spec (Node5-Sem)
-      --  Was_Originally_Stub (Flag13-Sem)
+      --  Defining_Unit_Name
+      --  Declarations
+      --  Handled_Statement_Sequence (set to Empty if no HSS present)
+      --  Corresponding_Spec
+      --  At_End_Proc (set to Empty if no clean up procedure)
+      --  Was_Originally_Stub
 
       --  Note: if a source level package does not contain a handled sequence
       --  of statements, then the parser supplies a dummy one with a null
@@ -4616,19 +5758,20 @@ package Sinfo is
 
       --  PRIVATE_TYPE_DECLARATION ::=
       --    type DEFINING_IDENTIFIER [DISCRIMINANT_PART]
-      --      is [[abstract] tagged] [limited] private;
+      --      is [[abstract] tagged] [limited] private
+      --        [ASPECT_SPECIFICATIONS];
 
       --  Note: TAGGED is not permitted in Ada 83 mode
 
       --  N_Private_Type_Declaration
       --  Sloc points to TYPE
-      --  Defining_Identifier (Node1)
-      --  Discriminant_Specifications (List4) (set to No_List if no
+      --  Defining_Identifier
+      --  Discriminant_Specifications (set to No_List if no
       --   discriminant part)
-      --  Unknown_Discriminants_Present (Flag13) set if (<>) discriminant
-      --  Abstract_Present (Flag4)
-      --  Tagged_Present (Flag15)
-      --  Limited_Present (Flag17)
+      --  Unknown_Discriminants_Present set if (<>) discriminant
+      --  Abstract_Present
+      --  Tagged_Present
+      --  Limited_Present
 
       ----------------------------------------
       -- 7.4  Private Extension Declaration --
@@ -4638,22 +5781,23 @@ package Sinfo is
       --    type DEFINING_IDENTIFIER [DISCRIMINANT_PART] is
       --      [abstract] [limited | synchronized]
       --        new ancestor_SUBTYPE_INDICATION [and INTERFACE_LIST]
-      --           with private;
+      --           with private [ASPECT_SPECIFICATIONS];
 
       --  Note: LIMITED, and private extension declarations are not allowed
       --        in Ada 83 mode.
 
       --  N_Private_Extension_Declaration
       --  Sloc points to TYPE
-      --  Defining_Identifier (Node1)
-      --  Discriminant_Specifications (List4) (set to No_List if no
+      --  Defining_Identifier
+      --  Uninitialized_Variable
+      --  Discriminant_Specifications (set to No_List if no
       --   discriminant part)
-      --  Unknown_Discriminants_Present (Flag13) set if (<>) discriminant
-      --  Abstract_Present (Flag4)
-      --  Limited_Present (Flag17)
-      --  Synchronized_Present (Flag7)
-      --  Subtype_Indication (Node5)
-      --  Interface_List (List2) (set to No_List if none)
+      --  Unknown_Discriminants_Present set if (<>) discriminant
+      --  Abstract_Present
+      --  Limited_Present
+      --  Synchronized_Present
+      --  Subtype_Indication
+      --  Interface_List (set to No_List if none)
 
       ---------------------
       -- 8.4  Use Clause --
@@ -4669,23 +5813,36 @@ package Sinfo is
 
       --  N_Use_Package_Clause
       --  Sloc points to USE
-      --  Names (List2)
-      --  Next_Use_Clause (Node3-Sem)
-      --  Hidden_By_Use_Clause (Elist4-Sem)
+      --  Prev_Use_Clause
+      --  Name
+      --  Next_Use_Clause
+      --  Associated_Node
+      --  Hidden_By_Use_Clause
+      --  Is_Effective_Use_Clause
+      --  More_Ids (set to False if no more identifiers in list)
+      --  Prev_Ids (set to False if no previous identifiers in list)
 
       --------------------------
       -- 8.4  Use Type Clause --
       --------------------------
 
-      --  USE_TYPE_CLAUSE ::= use type SUBTYPE_MARK {, SUBTYPE_MARK};
+      --  USE_TYPE_CLAUSE ::= use [ALL] type SUBTYPE_MARK {, SUBTYPE_MARK};
 
       --  Note: use type clause is not permitted in Ada 83 mode
 
+      --  Note: the ALL keyword can appear only in Ada 2012 mode
+
       --  N_Use_Type_Clause
       --  Sloc points to USE
-      --  Subtype_Marks (List2)
-      --  Next_Use_Clause (Node3-Sem)
-      --  Hidden_By_Use_Clause (Elist4-Sem)
+      --  Prev_Use_Clause
+      --  Used_Operations
+      --  Next_Use_Clause
+      --  Subtype_Mark
+      --  Hidden_By_Use_Clause
+      --  Is_Effective_Use_Clause
+      --  More_Ids (set to False if no more identifiers in list)
+      --  Prev_Ids (set to False if no previous identifiers in list)
+      --  All_Present
 
       -------------------------------
       -- 8.5  Renaming Declaration --
@@ -4704,9 +5861,11 @@ package Sinfo is
 
       --  OBJECT_RENAMING_DECLARATION ::=
       --    DEFINING_IDENTIFIER :
-      --      [NULL_EXCLUSION] SUBTYPE_MARK renames object_NAME;
+      --      [NULL_EXCLUSION] SUBTYPE_MARK renames object_NAME
+      --        [ASPECT_SPECIFICATIONS];
       --  | DEFINING_IDENTIFIER :
-      --      ACCESS_DEFINITION renames object_NAME;
+      --      ACCESS_DEFINITION renames object_NAME
+      --        [ASPECT_SPECIFICATIONS];
 
       --  Note: Access_Definition is an optional field that gives support to
       --  Ada 2005 (AI-230). The parser generates nodes that have either the
@@ -4714,53 +5873,56 @@ package Sinfo is
 
       --  N_Object_Renaming_Declaration
       --  Sloc points to first identifier
-      --  Defining_Identifier (Node1)
-      --  Null_Exclusion_Present (Flag11) (set to False if not present)
-      --  Subtype_Mark (Node4) (set to Empty if not present)
-      --  Access_Definition (Node3) (set to Empty if not present)
-      --  Name (Node2)
-      --  Corresponding_Generic_Association (Node5-Sem)
+      --  Defining_Identifier
+      --  Null_Exclusion_Present (set to False if not present)
+      --  Subtype_Mark (set to Empty if not present)
+      --  Access_Definition (set to Empty if not present)
+      --  Name
+      --  Corresponding_Generic_Association
 
       -----------------------------------------
       -- 8.5  Exception Renaming Declaration --
       -----------------------------------------
 
       --  EXCEPTION_RENAMING_DECLARATION ::=
-      --    DEFINING_IDENTIFIER : exception renames exception_NAME;
+      --    DEFINING_IDENTIFIER : exception renames exception_NAME
+      --      [ASPECT_SPECIFICATIONS];
 
       --  N_Exception_Renaming_Declaration
       --  Sloc points to first identifier
-      --  Defining_Identifier (Node1)
-      --  Name (Node2)
+      --  Defining_Identifier
+      --  Name
 
       ---------------------------------------
       -- 8.5  Package Renaming Declaration --
       ---------------------------------------
 
       --  PACKAGE_RENAMING_DECLARATION ::=
-      --    package DEFINING_PROGRAM_UNIT_NAME renames package_NAME;
+      --    package DEFINING_PROGRAM_UNIT_NAME renames package_NAME
+      --      [ASPECT_SPECIFICATIONS];
 
       --  N_Package_Renaming_Declaration
       --  Sloc points to PACKAGE
-      --  Defining_Unit_Name (Node1)
-      --  Name (Node2)
-      --  Parent_Spec (Node4-Sem)
+      --  Defining_Unit_Name
+      --  Name
+      --  Parent_Spec
 
       ------------------------------------------
       -- 8.5  Subprogram Renaming Declaration --
       ------------------------------------------
 
       --  SUBPROGRAM_RENAMING_DECLARATION ::=
-      --    SUBPROGRAM_SPECIFICATION renames callable_entity_NAME;
+      --    SUBPROGRAM_SPECIFICATION renames callable_entity_NAME
+      --      [ASPECT_SPECIFICATIONS];
 
       --  N_Subprogram_Renaming_Declaration
       --  Sloc points to RENAMES
-      --  Specification (Node1)
-      --  Name (Node2)
-      --  Parent_Spec (Node4-Sem)
-      --  Corresponding_Spec (Node5-Sem)
-      --  Corresponding_Formal_Spec (Node3-Sem)
-      --  From_Default (Flag6-Sem)
+      --  Specification
+      --  Name
+      --  Parent_Spec
+      --  Corresponding_Spec
+      --  Corresponding_Formal_Spec
+      --  From_Default
 
       -----------------------------------------
       -- 8.5.5  Generic Renaming Declaration --
@@ -4769,28 +5931,31 @@ package Sinfo is
       --  GENERIC_RENAMING_DECLARATION ::=
       --    generic package DEFINING_PROGRAM_UNIT_NAME
       --      renames generic_package_NAME
+      --        [ASPECT_SPECIFICATIONS];
       --  | generic procedure DEFINING_PROGRAM_UNIT_NAME
       --      renames generic_procedure_NAME
+      --        [ASPECT_SPECIFICATIONS];
       --  | generic function DEFINING_PROGRAM_UNIT_NAME
       --      renames generic_function_NAME
+      --        [ASPECT_SPECIFICATIONS];
 
       --  N_Generic_Package_Renaming_Declaration
       --  Sloc points to GENERIC
-      --  Defining_Unit_Name (Node1)
-      --  Name (Node2)
-      --  Parent_Spec (Node4-Sem)
+      --  Defining_Unit_Name
+      --  Name
+      --  Parent_Spec
 
       --  N_Generic_Procedure_Renaming_Declaration
       --  Sloc points to GENERIC
-      --  Defining_Unit_Name (Node1)
-      --  Name (Node2)
-      --  Parent_Spec (Node4-Sem)
+      --  Defining_Unit_Name
+      --  Name
+      --  Parent_Spec
 
       --  N_Generic_Function_Renaming_Declaration
       --  Sloc points to GENERIC
-      --  Defining_Unit_Name (Node1)
-      --  Name (Node2)
-      --  Parent_Spec (Node4-Sem)
+      --  Defining_Unit_Name
+      --  Name
+      --  Parent_Spec
 
       --------------------------------
       -- 9.1  Task Type Declaration --
@@ -4798,16 +5963,17 @@ package Sinfo is
 
       --  TASK_TYPE_DECLARATION ::=
       --    task type DEFINING_IDENTIFIER [KNOWN_DISCRIMINANT_PART]
-      --      [is [new INTERFACE_LIST with] TASK_DEFINITION];
+      --      [ASPECT_SPECIFICATIONS]
+      --    [is [new INTERFACE_LIST with] TASK_DEFINITION];
 
       --  N_Task_Type_Declaration
       --  Sloc points to TASK
-      --  Defining_Identifier (Node1)
-      --  Discriminant_Specifications (List4) (set to No_List if no
+      --  Defining_Identifier
+      --  Discriminant_Specifications (set to No_List if no
       --   discriminant part)
-      --  Interface_List (List2) (set to No_List if none)
-      --  Task_Definition (Node3) (set to Empty if not present)
-      --  Corresponding_Body (Node5-Sem)
+      --  Interface_List (set to No_List if none)
+      --  Task_Definition (set to Empty if not present)
+      --  Corresponding_Body
 
       ----------------------------------
       -- 9.1  Single Task Declaration --
@@ -4815,13 +5981,14 @@ package Sinfo is
 
       --  SINGLE_TASK_DECLARATION ::=
       --    task DEFINING_IDENTIFIER
-      --      [is [new INTERFACE_LIST with] TASK_DEFINITION];
+      --      [ASPECT_SPECIFICATIONS]
+      --    [is [new INTERFACE_LIST with] TASK_DEFINITION];
 
       --  N_Single_Task_Declaration
       --  Sloc points to TASK
-      --  Defining_Identifier (Node1)
-      --  Interface_List (List2) (set to No_List if none)
-      --  Task_Definition (Node3) (set to Empty if not present)
+      --  Defining_Identifier
+      --  Interface_List (set to No_List if none)
+      --  Task_Definition (set to Empty if not present)
 
       --------------------------
       -- 9.1  Task Definition --
@@ -4838,14 +6005,11 @@ package Sinfo is
 
       --  N_Task_Definition
       --  Sloc points to first token of task definition
-      --  Visible_Declarations (List2)
-      --  Private_Declarations (List3) (set to No_List if no private part)
-      --  End_Label (Node4)
-      --  Has_Priority_Pragma (Flag6-Sem)
-      --  Has_Storage_Size_Pragma (Flag5-Sem)
-      --  Has_Task_Info_Pragma (Flag7-Sem)
-      --  Has_Task_Name_Pragma (Flag8-Sem)
-      --  Has_Relative_Deadline_Pragma (Flag9-Sem)
+      --  Visible_Declarations
+      --  Private_Declarations (set to No_List if no private part)
+      --  End_Label
+      --  Has_Storage_Size_Pragma
+      --  Has_Relative_Deadline_Pragma
 
       --------------------
       -- 9.1  Task Item --
@@ -4858,7 +6022,9 @@ package Sinfo is
       --------------------
 
       --  TASK_BODY ::=
-      --    task body task_DEFINING_IDENTIFIER is
+      --    task body task_DEFINING_IDENTIFIER
+      --      [ASPECT_SPECIFICATIONS]
+      --    is
       --      DECLARATIVE_PART
       --    begin
       --      HANDLED_SEQUENCE_OF_STATEMENTS
@@ -4868,13 +6034,13 @@ package Sinfo is
 
       --  N_Task_Body
       --  Sloc points to TASK
-      --  Defining_Identifier (Node1)
-      --  Declarations (List2)
-      --  Handled_Statement_Sequence (Node4)
-      --  Is_Task_Master (Flag5-Sem)
-      --  Activation_Chain_Entity (Node3-Sem)
-      --  Corresponding_Spec (Node5-Sem)
-      --  Was_Originally_Stub (Flag13-Sem)
+      --  Defining_Identifier
+      --  Declarations
+      --  Handled_Statement_Sequence
+      --  Is_Task_Master
+      --  Activation_Chain_Entity
+      --  Corresponding_Spec
+      --  Was_Originally_Stub
 
       -------------------------------------
       -- 9.4  Protected Type Declaration --
@@ -4882,18 +6048,19 @@ package Sinfo is
 
       --  PROTECTED_TYPE_DECLARATION ::=
       --    protected type DEFINING_IDENTIFIER [KNOWN_DISCRIMINANT_PART]
-      --      is [new INTERFACE_LIST with] PROTECTED_DEFINITION;
+      --      [ASPECT_SPECIFICATIONS]
+      --    is [new INTERFACE_LIST with] PROTECTED_DEFINITION;
 
       --  Note: protected type declarations are not permitted in Ada 83 mode
 
       --  N_Protected_Type_Declaration
       --  Sloc points to PROTECTED
-      --  Defining_Identifier (Node1)
-      --  Discriminant_Specifications (List4) (set to No_List if no
+      --  Defining_Identifier
+      --  Discriminant_Specifications (set to No_List if no
       --   discriminant part)
-      --  Interface_List (List2) (set to No_List if none)
-      --  Protected_Definition (Node3)
-      --  Corresponding_Body (Node5-Sem)
+      --  Interface_List (set to No_List if none)
+      --  Protected_Definition
+      --  Corresponding_Body
 
       ---------------------------------------
       -- 9.4  Single Protected Declaration --
@@ -4901,15 +6068,16 @@ package Sinfo is
 
       --  SINGLE_PROTECTED_DECLARATION ::=
       --    protected DEFINING_IDENTIFIER
-      --      is [new INTERFACE_LIST with] PROTECTED_DEFINITION;
+      --      [ASPECT_SPECIFICATIONS]
+      --    is [new INTERFACE_LIST with] PROTECTED_DEFINITION;
 
       --  Note: single protected declarations are not allowed in Ada 83 mode
 
       --  N_Single_Protected_Declaration
       --  Sloc points to PROTECTED
-      --  Defining_Identifier (Node1)
-      --  Interface_List (List2) (set to No_List if none)
-      --  Protected_Definition (Node3)
+      --  Defining_Identifier
+      --  Interface_List (set to No_List if none)
+      --  Protected_Definition
 
       -------------------------------
       -- 9.4  Protected Definition --
@@ -4923,10 +6091,9 @@ package Sinfo is
 
       --  N_Protected_Definition
       --  Sloc points to first token of protected definition
-      --  Visible_Declarations (List2)
-      --  Private_Declarations (List3) (set to No_List if no private part)
-      --  End_Label (Node4)
-      --  Has_Priority_Pragma (Flag6-Sem)
+      --  Visible_Declarations
+      --  Private_Declarations (set to No_List if no private part)
+      --  End_Label
 
       ------------------------------------------
       -- 9.4  Protected Operation Declaration --
@@ -4949,7 +6116,9 @@ package Sinfo is
       -------------------------
 
       --  PROTECTED_BODY ::=
-      --    protected body DEFINING_IDENTIFIER is
+      --    protected body DEFINING_IDENTIFIER
+      --      [ASPECT_SPECIFICATIONS];
+      --    is
       --      {PROTECTED_OPERATION_ITEM}
       --    end [protected_IDENTIFIER];
 
@@ -4959,11 +6128,11 @@ package Sinfo is
 
       --  N_Protected_Body
       --  Sloc points to PROTECTED
-      --  Defining_Identifier (Node1)
-      --  Declarations (List2) protected operation items (and pragmas)
-      --  End_Label (Node4)
-      --  Corresponding_Spec (Node5-Sem)
-      --  Was_Originally_Stub (Flag13-Sem)
+      --  Defining_Identifier
+      --  Declarations protected operation items (and pragmas)
+      --  End_Label
+      --  Corresponding_Spec
+      --  Was_Originally_Stub
 
       -----------------------------------
       -- 9.4  Protected Operation Item --
@@ -4982,16 +6151,17 @@ package Sinfo is
       --  ENTRY_DECLARATION ::=
       --    [[not] overriding]
       --    entry DEFINING_IDENTIFIER
-      --      [(DISCRETE_SUBTYPE_DEFINITION)] PARAMETER_PROFILE;
+      --      [(DISCRETE_SUBTYPE_DEFINITION)] PARAMETER_PROFILE
+      --        [ASPECT_SPECIFICATIONS];
 
       --  N_Entry_Declaration
       --  Sloc points to ENTRY
-      --  Defining_Identifier (Node1)
-      --  Discrete_Subtype_Definition (Node4) (set to Empty if not present)
-      --  Parameter_Specifications (List3) (set to No_List if no formal part)
-      --  Corresponding_Body (Node5-Sem)
-      --  Must_Override (Flag14) set if overriding indicator present
-      --  Must_Not_Override (Flag15) set if not_overriding indicator present
+      --  Defining_Identifier
+      --  Discrete_Subtype_Definition (set to Empty if not present)
+      --  Parameter_Specifications (set to No_List if no formal part)
+      --  Corresponding_Body
+      --  Must_Override set if overriding indicator present
+      --  Must_Not_Override set if not_overriding indicator present
 
       --  Note: overriding indicator is an Ada 2005 feature
 
@@ -5015,11 +6185,11 @@ package Sinfo is
 
       --  N_Accept_Statement
       --  Sloc points to ACCEPT
-      --  Entry_Direct_Name (Node1)
-      --  Entry_Index (Node5) (set to Empty if not present)
-      --  Parameter_Specifications (List3) (set to No_List if no formal part)
-      --  Handled_Statement_Sequence (Node4)
-      --  Declarations (List2) (set to No_List if no declarations)
+      --  Entry_Direct_Name
+      --  Entry_Index (set to Empty if not present)
+      --  Parameter_Specifications (set to No_List if no formal part)
+      --  Handled_Statement_Sequence
+      --  Declarations (set to No_List if no declarations)
 
       ------------------------
       -- 9.5.2  Entry Index --
@@ -5048,11 +6218,13 @@ package Sinfo is
 
       --  N_Entry_Body
       --  Sloc points to ENTRY
-      --  Defining_Identifier (Node1)
-      --  Entry_Body_Formal_Part (Node5)
-      --  Declarations (List2)
-      --  Handled_Statement_Sequence (Node4)
-      --  Activation_Chain_Entity (Node3-Sem)
+      --  Defining_Identifier
+      --  Entry_Body_Formal_Part
+      --  Declarations
+      --  Handled_Statement_Sequence
+      --  Activation_Chain_Entity
+      --  Corresponding_Spec
+      --  At_End_Proc (set to Empty if no clean up procedure)
 
       -----------------------------------
       -- 9.5.2  Entry Body Formal Part --
@@ -5071,9 +6243,9 @@ package Sinfo is
 
       --  N_Entry_Body_Formal_Part
       --  Sloc points to first token
-      --  Entry_Index_Specification (Node4) (set to Empty if not present)
-      --  Parameter_Specifications (List3) (set to No_List if no formal part)
-      --  Condition (Node1) from entry barrier of entry body
+      --  Entry_Index_Specification (set to Empty if not present)
+      --  Parameter_Specifications (set to No_List if no formal part)
+      --  Condition from entry barrier of entry body
 
       --------------------------
       -- 9.5.2  Entry Barrier --
@@ -5092,8 +6264,8 @@ package Sinfo is
 
       --  N_Entry_Index_Specification
       --  Sloc points to FOR
-      --  Defining_Identifier (Node1)
-      --  Discrete_Subtype_Definition (Node4)
+      --  Defining_Identifier
+      --  Discrete_Subtype_Definition
 
       ---------------------------------
       -- 9.5.3  Entry Call Statement --
@@ -5108,10 +6280,13 @@ package Sinfo is
 
       --  N_Entry_Call_Statement
       --  Sloc points to first token of name
-      --  Name (Node2)
-      --  Parameter_Associations (List3) (set to No_List if no
+      --  Name
+      --  Parameter_Associations (set to No_List if no
       --   actual parameter part)
-      --  First_Named_Actual (Node4-Sem)
+      --  First_Named_Actual
+      --  Is_Elaboration_Checks_OK_Node
+      --  Is_SPARK_Mode_On_Node
+      --  Is_Elaboration_Warnings_OK_Node
 
       ------------------------------
       -- 9.5.4  Requeue Statement --
@@ -5125,8 +6300,11 @@ package Sinfo is
 
       --  N_Requeue_Statement
       --  Sloc points to REQUEUE
-      --  Name (Node2)
-      --  Abort_Present (Flag15)
+      --  Name
+      --  Abort_Present
+      --  Is_Elaboration_Checks_OK_Node
+      --  Is_SPARK_Mode_On_Node
+      --  Is_Elaboration_Warnings_OK_Node
 
       --------------------------
       -- 9.6  Delay Statement --
@@ -5148,7 +6326,7 @@ package Sinfo is
 
       --  N_Delay_Until_Statement
       --  Sloc points to DELAY
-      --  Expression (Node3)
+      --  Expression
 
       -----------------------------------
       -- 9.6  Delay Relative Statement --
@@ -5160,7 +6338,7 @@ package Sinfo is
 
       --  N_Delay_Relative_Statement
       --  Sloc points to DELAY
-      --  Expression (Node3)
+      --  Expression
 
       ---------------------------
       -- 9.7  Select Statement --
@@ -5194,8 +6372,8 @@ package Sinfo is
 
       --  N_Selective_Accept
       --  Sloc points to SELECT
-      --  Select_Alternatives (List1)
-      --  Else_Statements (List4) (set to No_List if no else part)
+      --  Select_Alternatives
+      --  Else_Statements (set to No_List if no else part)
 
       ------------------
       -- 9.7.1  Guard --
@@ -5226,11 +6404,10 @@ package Sinfo is
 
       --  N_Accept_Alternative
       --  Sloc points to ACCEPT
-      --  Accept_Statement (Node2)
-      --  Condition (Node1) from the guard (set to Empty if no guard present)
-      --  Statements (List3) (set to Empty_List if no statements)
-      --  Pragmas_Before (List4) pragmas before alt (set to No_List if none)
-      --  Accept_Handler_Records (List5-Sem)
+      --  Accept_Statement
+      --  Condition from the guard (set to Empty if no guard present)
+      --  Statements (set to Empty_List if no statements)
+      --  Pragmas_Before pragmas before alt (set to No_List if none)
 
       ------------------------------
       -- 9.7.1  Delay Alternative --
@@ -5243,10 +6420,10 @@ package Sinfo is
 
       --  N_Delay_Alternative
       --  Sloc points to DELAY
-      --  Delay_Statement (Node2)
-      --  Condition (Node1) from the guard (set to Empty if no guard present)
-      --  Statements (List3) (set to Empty_List if no statements)
-      --  Pragmas_Before (List4) pragmas before alt (set to No_List if none)
+      --  Delay_Statement
+      --  Condition from the guard (set to Empty if no guard present)
+      --  Statements (set to Empty_List if no statements)
+      --  Pragmas_Before pragmas before alt (set to No_List if none)
 
       ----------------------------------
       -- 9.7.1  Terminate Alternative --
@@ -5258,9 +6435,9 @@ package Sinfo is
 
       --  N_Terminate_Alternative
       --  Sloc points to TERMINATE
-      --  Condition (Node1) from the guard (set to Empty if no guard present)
-      --  Pragmas_Before (List4) pragmas before alt (set to No_List if none)
-      --  Pragmas_After (List5) pragmas after alt (set to No_List if none)
+      --  Condition from the guard (set to Empty if no guard present)
+      --  Pragmas_Before pragmas before alt (set to No_List if none)
+      --  Pragmas_After pragmas after alt (set to No_List if none)
 
       -----------------------------
       -- 9.7.2  Timed Entry Call --
@@ -5277,8 +6454,8 @@ package Sinfo is
 
       --  N_Timed_Entry_Call
       --  Sloc points to SELECT
-      --  Entry_Call_Alternative (Node1)
-      --  Delay_Alternative (Node4)
+      --  Entry_Call_Alternative
+      --  Delay_Alternative
 
       -----------------------------------
       -- 9.7.2  Entry Call Alternative --
@@ -5294,9 +6471,9 @@ package Sinfo is
 
       --  N_Entry_Call_Alternative
       --  Sloc points to first token of entry call statement
-      --  Entry_Call_Statement (Node1)
-      --  Statements (List3) (set to Empty_List if no statements)
-      --  Pragmas_Before (List4) pragmas before alt (set to No_List if none)
+      --  Entry_Call_Statement
+      --  Statements (set to Empty_List if no statements)
+      --  Pragmas_Before pragmas before alt (set to No_List if none)
 
       -----------------------------------
       -- 9.7.3  Conditional Entry Call --
@@ -5313,8 +6490,8 @@ package Sinfo is
 
       --  N_Conditional_Entry_Call
       --  Sloc points to SELECT
-      --  Entry_Call_Alternative (Node1)
-      --  Else_Statements (List4)
+      --  Entry_Call_Alternative
+      --  Else_Statements
 
       --------------------------------
       -- 9.7.4  Asynchronous Select --
@@ -5333,8 +6510,8 @@ package Sinfo is
 
       --  N_Asynchronous_Select
       --  Sloc points to SELECT
-      --  Triggering_Alternative (Node1)
-      --  Abortable_Part (Node2)
+      --  Triggering_Alternative
+      --  Abortable_Part
 
       -----------------------------------
       -- 9.7.4  Triggering Alternative --
@@ -5347,9 +6524,9 @@ package Sinfo is
 
       --  N_Triggering_Alternative
       --  Sloc points to first token of triggering statement
-      --  Triggering_Statement (Node1)
-      --  Statements (List3) (set to Empty_List if no statements)
-      --  Pragmas_Before (List4) pragmas before alt (set to No_List if none)
+      --  Triggering_Statement
+      --  Statements (set to Empty_List if no statements)
+      --  Pragmas_Before pragmas before alt (set to No_List if none)
 
       ---------------------------------
       -- 9.7.4  Triggering Statement --
@@ -5367,7 +6544,7 @@ package Sinfo is
 
       --  N_Abortable_Part
       --  Sloc points to ABORT
-      --  Statements (List3)
+      --  Statements
 
       --------------------------
       -- 9.8  Abort Statement --
@@ -5379,7 +6556,7 @@ package Sinfo is
 
       --  N_Abort_Statement
       --  Sloc points to ABORT
-      --  Names (List2)
+      --  Names
 
       -------------------------
       -- 10.1.1  Compilation --
@@ -5401,7 +6578,7 @@ package Sinfo is
       --  | CONTEXT_CLAUSE SUBUNIT
 
       --  The N_Compilation_Unit node itself represents the above syntax.
-      --  However, there are two additional items not reflected in the above
+      --  However, there are additional items not reflected in the above
       --  syntax. First we have the global declarations that are added by the
       --  code generator. These are outer level declarations (so they cannot
       --  be represented as being inside the units). An example is the wrapper
@@ -5414,39 +6591,42 @@ package Sinfo is
       --  of elaboration of the library unit (notably the statement that sets
       --  the Boolean flag indicating that elaboration is complete).
 
-      --  The third item not reflected in the syntax is pragmas that appear
-      --  after the compilation unit. As always pragmas are a problem since
-      --  they are not part of the formal syntax, but can be stuck into the
-      --  source following a set of ad hoc rules, and we have to find an ad
-      --  hoc way of sticking them into the tree. For pragmas that appear
-      --  before the library unit, we just consider them to be part of the
-      --  context clause, and pragmas can appear in the Context_Items list
-      --  of the compilation unit. However, pragmas can also appear after
-      --  the library item.
+      --  Pragmas that appear after the compilation unit are not reflected
+      --  in the syntax. (Pragmas that appear before the library unit, are
+      --  considered part of the context clause. Pragmas can also appear in
+      --  the Context_Items list of the compilation unit.)
 
-      --  To deal with all these problems, we create an auxiliary node for
-      --  a compilation unit, referenced from the N_Compilation_Unit node
-      --  that contains these three items.
+      --  ???For historical reasons, the above information is stored in a
+      --  separate N_Compilation_Unit_Aux node associated with each
+      --  N_Compilation_Unit node. This information could be moved into
+      --  N_Compilation_Unit at this point.
 
       --  N_Compilation_Unit
       --  Sloc points to first token of defining unit name
-      --  Library_Unit (Node4-Sem) corresponding/parent spec/body
-      --  Context_Items (List1) context items and pragmas preceding unit
-      --  Private_Present (Flag15) set if library unit has private keyword
-      --  Unit (Node2) library item or subunit
-      --  Aux_Decls_Node (Node5) points to the N_Compilation_Unit_Aux node
-      --  Has_No_Elaboration_Code (Flag17-Sem)
-      --  Body_Required (Flag13-Sem) set for spec if body is required
-      --  Acts_As_Spec (Flag4-Sem) flag for subprogram body with no spec
-      --  Context_Pending (Flag16-Sem)
-      --  First_Inlined_Subprogram (Node3-Sem)
+      --  Context_Items context items and pragmas preceding unit
+      --  Private_Present set if library unit has private keyword
+      --  Unit library item or subunit
+      --  Aux_Decls_Node points to the N_Compilation_Unit_Aux node
+      --  First_Inlined_Subprogram
+      --  Library_Unit corresponding/parent spec/body
+      --  Save_Invocation_Graph_Of_Body
+      --  Acts_As_Spec flag for subprogram body with no spec
+      --  Body_Required set for spec if body is required
+      --  Has_Pragma_Suppress_All
+      --  Context_Pending
+      --  Has_No_Elaboration_Code
+
+      --  Note: The Unit field can be any of N_Lib_Unit_Declaration,
+      --  N_Lib_Unit_Body, N_Lib_Unit_Renaming_Declaration, N_Subunit,
+      --  or (in the case of ignored ghost code) N_Null_Statement.
 
       --  N_Compilation_Unit_Aux
       --  Sloc is a copy of the Sloc from the N_Compilation_Unit node
-      --  Declarations (List2) (set to No_List if no global declarations)
-      --  Actions (List1) (set to No_List if no actions)
-      --  Pragmas_After (List5) pragmas after unit (set to No_List if none)
-      --  Config_Pragmas (List4) config pragmas (set to Empty_List if none)
+      --  Declarations (set to No_List if no global declarations)
+      --  Actions (set to No_List if no actions)
+      --  Pragmas_After pragmas after unit (set to No_List if none)
+      --  Config_Pragmas config pragmas (set to Empty_List if none)
+      --  Default_Storage_Pool
 
       --------------------------
       -- 10.1.1  Library Item --
@@ -5524,33 +6704,42 @@ package Sinfo is
       --  both of the flags First_Name and Last_Name are set in this name.
 
       --  Note: in the case of implicit with's that are installed by the
-      --  Rtsfind routine, Implicit_With is set, and the Sloc is typically
+      --  Rtsfind routine, Is_Implicit_With is set, and the Sloc is typically
       --  set to Standard_Location, but it is incorrect to test the Sloc
       --  to find out if a with clause is implicit, test the flag instead.
 
       --  N_With_Clause
       --  Sloc points to first token of library unit name
-      --  Name (Node2)
-      --  Next_Implicit_With (Node3-Sem)
-      --  Library_Unit (Node4-Sem)
-      --  Corresponding_Spec (Node5-Sem)
-      --  First_Name (Flag5) (set to True if first name or only one name)
-      --  Last_Name (Flag6) (set to True if last name or only one name)
-      --  Context_Installed (Flag13-Sem)
-      --  Elaborate_Present (Flag4-Sem)
-      --  Elaborate_All_Present (Flag14-Sem)
-      --  Elaborate_All_Desirable (Flag9-Sem)
-      --  Elaborate_Desirable (Flag11-Sem)
-      --  Private_Present (Flag15) set if with_clause has private keyword
-      --  Implicit_With (Flag16-Sem)
-      --  Limited_Present (Flag17)  set if LIMITED is present
-      --  Limited_View_Installed (Flag18-Sem)
-      --  Unreferenced_In_Spec (Flag7-Sem)
-      --  No_Entities_Ref_In_Spec (Flag8-Sem)
+      --  Name
+      --  Private_Present set if with_clause has private keyword
+      --  Limited_Present set if LIMITED is present
+      --  Next_Implicit_With
+      --  Library_Unit (i.e. Withed_Lib_Unit)
+      --  Corresponding_Spec
+      --  First_Name (set to True if first name or only one name)
+      --  Last_Name (set to True if last name or only one name)
+      --  Context_Installed
+      --  Elaborate_Present
+      --  Elaborate_All_Present
+      --  Elaborate_All_Desirable
+      --  Elaborate_Desirable
+      --  Is_Implicit_With
+      --  Limited_View_Installed
+      --  Parent_With
+      --  Unreferenced_In_Spec
+      --  No_Entities_Ref_In_Spec
 
-      --  Note: Limited_Present and Limited_View_Installed give support to
-      --        Ada 2005 (AI-50217).
-      --  Similarly, Private_Present gives support to AI-50262.
+      --  Note: Limited_Present and Limited_View_Installed are used to support
+      --  the implementation of Ada 2005 (AI-50217).
+
+      --  Similarly, Private_Present is used to support the implementation of
+      --  Ada 2005 (AI-50262).
+
+      --  Note: if the WITH clause refers to a standard library unit, then a
+      --  limited with clause is changed into a normal with clause, because we
+      --  are not prepared to deal with limited with in the context of Rtsfind.
+      --  So in this case, the Limited_Present flag will be False in the final
+      --  tree.
 
       ----------------------
       -- With_Type clause --
@@ -5558,8 +6747,9 @@ package Sinfo is
 
       --  This is a GNAT extension, used to implement mutually recursive
       --  types declared in different packages.
+
       --  Note: this is now obsolete. The functionality of this construct
-      --  is now implemented by the Ada 2005 Limited_with_Clause.
+      --  is now implemented by the Ada 2005 limited_with_clause.
 
       ---------------------
       -- 10.2  Body stub --
@@ -5576,54 +6766,63 @@ package Sinfo is
       ----------------------------------
 
       --  SUBPROGRAM_BODY_STUB ::=
-      --    SUBPROGRAM_SPECIFICATION is separate;
+      --    SUBPROGRAM_SPECIFICATION is separate
+      --      [ASPECT_SPECIFICATION];
 
       --  N_Subprogram_Body_Stub
       --  Sloc points to FUNCTION or PROCEDURE
-      --  Specification (Node1)
-      --  Library_Unit (Node4-Sem) points to the subunit
-      --  Corresponding_Body (Node5-Sem)
+      --  Specification
+      --  Corresponding_Spec_Of_Stub
+      --  Library_Unit (i.e. Stub_Subunit)
+      --  Corresponding_Body
 
       -------------------------------
       -- 10.1.3  Package Body Stub --
       -------------------------------
 
       --  PACKAGE_BODY_STUB ::=
-      --    package body DEFINING_IDENTIFIER is separate;
+      --    package body DEFINING_IDENTIFIER is separate
+      --      [ASPECT_SPECIFICATION];
 
       --  N_Package_Body_Stub
       --  Sloc points to PACKAGE
-      --  Defining_Identifier (Node1)
-      --  Library_Unit (Node4-Sem) points to the subunit
-      --  Corresponding_Body (Node5-Sem)
+      --  Defining_Identifier
+      --  Corresponding_Spec_Of_Stub
+      --  Library_Unit (i.e. Stub_Subunit)
+      --  Corresponding_Body
 
       ----------------------------
       -- 10.1.3  Task Body Stub --
       ----------------------------
 
       --  TASK_BODY_STUB ::=
-      --    task body DEFINING_IDENTIFIER is separate;
+      --    task body DEFINING_IDENTIFIER is separate
+      --      [ASPECT_SPECIFICATION];
 
       --  N_Task_Body_Stub
       --  Sloc points to TASK
-      --  Defining_Identifier (Node1)
-      --  Library_Unit (Node4-Sem) points to the subunit
-      --  Corresponding_Body (Node5-Sem)
+      --  Defining_Identifier
+      --  Corresponding_Spec_Of_Stub
+      --  Library_Unit (i.e. Stub_Subunit)
+      --  Corresponding_Body
+      --  At_End_Proc (set to Empty if no clean up procedure)
 
       ---------------------------------
       -- 10.1.3  Protected Body Stub --
       ---------------------------------
 
       --  PROTECTED_BODY_STUB ::=
-      --    protected body DEFINING_IDENTIFIER is separate;
+      --    protected body DEFINING_IDENTIFIER is separate
+      --      [ASPECT_SPECIFICATION];
 
       --  Note: protected body stubs are not allowed in Ada 83 mode
 
       --  N_Protected_Body_Stub
       --  Sloc points to PROTECTED
-      --  Defining_Identifier (Node1)
-      --  Library_Unit (Node4-Sem) points to the subunit
-      --  Corresponding_Body (Node5-Sem)
+      --  Defining_Identifier
+      --  Corresponding_Spec_Of_Stub
+      --  Library_Unit (i.e. Stub_Subunit)
+      --  Corresponding_Body
 
       ---------------------
       -- 10.1.3  Subunit --
@@ -5633,15 +6832,16 @@ package Sinfo is
 
       --  N_Subunit
       --  Sloc points to SEPARATE
-      --  Name (Node2) is the name of the parent unit
-      --  Proper_Body (Node1) is the subunit body
-      --  Corresponding_Stub (Node3-Sem) is the stub declaration for the unit.
+      --  Name is the name of the parent unit
+      --  Proper_Body is the subunit body
+      --  Corresponding_Stub is the stub declaration for the unit.
 
       ---------------------------------
       -- 11.1  Exception Declaration --
       ---------------------------------
 
-      --  EXCEPTION_DECLARATION ::= DEFINING_IDENTIFIER_LIST : exception;
+      --  EXCEPTION_DECLARATION ::= DEFINING_IDENTIFIER_LIST : exception
+      --    [ASPECT_SPECIFICATIONS];
 
       --  For consistency with object declarations etc., the parser converts
       --  the case of multiple identifiers being declared to a series of
@@ -5651,11 +6851,16 @@ package Sinfo is
 
       --  N_Exception_Declaration
       --  Sloc points to EXCEPTION
-      --  Defining_Identifier (Node1)
-      --  Expression (Node3-Sem)
-      --  Renaming_Exception (Node2-Sem)
-      --  More_Ids (Flag5) (set to False if no more identifiers in list)
-      --  Prev_Ids (Flag6) (set to False if no previous identifiers in list)
+      --  Defining_Identifier
+      --  Expression (see below)
+      --  More_Ids (set to False if no more identifiers in list)
+      --  Prev_Ids (set to False if no previous identifiers in list)
+
+      --  Expression is not present in the syntax; it is set during expansion.
+      --  An exception_declaration is treated by the back end like an object of
+      --  type Standard.Exception_Type, and Expression is the initial value.
+      --  Expression is a syntactic field to match the Expression fields of
+      --  other node kinds.
 
       ------------------------------------------
       -- 11.2  Handled Sequence Of Statements --
@@ -5671,30 +6876,30 @@ package Sinfo is
 
       --  The AT END phrase is a GNAT extension to provide for cleanups. It is
       --  used only internally currently, but is considered to be syntactic.
-      --  At the moment, the only cleanup action allowed is a single call to
-      --  a parameterless procedure, and the Identifier field of the node is
-      --  the procedure to be called. Also there is a current restriction
-      --  that exception handles and a cleanup cannot be present in the same
-      --  frame, so at least one of Exception_Handlers or the Identifier must
-      --  be missing.
-
-      --  Actually, more accurately, this restriction applies to the original
-      --  source program. In the expanded tree, if the At_End_Proc field is
-      --  present, then there will also be an exception handler of the form:
-
-      --     when all others =>
-      --        cleanup;
-      --        raise;
-
-      --  where cleanup is the procedure to be generated. The reason we do
-      --  this is so that the front end can handle the necessary entries in
-      --  the exception tables, and other exception handler actions required
-      --  as part of the normal handling for exception handlers.
+      --  At the moment, the only cleanup action allowed is a single call to a
+      --  parameterless procedure; this restriction could be lifted if we make
+      --  some changes in gigi. The At_End_Proc field is an N_Identifier node
+      --  that denotes the procedure to be called. The cleanup action occurs
+      --  whenever the sequence of statements is left for any reason. The
+      --  possible reasons are:
+      --
+      --      1. reaching the end of the sequence
+      --      2. exit, return, or goto
+      --      3. exception or abort
+      --
+      --  The cleanup action also occurs whenever the exception handlers are
+      --  left.
 
       --  The AT END cleanup handler protects only the sequence of statements
-      --  (not the associated declarations of the parent), just like exception
-      --  handlers. The big difference is that the cleanup procedure is called
+      --  and the exception handlers (not the associated declarations of
+      --  the parent), just like exception handlers do not protect the
+      --  declarations. The big difference is that the cleanup actions occur
       --  on either a normal or an abnormal exit from the statement sequence.
+
+      --  At_End_Proc is also a field of various nodes that can contain
+      --  both Declarations and Handled_Statement_Sequence, such as subprogram
+      --  bodies and block statements. In that case, the At_End_Proc
+      --  protects the Declarations as well as the Handled_Statement_Sequence.
 
       --  Note: the list of Exception_Handlers can contain pragmas as well
       --  as actual handlers. In practice these pragmas can only occur at
@@ -5708,14 +6913,24 @@ package Sinfo is
       --  a cleanup procedure that must handle declarations as well as the
       --  statements of a block.
 
+      --  Note: the cleanup_procedure_call does not go through the common
+      --  processing for calls, which in particular means that it will not be
+      --  automatically inlined in all cases, even though the procedure to be
+      --  called is marked inline. More specifically, if the procedure comes
+      --  from another unit than the main source unit, for example a run-time
+      --  unit, then it needs to be manually added to the list of bodies to be
+      --  inlined by invoking Add_Inlined_Body on it.
+
       --  N_Handled_Sequence_Of_Statements
       --  Sloc points to first token of first statement
-      --  Statements (List3)
-      --  End_Label (Node4) (set to Empty if expander generated)
-      --  Exception_Handlers (List5) (set to No_List if none present)
-      --  At_End_Proc (Node1) (set to Empty if no clean up procedure)
-      --  First_Real_Statement (Node2-Sem)
-      --  Zero_Cost_Handling (Flag5-Sem)
+      --  Statements
+      --  End_Label (set to Empty if expander generated)
+      --  Exception_Handlers (set to No_List if none present)
+      --  Finally_Statements (set to No_List if no finally statements)
+      --  At_End_Proc (set to Empty if no clean up procedure)
+
+      --  Note: An N_Handled_Sequence_Of_Statements node can simultaneously
+      --  contain Exception_Handlers, Finally_Statements and an At_End_Proc.
 
       --  Note: the parent always contains a Declarations field which contains
       --  declarations associated with the handled sequence of statements. This
@@ -5737,14 +6952,13 @@ package Sinfo is
 
       --  N_Exception_Handler
       --  Sloc points to WHEN
-      --  Choice_Parameter (Node2) (set to Empty if not present)
-      --  Exception_Choices (List4)
-      --  Statements (List3)
-      --  Exception_Label (Node5-Sem) (set to Empty of not present)
-      --  Zero_Cost_Handling (Flag5-Sem)
-      --  Local_Raise_Statements (Elist1-Sem) (set to No_Elist if not present)
-      --  Local_Raise_Not_OK (Flag7-Sem)
-      --  Has_Local_Raise (Flag8-Sem)
+      --  Choice_Parameter (set to Empty if not present)
+      --  Exception_Choices
+      --  Statements
+      --  Exception_Label (set to Empty if not present)
+      --  Local_Raise_Statements (set to No_Elist if not present)
+      --  Local_Raise_Not_OK
+      --  Has_Local_Raise
 
       ------------------------------------------
       -- 11.2  Choice parameter specification --
@@ -5774,13 +6988,25 @@ package Sinfo is
 
       --  In Ada 2005, we have
 
-      --  RAISE_STATEMENT ::= raise; | raise exception_NAME [with EXPRESSION];
+      --  RAISE_STATEMENT ::=
+      --    raise; | raise exception_NAME [with string_EXPRESSION];
 
       --  N_Raise_Statement
       --  Sloc points to RAISE
-      --  Name (Node2) (set to Empty if no exception name present)
-      --  Expression (Node3) (set to Empty if no expression present)
-      --  From_At_End (Flag4-Sem)
+      --  Name (set to Empty if no exception name present)
+      --  Expression (set to Empty if no expression present)
+
+      ----------------------------
+      -- 11.3  Raise Expression --
+      ----------------------------
+
+      --  RAISE_EXPRESSION ::= raise exception_NAME [with string_EXPRESSION]
+
+      --  N_Raise_Expression
+      --  Sloc points to RAISE
+      --  Name (always present)
+      --  Expression (set to Empty if no expression present)
+      --  plus fields for expression
 
       -------------------------------
       -- 12.1  Generic Declaration --
@@ -5794,37 +7020,34 @@ package Sinfo is
       ------------------------------------------
 
       --  GENERIC_SUBPROGRAM_DECLARATION ::=
-      --    GENERIC_FORMAL_PART SUBPROGRAM_SPECIFICATION;
+      --    GENERIC_FORMAL_PART SUBPROGRAM_SPECIFICATION
+      --      [ASPECT_SPECIFICATIONS];
 
-      --  Note: Generic_Formal_Declarations can include pragmas
+      --  Note: Generic_Formal_Declarations can include pragmas and use clauses
 
       --  N_Generic_Subprogram_Declaration
       --  Sloc points to GENERIC
-      --  Specification (Node1) subprogram specification
-      --  Corresponding_Body (Node5-Sem)
-      --  Generic_Formal_Declarations (List2) from generic formal part
-      --  Parent_Spec (Node4-Sem)
+      --  Specification subprogram specification
+      --  Corresponding_Body
+      --  Generic_Formal_Declarations from generic formal part
+      --  Parent_Spec
 
       ---------------------------------------
       -- 12.1  Generic Package Declaration --
       ---------------------------------------
 
       --  GENERIC_PACKAGE_DECLARATION ::=
-      --    GENERIC_FORMAL_PART PACKAGE_SPECIFICATION;
+      --    GENERIC_FORMAL_PART PACKAGE_SPECIFICATION
+      --      [ASPECT_SPECIFICATIONS];
 
-      --  Note: when we do generics right, the Activation_Chain_Entity entry
-      --  for this node can be removed (since the expander won't see generic
-      --  units any more)???.
-
-      --  Note: Generic_Formal_Declarations can include pragmas
+      --  Note: Generic_Formal_Declarations can include pragmas and use clauses
 
       --  N_Generic_Package_Declaration
       --  Sloc points to GENERIC
-      --  Specification (Node1) package specification
-      --  Corresponding_Body (Node5-Sem)
-      --  Generic_Formal_Declarations (List2) from generic formal part
-      --  Parent_Spec (Node4-Sem)
-      --  Activation_Chain_Entity (Node3-Sem)
+      --  Specification package specification
+      --  Corresponding_Body
+      --  Generic_Formal_Declarations from generic formal part
+      --  Parent_Spec
 
       -------------------------------
       -- 12.1  Generic Formal Part --
@@ -5849,47 +7072,65 @@ package Sinfo is
 
       --  GENERIC_INSTANTIATION ::=
       --    package DEFINING_PROGRAM_UNIT_NAME is
-      --      new generic_package_NAME [GENERIC_ACTUAL_PART];
+      --      new generic_package_NAME [GENERIC_ACTUAL_PART]
+      --        [ASPECT_SPECIFICATIONS];
       --  | [[not] overriding]
       --    procedure DEFINING_PROGRAM_UNIT_NAME is
-      --      new generic_procedure_NAME [GENERIC_ACTUAL_PART];
+      --      new generic_procedure_NAME [GENERIC_ACTUAL_PART]
+      --        [ASPECT_SPECIFICATIONS];
       --  | [[not] overriding]
       --    function DEFINING_DESIGNATOR is
-      --      new generic_function_NAME [GENERIC_ACTUAL_PART];
+      --      new generic_function_NAME [GENERIC_ACTUAL_PART]
+      --        [ASPECT_SPECIFICATIONS];
 
       --  N_Package_Instantiation
       --  Sloc points to PACKAGE
-      --  Defining_Unit_Name (Node1)
-      --  Name (Node2)
-      --  Generic_Associations (List3) (set to No_List if no
+      --  Defining_Unit_Name
+      --  Name
+      --  Generic_Associations (set to No_List if no
       --   generic actual part)
-      --  Parent_Spec (Node4-Sem)
-      --  Instance_Spec (Node5-Sem)
-      --  ABE_Is_Certain (Flag18-Sem)
+      --  Parent_Spec
+      --  Instance_Spec
+      --  Is_Elaboration_Checks_OK_Node
+      --  Is_SPARK_Mode_On_Node
+      --  Is_Elaboration_Warnings_OK_Node
+      --  Is_Declaration_Level_Node
+      --  Is_Known_Guaranteed_ABE
+      --  Is_Structural
 
       --  N_Procedure_Instantiation
       --  Sloc points to PROCEDURE
-      --  Defining_Unit_Name (Node1)
-      --  Name (Node2)
-      --  Parent_Spec (Node4-Sem)
-      --  Generic_Associations (List3) (set to No_List if no
+      --  Defining_Unit_Name
+      --  Name
+      --  Parent_Spec
+      --  Generic_Associations (set to No_List if no
       --   generic actual part)
-      --  Instance_Spec (Node5-Sem)
-      --  Must_Override (Flag14) set if overriding indicator present
-      --  Must_Not_Override (Flag15) set if not_overriding indicator present
-      --  ABE_Is_Certain (Flag18-Sem)
+      --  Instance_Spec
+      --  Is_Elaboration_Checks_OK_Node
+      --  Is_SPARK_Mode_On_Node
+      --  Is_Elaboration_Warnings_OK_Node
+      --  Is_Declaration_Level_Node
+      --  Must_Override set if overriding indicator present
+      --  Must_Not_Override set if not_overriding indicator present
+      --  Is_Known_Guaranteed_ABE
+      --  Is_Structural
 
       --  N_Function_Instantiation
       --  Sloc points to FUNCTION
-      --  Defining_Unit_Name (Node1)
-      --  Name (Node2)
-      --  Generic_Associations (List3) (set to No_List if no
+      --  Defining_Unit_Name
+      --  Name
+      --  Generic_Associations (set to No_List if no
       --   generic actual part)
-      --  Parent_Spec (Node4-Sem)
-      --  Instance_Spec (Node5-Sem)
-      --  Must_Override (Flag14) set if overriding indicator present
-      --  Must_Not_Override (Flag15) set if not_overriding indicator present
-      --  ABE_Is_Certain (Flag18-Sem)
+      --  Parent_Spec
+      --  Instance_Spec
+      --  Is_Elaboration_Checks_OK_Node
+      --  Is_SPARK_Mode_On_Node
+      --  Is_Elaboration_Warnings_OK_Node
+      --  Is_Declaration_Level_Node
+      --  Must_Override set if overriding indicator present
+      --  Must_Not_Override set if not_overriding indicator present
+      --  Is_Known_Guaranteed_ABE
+      --  Is_Structural
 
       --  Note: overriding indicator is an Ada 2005 feature
 
@@ -5906,24 +7147,29 @@ package Sinfo is
 
       --  GENERIC_ASSOCIATION ::=
       --    [generic_formal_parameter_SELECTOR_NAME =>]
+      --      EXPLICIT_GENERIC_ACTUAL_PARAMETER
 
       --  Note: unlike the procedure call case, a generic association node
       --  is generated for every association, even if no formal parameter
-      --  selector name is present. In this case the parser will leave the
-      --  Selector_Name field set to Empty, to be filled in later by the
-      --  semantic pass.
+      --  selector name is present, in which case Selector_Name is Empty.
 
       --  In Ada 2005, a formal may be associated with a box, if the
       --  association is part of the list of actuals for a formal package.
-      --  If the association is given by  OTHERS => <>, the association is
-      --  an N_Others_Choice.
+      --  If the association is given by OTHERS => <>, the association is
+      --  an N_Others_Choice (not an N_Generic_Association whose Selector_Name
+      --  is an N_Others_Choice).
+
+      --  In source nodes, either Explicit_Generic_Actual_Parameter is present,
+      --  or Box_Present is True. However, Sem_Ch12 generates "dummy" nodes
+      --  with Explicit_Generic_Actual_Parameter = Empty and Box_Present =
+      --  False.
 
       --  N_Generic_Association
       --  Sloc points to first token of generic association
-      --  Selector_Name (Node2) (set to Empty if no formal
+      --  Selector_Name (set to Empty if no formal
       --   parameter selector name)
-      --  Explicit_Generic_Actual_Parameter (Node1) (Empty if box present)
-      --  Box_Present (Flag15) (for formal_package associations with a box)
+      --  Explicit_Generic_Actual_Parameter (Empty if box present)
+      --  Box_Present (for formal_package associations with a box)
 
       ---------------------------------------------
       -- 12.3  Explicit Generic Actual Parameter --
@@ -5939,9 +7185,11 @@ package Sinfo is
 
       --  FORMAL_OBJECT_DECLARATION ::=
       --    DEFINING_IDENTIFIER_LIST :
-      --      MODE [NULL_EXCLUSION] SUBTYPE_MARK [:= DEFAULT_EXPRESSION];
+      --      MODE [NULL_EXCLUSION] SUBTYPE_MARK [:= DEFAULT_EXPRESSION]
+      --        [ASPECT_SPECIFICATIONS];
       --  | DEFINING_IDENTIFIER_LIST :
-      --      MODE ACCESS_DEFINITION [:= DEFAULT_EXPRESSION];
+      --      MODE ACCESS_DEFINITION [:= DEFAULT_EXPRESSION]
+      --        [ASPECT_SPECIFICATIONS];
 
       --  Although the syntax allows multiple identifiers in the list, the
       --  semantics is as though successive declarations were given with
@@ -5953,15 +7201,15 @@ package Sinfo is
 
       --  N_Formal_Object_Declaration
       --  Sloc points to first identifier
-      --  Defining_Identifier (Node1)
-      --  In_Present (Flag15)
-      --  Out_Present (Flag17)
-      --  Null_Exclusion_Present (Flag11) (set to False if not present)
-      --  Subtype_Mark (Node4) (set to Empty if not present)
-      --  Access_Definition (Node3) (set to Empty if not present)
-      --  Default_Expression (Node5) (set to Empty if no default expression)
-      --  More_Ids (Flag5) (set to False if no more identifiers in list)
-      --  Prev_Ids (Flag6) (set to False if no previous identifiers in list)
+      --  Defining_Identifier
+      --  In_Present
+      --  Out_Present
+      --  Null_Exclusion_Present (set to False if not present)
+      --  Subtype_Mark (set to Empty if not present)
+      --  Access_Definition (set to Empty if not present)
+      --  Expression (set to Empty if no default expression)
+      --  More_Ids (set to False if no more identifiers in list)
+      --  Prev_Ids (set to False if no previous identifiers in list)
 
       -----------------------------------
       -- 12.5  Formal Type Declaration --
@@ -5969,15 +7217,18 @@ package Sinfo is
 
       --  FORMAL_TYPE_DECLARATION ::=
       --    type DEFINING_IDENTIFIER [DISCRIMINANT_PART]
-      --      is FORMAL_TYPE_DEFINITION;
+      --      is FORMAL_TYPE_DEFINITION
+      --        [ASPECT_SPECIFICATIONS];
+      --  | type DEFINING_IDENTIFIER [DISCRIMINANT_PART] [is tagged]
 
       --  N_Formal_Type_Declaration
       --  Sloc points to TYPE
-      --  Defining_Identifier (Node1)
-      --  Formal_Type_Definition (Node3)
-      --  Discriminant_Specifications (List4) (set to No_List if no
+      --  Defining_Identifier
+      --  Formal_Type_Definition
+      --  Discriminant_Specifications (set to No_List if no
       --   discriminant part)
-      --  Unknown_Discriminants_Present (Flag13) set if (<>) discriminant
+      --  Unknown_Discriminants_Present set if (<>) discriminant
+      --  Default_Subtype_Mark
 
       ----------------------------------
       -- 12.5  Formal type definition --
@@ -5995,6 +7246,12 @@ package Sinfo is
       --  | FORMAL_ARRAY_TYPE_DEFINITION
       --  | FORMAL_ACCESS_TYPE_DEFINITION
       --  | FORMAL_INTERFACE_TYPE_DEFINITION
+      --  | FORMAL_INCOMPLETE_TYPE_DEFINITION
+
+      --  The Ada 2012 syntax introduces two new non-terminals:
+      --  Formal_{Complete,Incomplete}_Type_Declaration just to introduce
+      --  the latter category. Here we introduce an incomplete type definition
+      --  in order to preserve as much as possible the existing structure.
 
       ---------------------------------------------
       -- 12.5.1  Formal Private Type Definition --
@@ -6007,9 +7264,10 @@ package Sinfo is
 
       --  N_Formal_Private_Type_Definition
       --  Sloc points to PRIVATE
-      --  Abstract_Present (Flag4)
-      --  Tagged_Present (Flag15)
-      --  Limited_Present (Flag17)
+      --  Uninitialized_Variable
+      --  Abstract_Present
+      --  Tagged_Present
+      --  Limited_Present
 
       --------------------------------------------
       -- 12.5.1  Formal Derived Type Definition --
@@ -6022,12 +7280,22 @@ package Sinfo is
 
       --  N_Formal_Derived_Type_Definition
       --  Sloc points to NEW
-      --  Subtype_Mark (Node4)
-      --  Private_Present (Flag15)
-      --  Abstract_Present (Flag4)
-      --  Limited_Present (Flag17)
-      --  Synchronized_Present (Flag7)
-      --  Interface_List (List2) (set to No_List if none)
+      --  Subtype_Mark
+      --  Private_Present
+      --  Abstract_Present
+      --  Limited_Present
+      --  Synchronized_Present
+      --  Interface_List (set to No_List if none)
+
+      -----------------------------------------------
+      -- 12.5.1  Formal Incomplete Type Definition --
+      -----------------------------------------------
+
+      --  FORMAL_INCOMPLETE_TYPE_DEFINITION ::= [tagged]
+
+      --  N_Formal_Incomplete_Type_Definition
+      --  Sloc points to identifier of parent
+      --  Tagged_Present
 
       ---------------------------------------------
       -- 12.5.2  Formal Discrete Type Definition --
@@ -6116,29 +7384,38 @@ package Sinfo is
       --------------------------------------------------
 
       --  FORMAL_CONCRETE_SUBPROGRAM_DECLARATION ::=
-      --    with SUBPROGRAM_SPECIFICATION [is SUBPROGRAM_DEFAULT];
+      --    with SUBPROGRAM_SPECIFICATION [is SUBPROGRAM_DEFAULT]
+      --      [ASPECT_SPECIFICATIONS];
 
       --  N_Formal_Concrete_Subprogram_Declaration
       --  Sloc points to WITH
-      --  Specification (Node1)
-      --  Default_Name (Node2) (set to Empty if no subprogram default)
-      --  Box_Present (Flag15)
+      --  Specification
+      --  Default_Name (set to Empty if no subprogram default)
+      --  Box_Present
+      --  Expression (set to Empty if no expression present)
+      --  If the default is "is null", then Null_Present is set
+      --  on the Specification of this node.
 
-      --  Note: if no subprogram default is present, then Name is set
+      --  Note: If no subprogram default is present, then Name is set
       --  to Empty, and Box_Present is False.
+
+      --  Note: The Expression field is for the GNAT extension that allows a
+      --  FORMAL_CONCRETE_SUBPROGRAM_DECLARATION to specify an expression
+      --  default for generic formal functions.
 
       --------------------------------------------------
       -- 12.6  Formal Abstract Subprogram Declaration --
       --------------------------------------------------
 
       --  FORMAL_ABSTRACT_SUBPROGRAM_DECLARATION ::=
-      --    with SUBPROGRAM_SPECIFICATION is abstract [SUBPROGRAM_DEFAULT];
+      --    with SUBPROGRAM_SPECIFICATION is abstract [SUBPROGRAM_DEFAULT]
+      --      [ASPECT_SPECIFICATIONS];
 
       --  N_Formal_Abstract_Subprogram_Declaration
       --  Sloc points to WITH
-      --  Specification (Node1)
-      --  Default_Name (Node2) (set to Empty if no subprogram default)
-      --  Box_Present (Flag15)
+      --  Specification
+      --  Default_Name (set to Empty if no subprogram default)
+      --  Box_Present
 
       --  Note: if no subprogram default is present, then Name is set
       --  to Empty, and Box_Present is False.
@@ -6147,12 +7424,16 @@ package Sinfo is
       -- 12.6  Subprogram Default --
       ------------------------------
 
-      --  SUBPROGRAM_DEFAULT ::= DEFAULT_NAME | <>
+      --  SUBPROGRAM_DEFAULT ::= DEFAULT_NAME | <> | (EXPRESSION)
 
       --  There is no separate node in the tree for a subprogram default.
       --  Instead the parent (N_Formal_Concrete_Subprogram_Declaration
       --  or N_Formal_Abstract_Subprogram_Declaration) node contains the
       --  default name or box indication, as needed.
+
+      --  Note: The syntax "(EXPRESSION)" is a GNAT extension, and allows
+      --  a FORMAL_CONCRETE_SUBPROGRAM_DECLARATION to specify an expression
+      --  default for formal functions, in analogy with expression_functions.
 
       ------------------------
       -- 12.6  Default Name --
@@ -6166,40 +7447,70 @@ package Sinfo is
 
       --  FORMAL_PACKAGE_DECLARATION ::=
       --    with package DEFINING_IDENTIFIER
-      --      is new generic_package_NAME FORMAL_PACKAGE_ACTUAL_PART;
+      --      is new generic_package_NAME FORMAL_PACKAGE_ACTUAL_PART
+      --        [ASPECT_SPECIFICATIONS];
 
       --  Note: formal package declarations not allowed in Ada 83 mode
 
       --  N_Formal_Package_Declaration
       --  Sloc points to WITH
-      --  Defining_Identifier (Node1)
-      --  Name (Node2)
-      --  Generic_Associations (List3) (set to No_List if (<>) case or
-      --   empty generic actual part)
-      --  Box_Present (Flag15)
-      --  Instance_Spec (Node5-Sem)
-      --  ABE_Is_Certain (Flag18-Sem)
+      --  Defining_Identifier
+      --  Name
+      --  Generic_Associations (set to No_List if (<>) case or
+      --   empty formal package actual part)
+      --  Box_Present
+      --  Instance_Spec
+      --  Is_Known_Guaranteed_ABE
 
       --------------------------------------
       -- 12.7  Formal Package Actual Part --
       --------------------------------------
 
       --  FORMAL_PACKAGE_ACTUAL_PART ::=
-      --    ([OTHERS] => <>)
+      --    ([OTHERS =>] <>)
       --    | [GENERIC_ACTUAL_PART]
-      --    (FORMAL_PACKAGE_ASSOCIATION {. FORMAL_PACKAGE_ASSOCIATION}
+      --    | (FORMAL_PACKAGE_ASSOCIATION {, FORMAL_PACKAGE_ASSOCIATION}
+      --        [, OTHERS => <>])
 
       --  FORMAL_PACKAGE_ASSOCIATION ::=
       --   GENERIC_ASSOCIATION
       --  | GENERIC_FORMAL_PARAMETER_SELECTOR_NAME => <>
 
       --  There is no explicit node in the tree for a formal package actual
-      --  part. Instead the information appears in the parent node (i.e. the
-      --  formal package declaration node itself).
-
-      --  There is no explicit node for a formal package association. All of
-      --  them are represented either by a generic association, possibly with
-      --  Box_Present, or by an N_Others_Choice.
+      --  part, nor for a formal package association. A formal package
+      --  association is represented as a generic association, possibly with
+      --  Box_Present.
+      --
+      --  The "others => <>" syntax (both cases) is represented as an
+      --  N_Others_Choice (not an N_Generic_Association whose Selector_Name
+      --  is an N_Others_Choice). This admittedly odd representation does not
+      --  lose information, because "others" cannot be followed by anything
+      --  other than "=> <>". Thus:
+      --
+      --  "... is new G;"
+      --    The N_Formal_Package_Declaration has empty Generic_Associations,
+      --    and Box_Present = False.
+      --
+      --  "... is new G(<>);"
+      --    The N_Formal_Package_Declaration has empty Generic_Associations,
+      --    and Box_Present = True.
+      --
+      --  "... is new G(others => <>);"
+      --    The N_Formal_Package_Declaration has Generic_Associations with a
+      --    single element, which is an N_Others_Choice.
+      --    The N_Formal_Package_Declaration has Box_Present = False.
+      --
+      --  "... is new G(X, F => Y, others => <>);"
+      --    The N_Formal_Package_Declaration has Generic_Associations with
+      --    three elements, the last of which is an N_Others_Choice.
+      --    The N_Formal_Package_Declaration has Box_Present = False.
+      --
+      --  "... is new G(F1 => X, F2 => <>, others => <>);"
+      --    The N_Formal_Package_Declaration has Generic_Associations with
+      --    three elements. The first is an N_Generic_Association with
+      --    Box_Present = False. The second is an N_Generic_Association with
+      --    Box_Present = True. The last is an N_Others_Choice.
+      --    The N_Formal_Package_Declaration has Box_Present = False.
 
       ---------------------------------
       -- 13.1  Representation clause --
@@ -6259,14 +7570,84 @@ package Sinfo is
 
       --  N_Attribute_Definition_Clause
       --  Sloc points to FOR
-      --  Name (Node2) the local name
-      --  Chars (Name1) the identifier name from the attribute designator
-      --  Expression (Node3) the expression or name
-      --  Entity (Node4-Sem)
-      --  Next_Rep_Item (Node5-Sem)
-      --  From_At_Mod (Flag4-Sem)
-      --  Check_Address_Alignment (Flag11-Sem)
-      --  Address_Warning_Posted (Flag18-Sem)
+      --  Name the local name
+      --  Chars the identifier name from the attribute designator
+      --  Expression the expression or name
+      --  Entity
+      --  Next_Rep_Item
+      --  From_At_Mod
+      --  Check_Address_Alignment
+      --  From_Aspect_Specification
+      --  Is_Delayed_Aspect
+
+      --  Note: if From_Aspect_Specification is set, then Sloc points to the
+      --  aspect name, and Entity is resolved already to reference the entity
+      --  to which the aspect applies.
+
+      -----------------------------------
+      -- 13.3.1  Aspect Specifications --
+      -----------------------------------
+
+      --  We modify the RM grammar here, the RM grammar is:
+
+      --     ASPECT_SPECIFICATION ::=
+      --       with ASPECT_MARK [=> ASPECT_DEFINITION] {,
+      --            ASPECT_MARK [=> ASPECT_DEFINITION] }
+
+      --     ASPECT_MARK ::= aspect_IDENTIFIER['Class]
+
+      --     ASPECT_DEFINITION ::= NAME | EXPRESSION
+
+      --  That's inconvenient, since there is no non-terminal name for a single
+      --  entry in the list of aspects. So we use this grammar instead:
+
+      --     ASPECT_SPECIFICATIONS ::=
+      --       with ASPECT_SPECIFICATION {, ASPECT_SPECIFICATION}
+
+      --     ASPECT_SPECIFICATION =>
+      --       ASPECT_MARK [=> ASPECT_DEFINITION]
+
+      --     ASPECT_MARK ::= aspect_IDENTIFIER['Class]
+
+      --     ASPECT_DEFINITION ::= NAME | EXPRESSION
+
+      --  Note that for Annotate, the ASPECT_DEFINITION is a pure positional
+      --  aggregate with the elements of the aggregate corresponding to the
+      --  successive arguments of the corresponding pragma.
+
+      --  See separate package Aspects for details on the incorporation of
+      --  these nodes into the tree, and how aspect specifications for a given
+      --  declaration node are associated with that node.
+
+      --  N_Aspect_Specification
+      --  Sloc points to aspect identifier
+      --  Identifier aspect identifier
+      --  Aspect_Rep_Item
+      --  Expression (set to Empty if none)
+      --  Entity entity to which the aspect applies
+      --  Aspect_Subprograms (set to No_Elist if no associated subprograms)
+      --  Next_Rep_Item
+      --  Class_Present Set if 'Class present
+      --  Is_Ignored
+      --  Is_Checked
+      --  Is_Delayed_Aspect
+      --  Is_Disabled
+      --  Is_Boolean_Aspect
+      --  Aspect_Ghost_Assertion_Level
+      --  Aspect_On_Partial_View
+      --  Original_Aspect
+
+      --  Note: Aspect_Specification is an Ada 2012 feature
+
+      --  Note: The Identifier serves to identify the aspect involved (it
+      --  is the aspect whose name corresponds to the Chars field). This
+      --  means that the other fields of this identifier are unused, and
+      --  in particular we use the Entity field of this identifier to save
+      --  a copy of the expression for visibility analysis, see spec of
+      --  Sem_Ch13 for full details of this usage.
+
+      --  In the case of aspects of the form xxx'Class, the aspect identifier
+      --  is for xxx, and Class_Present is set to True.
 
       ---------------------------------------------
       -- 13.4  Enumeration representation clause --
@@ -6279,9 +7660,9 @@ package Sinfo is
 
       --  N_Enumeration_Representation_Clause
       --  Sloc points to FOR
-      --  Identifier (Node1) direct name
-      --  Array_Aggregate (Node3)
-      --  Next_Rep_Item (Node5-Sem)
+      --  Identifier direct name
+      --  Array_Aggregate
+      --  Next_Rep_Item
 
       ---------------------------------
       -- 13.4  Enumeration aggregate --
@@ -6306,10 +7687,10 @@ package Sinfo is
 
       --  N_Record_Representation_Clause
       --  Sloc points to FOR
-      --  Identifier (Node1) direct name
-      --  Mod_Clause (Node2) (set to Empty if no mod clause present)
-      --  Component_Clauses (List3)
-      --  Next_Rep_Item (Node5-Sem)
+      --  Identifier direct name
+      --  Mod_Clause (set to Empty if no mod clause present)
+      --  Component_Clauses
+      --  Next_Rep_Item
 
       ------------------------------
       -- 13.5.1  Component clause --
@@ -6321,10 +7702,10 @@ package Sinfo is
 
       --  N_Component_Clause
       --  Sloc points to AT
-      --  Component_Name (Node1) points to Name or Attribute_Reference
-      --  Position (Node2)
-      --  First_Bit (Node3)
-      --  Last_Bit (Node4)
+      --  Component_Name points to Name or Attribute_Reference
+      --  Position
+      --  First_Bit
+      --  Last_Bit
 
       ----------------------
       -- 13.5.1  Position --
@@ -6362,7 +7743,7 @@ package Sinfo is
 
       --  N_Code_Statement
       --  Sloc points to first token of the expression
-      --  Expression (Node3)
+      --  Expression
 
       --  Note: package Exp_Code contains an abstract functional interface
       --  for use by Gigi in accessing the data from N_Code_Statement nodes.
@@ -6388,45 +7769,43 @@ package Sinfo is
       --  operator names. Note that for a given shift operation, one node
       --  covers all possible types, as for normal operators.
 
-      --  Note: it is perfectly permissible for the expander to generate
-      --  shift operation nodes directly, in which case they will be analyzed
-      --  and parsed in the usual manner.
-
       --  Sprint syntax: shift-function-name!(expr, count)
 
-      --  Note: the Left_Opnd field holds the first argument (the value to
-      --  be shifted). The Right_Opnd field holds the second argument (the
-      --  shift count). The Chars field is the name of the intrinsic function.
+      --  The Left_Opnd field holds the first argument (the value to be
+      --  shifted). The Right_Opnd field holds the second argument (the shift
+      --  count). The Chars field is the name of the intrinsic function.
+      --  The back end is responsible for generating correct code in the case
+      --  of large shift counts (in which case Shift_Count_OK will be False).
 
       --  N_Op_Rotate_Left
       --  Sloc points to the function name
       --  plus fields for binary operator
       --  plus fields for expression
-      --  Shift_Count_OK (Flag4-Sem)
+      --  Shift_Count_OK
 
       --  N_Op_Rotate_Right
       --  Sloc points to the function name
       --  plus fields for binary operator
       --  plus fields for expression
-      --  Shift_Count_OK (Flag4-Sem)
+      --  Shift_Count_OK
 
       --  N_Op_Shift_Left
       --  Sloc points to the function name
       --  plus fields for binary operator
       --  plus fields for expression
-      --  Shift_Count_OK (Flag4-Sem)
+      --  Shift_Count_OK
 
       --  N_Op_Shift_Right_Arithmetic
       --  Sloc points to the function name
       --  plus fields for binary operator
       --  plus fields for expression
-      --  Shift_Count_OK (Flag4-Sem)
+      --  Shift_Count_OK
 
       --  N_Op_Shift_Right
       --  Sloc points to the function name
       --  plus fields for binary operator
       --  plus fields for expression
-      --  Shift_Count_OK (Flag4-Sem)
+      --  Shift_Count_OK
 
    --------------------------
    -- Obsolescent Features --
@@ -6449,8 +7828,8 @@ package Sinfo is
 
       --  N_Delta_Constraint
       --  Sloc points to DELTA
-      --  Delta_Expression (Node3)
-      --  Range_Constraint (Node4) (set to Empty if not present)
+      --  Delta_Expression
+      --  Range_Constraint (set to Empty if not present)
 
       --------------------
       -- J.7  At Clause --
@@ -6469,8 +7848,8 @@ package Sinfo is
 
       --  N_At_Clause
       --  Sloc points to FOR
-      --  Identifier (Node1)
-      --  Expression (Node3)
+      --  Identifier
+      --  Expression
 
       ---------------------
       -- J.8  Mod clause --
@@ -6495,8 +7874,8 @@ package Sinfo is
 
       --  N_Mod_Clause
       --  Sloc points to AT
-      --  Expression (Node3)
-      --  Pragmas_Before (List4) Pragmas before mod clause (No_List if none)
+      --  Expression
+      --  Pragmas_Before Pragmas before mod clause (No_List if none)
 
    --------------------
    -- Semantic Nodes --
@@ -6509,54 +7888,152 @@ package Sinfo is
    --  reconstructed tree printed by Sprint, and the node descriptions here
    --  show this syntax.
 
-   --  Note: Conditional_Expression is in this section for historical reasons.
-   --  We will move it to its appropriate place when it is officially approved
-   --  as an extension (and then we will know what the exact grammar and place
-   --  in the Reference Manual is!)
+      -----------------
+      -- Call_Marker --
+      -----------------
 
-      ----------------------------
-      -- Conditional Expression --
-      ----------------------------
+      --  This node is created during the analysis/resolution of entry calls,
+      --  requeues, and subprogram calls. It performs several functions:
 
-      --  This node is used to represent an expression corresponding to the
-      --  C construct (condition ? then-expression : else_expression), where
-      --  Expressions is a three element list, whose first expression is the
-      --  condition, and whose second and third expressions are the then and
-      --  else expressions respectively.
+      --    * Call markers provide a uniform model for handling calls by the
+      --      ABE mechanism, regardless of whether expansion took place.
 
-      --  Note: the Then_Actions and Else_Actions fields are always set to
-      --  No_List in the tree passed to Gigi. These fields are used only
-      --  for temporary processing purposes in the expander.
+      --    * The call marker captures the target of the related call along
+      --      with other attributes which are either unavailable or expensive
+      --      to recompute once analysis, resolution, and expansion are over.
 
-      --  The Ada language does not permit conditional expressions, however
-      --  this is under discussion as a possible extension by the ARG, and we
-      --  have implemented a form of this capability in GNAT under control of
-      --  the -gnatX switch. The syntax is:
+      --    * The call marker aids the ABE Processing phase by signaling the
+      --      presence of a call in case the original call was transformed by
+      --      expansion.
 
-      --  CONDITIONAL_EXPRESSION ::=
-      --    if EXPRESSION then EXPRESSION
-      --                  {elsif EXPRESSION then EXPRESSION}
-      --                  [else EXPRESSION]
+      --    * The call marker acts as a reference point for the insertion of
+      --      run-time conditional ABE checks or guaranteed ABE failures.
 
-      --  And we add the additional constructs
+      --  Sprint syntax: #target#
 
-      --  PRIMARY ::= ( CONDITIONAL_EXPRESION )
-      --  PRAGMA_ARGUMENT_ASSOCIATION ::= CONDITIONAL_EXPRESSION
+      --  The Sprint syntax shown above is not enabled by default
 
-      --  Note: if we have (IF x1 THEN x2 ELSIF x3 THEN x4 ELSE x5) then it
-      --  is represented as (IF x1 THEN x2 ELSE (IF x3 THEN x4 ELSE x5)) and
-      --  the Is_Elsif flag is set on the inner conditional expression.
+      --  N_Call_Marker
+      --  Sloc points to Sloc of original call
+      --  Target
+      --  Is_Elaboration_Checks_OK_Node
+      --  Is_SPARK_Mode_On_Node
+      --  Is_Elaboration_Warnings_OK_Node
+      --  Is_Source_Call
+      --  Is_Declaration_Level_Node
+      --  Is_Dispatching_Call
+      --  Is_Preelaborable_Call
+      --  Is_Known_Guaranteed_ABE
 
-      --  N_Conditional_Expression
-      --  Sloc points to IF or ELSIF keyword
-      --  Expressions (List1)
-      --  Then_Actions (List2-Sem)
-      --  Else_Actions (List3-Sem)
-      --  Is_Elsif (Flag13) (set if comes from ELSIF)
-      --  plus fields for expression
+      ------------------------
+      -- Compound Statement --
+      ------------------------
+
+      --  This node is created by the analyzer/expander to handle some
+      --  expansion cases where a sequence of actions needs to be captured
+      --  within a single node (which acts as a container and allows the
+      --  entire list of actions to be moved around as a whole) appearing
+      --  in a sequence of statements.
+
+      --  This is the statement counterpart to the expression node
+      --  N_Expression_With_Actions.
+
+      --  The required semantics is that the set of actions is executed in
+      --  the order in which it appears, as though they appeared by themselves
+      --  in the enclosing list of declarations or statements. Unlike what
+      --  happens when using an N_Block_Statement, no new scope is introduced.
+
+      --  Note: for the time being, this is used only as a transient
+      --  representation during expansion, and all compound statement nodes
+      --  must be exploded back to their constituent statements before handing
+      --  the tree to the back end.
+
+      --  Sprint syntax:  do
+      --                    action;
+      --                    action;
+      --                    ...
+      --                    action;
+      --                  end;
+
+      --  N_Compound_Statement
+      --  Actions
+
+      --  Note that N_Compound_Statement is unrelated to the Ada syntax rule
+      --  for compound_statement.
+
+      --------------
+      -- Contract --
+      --------------
+
+      --  This node is used to hold the various parts of an entry, subprogram
+      --  [body] or package [body] contract, in particular:
+      --     Abstract states declared by a package declaration
+      --     Contract cases that apply to a subprogram
+      --     Dependency relations of inputs and output of a subprogram
+      --     Global annotations classifying data as input or output
+      --     Initialization sequences for a package declaration
+      --     Pre- and postconditions that apply to a subprogram
+
+      --  The node appears in an entry and [generic] subprogram [body] entity.
+
+      --  Sprint syntax:  <none> as the node should not appear in the tree, but
+      --                  only attached to an entry or [generic] subprogram
+      --                  entity.
+
+      --  N_Contract
+      --  Sloc points to the subprogram's name
+      --  Pre_Post_Conditions (set to Empty if none)
+      --  Contract_Test_Cases (set to Empty if none)
+      --  Classifications (set to Empty if none)
+
+      --  Pre_Post_Conditions contains a collection of pragmas that correspond
+      --  to pre- and postconditions associated with an entry or a subprogram
+      --  [body or stub]. The pragmas can either come from source or be the
+      --  byproduct of aspect expansion. Currently the following pragmas appear
+      --  in this list:
+      --    Post
+      --    Postcondition
+      --    Pre
+      --    Precondition
+      --    Refined_Post
+      --  The ordering in the list is in LIFO fashion.
+
+      --  Note that there might be multiple preconditions or postconditions
+      --  in this list, because they come from separate pragmas in the source.
+
+      --  In GNATprove mode, the inherited classwide pre- and postconditions
+      --  (suitably specialized for the specific type of the overriding
+      --  operation) are also in this list.
+
+      --  Contract_Test_Cases contains a collection of pragmas that correspond
+      --  to aspects/pragmas Contract_Cases, Exceptional_Cases, Program_Exit,
+      --  Test_Case and Subprogram_Variant. The ordering in the list is in LIFO
+      --  fashion.
+
+      --  Classifications contains pragmas that either declare, categorize, or
+      --  establish dependencies between subprogram or package inputs and
+      --  outputs. Currently the following pragmas appear in this list:
+      --    Abstract_States
+      --    Always_Terminates
+      --    Async_Readers
+      --    Async_Writers
+      --    Constant_After_Elaboration
+      --    Depends
+      --    Effective_Reads
+      --    Effective_Writes
+      --    Extensions_Visible
+      --    Global
+      --    Initial_Condition
+      --    Initializes
+      --    Part_Of
+      --    Refined_Depends
+      --    Refined_Global
+      --    Refined_States
+      --    Volatile_Function
+      --  The ordering is in LIFO fashion.
 
       -------------------
-      -- Expanded_Name --
+      -- Expanded Name --
       -------------------
 
       --  The N_Expanded_Name node is used to represent a selected component
@@ -6565,7 +8042,7 @@ package Sinfo is
       --  of this node, leaving the N_Selected_Component node used only when
       --  the prefix is a record or protected type.
 
-      --  The fields of the N_Expanded_Name node are layed out identically
+      --  The fields of the N_Expanded_Name node are laid out identically
       --  to those of the N_Selected_Component node, allowing conversion of
       --  an expanded name node to a selected component node to be done
       --  easily, see Sinfo.CN.Change_Selected_Component_To_Expanded_Name.
@@ -6574,13 +8051,85 @@ package Sinfo is
 
       --  N_Expanded_Name
       --  Sloc points to the period
-      --  Chars (Name1) copy of Chars field of selector name
-      --  Prefix (Node3)
-      --  Selector_Name (Node2)
-      --  Entity (Node4-Sem)
-      --  Associated_Node (Node4-Sem)
-      --  Redundant_Use (Flag13-Sem)
-      --  Has_Private_View (Flag11-Sem) set in generic units.
+      --  Chars copy of Chars field of selector name
+      --  Prefix
+      --  Selector_Name
+      --  Entity
+      --  Associated_Node
+      --  Is_Elaboration_Checks_OK_Node
+      --  Is_SPARK_Mode_On_Node
+      --  Is_Elaboration_Warnings_OK_Node
+      --  Has_Private_View (set in generic units)
+      --  Has_Secondary_Private_View (set in generic units)
+      --  Redundant_Use
+      --  Atomic_Sync_Required
+      --  plus fields for expression
+
+      -----------------------------
+      -- Expression With Actions --
+      -----------------------------
+
+      --  This node is created by the analyzer/expander to handle some
+      --  expansion cases, notably short-circuit forms where there are
+      --  actions associated with the right-hand side operand.
+
+      --  The N_Expression_With_Actions node represents an expression with
+      --  an associated set of actions (which are executable statements and
+      --  declarations, as might occur in a handled statement sequence).
+
+      --  The required semantics is that the set of actions is executed in
+      --  the order in which it appears just before the expression is
+      --  evaluated (and these actions must only be executed if the value
+      --  of the expression is evaluated). The node is considered to be
+      --  a subexpression, whose value is the value of the Expression after
+      --  executing all the actions.
+
+      --  If the actions contain declarations, then these declarations may
+      --  be referenced within the expression.
+
+      --  (AI12-0236-1): In Ada 2022, for a declare_expression, the parser
+      --  generates an N_Expression_With_Actions. Declare_expressions have
+      --  various restrictions, which we do not enforce on
+      --  N_Expression_With_Actions nodes that are generated by the
+      --  expander. The two cases can be distinguished by looking at
+      --  Comes_From_Source.
+
+      --  ???Perhaps we should change the name of this node to
+      --  N_Declare_Expression, and perhaps we should change the Sprint syntax
+      --  to match the RM syntax for declare_expression.
+
+      --  Sprint syntax:  do
+      --                    action;
+      --                    action;
+      --                    ...
+      --                    action;
+      --                  in expression end
+
+      --  N_Expression_With_Actions
+      --  Actions
+      --  Expression
+      --  Scope_Link
+      --  plus fields for expression
+
+      --  Note: In the final generated tree presented to the code generator,
+      --  the actions list is always non-null, since there is no point in this
+      --  node if the actions are Empty. During semantic analysis there are
+      --  cases where it is convenient to temporarily generate an empty actions
+      --  list. This arises in cases where we create such an empty actions
+      --  list, and it may or may not end up being a place where additional
+      --  actions are inserted. The expander removes such empty cases after
+      --  the expression of the node is fully analyzed and expanded, at which
+      --  point it is safe to remove it, since no more actions can be inserted.
+
+      --------------------------
+      -- External Initializer --
+      --------------------------
+
+      --  This node is used to represent an instance of the
+      --  External_Initialization aspect.
+
+      --  N_External_Initializer
+      --  File_Index
       --  plus fields for expression
 
       --------------------
@@ -6595,10 +8144,11 @@ package Sinfo is
 
       --  N_Free_Statement
       --  Sloc is copied from the unchecked deallocation call
-      --  Expression (Node3) argument to unchecked deallocation call
-      --  Storage_Pool (Node1-Sem)
-      --  Procedure_To_Call (Node2-Sem)
-      --  Actual_Designated_Subtype (Node4-Sem)
+      --  Expression argument to unchecked deallocation call
+      --  Storage_Pool
+      --  Procedure_To_Call
+      --  Actual_Designated_Subtype
+      --  For_Allocator
 
       --  Note: in the case where a debug source file is generated, the Sloc
       --  for this node points to the FREE keyword in the Sprint file output.
@@ -6634,17 +8184,40 @@ package Sinfo is
 
       --  N_Freeze_Entity
       --  Sloc points near freeze point (see above special note)
-      --  Entity (Node4-Sem)
-      --  Access_Types_To_Process (Elist2-Sem) (set to No_Elist if none)
-      --  TSS_Elist (Elist3-Sem) (set to No_Elist if no associated TSS's)
-      --  Actions (List1) (set to No_List if no freeze actions)
-      --  First_Subtype_Link (Node5-Sem) (set to Empty if no link)
+      --  Entity
+      --  Access_Types_To_Process (set to No_Elist if none)
+      --  TSS_Elist (set to No_Elist if no associated TSS's)
+      --  Actions (set to No_List if no freeze actions)
+      --  First_Subtype_Link (set to Empty if no link)
 
       --  The Actions field holds actions associated with the freeze. These
       --  actions are elaborated at the point where the type is frozen.
 
       --  Note: in the case where a debug source file is generated, the Sloc
       --  for this node points to the FREEZE keyword in the Sprint file output.
+
+      ---------------------------
+      -- Freeze Generic Entity --
+      ---------------------------
+
+      --  The freeze point of an entity indicates the point at which the
+      --  information needed to generate code for the entity is complete.
+      --  The freeze node for an entity triggers expander activities, such as
+      --  build initialization procedures, and backend activities, such as
+      --  completing the elaboration of packages.
+
+      --  For entities declared within a generic unit, for which no code is
+      --  generated, the freeze point is not equally meaningful. However, in
+      --  Ada 2012 several semantic checks on declarations must be delayed to
+      --  the freeze point, and we need to include such a mark in the tree to
+      --  trigger these checks. The Freeze_Generic_Entity node plays no other
+      --  role, and is ignored by the expander and the back-end.
+
+      --  Sprint syntax: freeze_generic entity-name
+
+      --  N_Freeze_Generic_Entity
+      --  Sloc points near freeze point
+      --  Entity
 
       --------------------------------
       -- Implicit Label Declaration --
@@ -6653,7 +8226,7 @@ package Sinfo is
       --  An implicit label declaration is created for every occurrence of a
       --  label on a statement or a label on a block or loop. It is chained
       --  in the declarations of the innermost enclosing block as specified
-      --  in RM section 5.1 (3).
+      --  in RM section 5.1 (12).
 
       --  The Defining_Identifier is the actual identifier for the statement
       --  identifier. Note that the occurrence of the label is a reference, NOT
@@ -6674,15 +8247,16 @@ package Sinfo is
       --  Sprint syntax: labelname : label;
 
       --  N_Implicit_Label_Declaration
-      --  Sloc points to the << of the label
-      --  Defining_Identifier (Node1)
-      --  Label_Construct (Node2-Sem)
+      --  Sloc points to the << token for a statement identifier, or to the
+      --    LOOP, DECLARE, or BEGIN token for a loop or block identifier
+      --  Defining_Identifier
+      --  Label_Construct
 
       --  Note: in the case where a debug source file is generated, the Sloc
       --  for this node points to the label name in the generated declaration.
 
       ---------------------
-      -- Itype_Reference --
+      -- Itype Reference --
       ---------------------
 
       --  This node is used to create a reference to an Itype. The only purpose
@@ -6700,13 +8274,13 @@ package Sinfo is
 
       --  N_Itype_Reference
       --  Sloc points to the node generating the reference
-      --  Itype (Node1-Sem)
+      --  Itype
 
       --  Note: in the case where a debug source file is generated, the Sloc
       --  for this node points to the REFERENCE keyword in the file output.
 
       ---------------------
-      -- Raise_xxx_Error --
+      -- Raise xxx Error --
       ---------------------
 
       --  One of these nodes is created during semantic analysis to replace
@@ -6718,21 +8292,19 @@ package Sinfo is
       --  the exception to be raised (i.e. it is equivalent to a raise
       --  statement that raises the corresponding exception). This use
       --  is distinguished by the fact that the Etype in this case is
-      --  Standard_Void_Type, In the subexpression case, the Etype is the
+      --  Standard_Void_Type; in the subexpression case, the Etype is the
       --  same as the type of the subexpression which it replaces.
 
       --  If Condition is empty, then the raise is unconditional. If the
-      --  Condition field is non-empty, it is a boolean expression which
-      --  is first evaluated, and the exception is raised only if the
-      --  value of the expression is True. In the unconditional case, the
-      --  creation of this node is usually accompanied by a warning message
-      --  error. The creation of this node will usually be accompanied by a
-      --  message (unless it appears within the right operand of a short
-      --  circuit form whose left argument is static and decisively
-      --  eliminates elaboration of the raise operation. The condition field
-      --  can ONLY be present when the node is used as a statement form, it
-      --  may NOT be present in the case where the node appears within an
-      --  expression.
+      --  Condition field is non-empty, it is a boolean expression which is
+      --  first evaluated, and the exception is raised only if the value of the
+      --  expression is True. In the unconditional case, the creation of this
+      --  node is usually accompanied by a warning message (unless it appears
+      --  within the right operand of a short-circuit form whose left argument
+      --  is static and decisively eliminates elaboration of the raise
+      --  operation). The condition field can ONLY be present when the node is
+      --  used as a statement form; it must NOT be present in the case where
+      --  the node appears within an expression.
 
       --  The exception is generated with a message that contains the
       --  file name and line number, and then appended text. The Reason
@@ -6751,20 +8323,20 @@ package Sinfo is
 
       --  N_Raise_Constraint_Error
       --  Sloc references related construct
-      --  Condition (Node1) (set to Empty if no condition)
-      --  Reason (Uint3)
+      --  Condition (set to Empty if no condition)
+      --  Reason
       --  plus fields for expression
 
       --  N_Raise_Program_Error
       --  Sloc references related construct
-      --  Condition (Node1) (set to Empty if no condition)
-      --  Reason (Uint3)
+      --  Condition (set to Empty if no condition)
+      --  Reason
       --  plus fields for expression
 
       --  N_Raise_Storage_Error
       --  Sloc references related construct
-      --  Condition (Node1) (set to Empty if no condition)
-      --  Reason (Uint3)
+      --  Condition (set to Empty if no condition)
+      --  Reason
       --  plus fields for expression
 
       --  Note: Sloc is copied from the expression generating the exception.
@@ -6818,15 +8390,15 @@ package Sinfo is
 
       --  N_Push_Constraint_Error_Label
       --  Sloc references first statement in region covered
-      --  Exception_Label (Node5-Sem)
+      --  Exception_Label
 
       --  N_Push_Program_Error_Label
       --  Sloc references first statement in region covered
-      --  Exception_Label (Node5-Sem)
+      --  Exception_Label
 
       --  N_Push_Storage_Error_Label
       --  Sloc references first statement in region covered
-      --  Exception_Label (Node5-Sem)
+      --  Exception_Label
 
       --  N_Pop_Constraint_Error_Label
       --  Sloc references last statement in region covered
@@ -6858,97 +8430,61 @@ package Sinfo is
       --  more sense to call it an Expression field, but then we would have to
       --  special case the treatment of the N_Reference node.
 
+      --  Note: evaluating a N_Reference node is guaranteed to yield a non-null
+      --  value at run time. Therefore, it is valid to set Is_Known_Non_Null on
+      --  a temporary initialized to a N_Reference node in order to eliminate
+      --  superfluous access checks.
+
       --  Sprint syntax: prefix'reference
 
       --  N_Reference
       --  Sloc is copied from the expression
-      --  Prefix (Node3)
+      --  Prefix
       --  plus fields for expression
 
       --  Note: in the case where a debug source file is generated, the Sloc
       --  for this node points to the quote in the Sprint file output.
 
-      -----------------
-      --  SCIL Nodes --
-      -----------------
+      ----------------
+      -- SCIL Nodes --
+      ----------------
 
-      --  SCIL nodes are special nodes added to the tree when the CodePeer
-      --  mode is active. They help the CodePeer backend to locate nodes that
-      --  require special processing.
+      --  SCIL nodes are special nodes added to the tree when the CodePeer mode
+      --  is active. They are only generated if SCIL generation is enabled.
+      --  A standard tree-walk will not encounter these nodes even if they
+      --  are present; these nodes are only accessible via the function
+      --  SCIL_LL.Get_SCIL_Node. These nodes have no associated dynamic
+      --  semantics.
 
-      --  Major documentation on the general design of the SCIL interface, and
-      --  in particular detailed description of these nodes is missing and is
-      --  to be supplied in the future, when the design has finalized ???
-
-      --  Meanwhile these nodes should be considered in experimental form, and
-      --  should be ignored by all code generating back ends. ???
-
-      --  N_SCIL_Dispatch_Table_Object_Init
-      --  Sloc references a declaration node containing a dispatch table
-      --  SCIL_Related_Node (Node1-Sem)
-      --  SCIL_Entity (Node4-Sem)
+      --  Sprint syntax: [ <node kind> ]
+      --  No semantic field values are displayed.
 
       --  N_SCIL_Dispatch_Table_Tag_Init
       --  Sloc references a node for a tag initialization
-      --  SCIL_Related_Node (Node1-Sem)
-      --  SCIL_Entity (Node4-Sem)
+      --  SCIL_Entity
+      --
+      --  An N_SCIL_Dispatch_Table_Tag_Init node may be associated (via
+      --  Get_SCIL_Node) with the N_Object_Declaration node corresponding to
+      --  the declaration of the dispatch table for a tagged type.
 
       --  N_SCIL_Dispatching_Call
       --  Sloc references the node of a dispatching call
-      --  SCIL_Related_Node (Node1-Sem)
-      --  SCIL_Target_Prim (Node2-Sem)
-      --  SCIL_Entity (Node4-Sem)
-      --  SCIL_Controlling_Tag (Node5-Sem)
+      --  SCIL_Target_Prim
+      --  SCIL_Entity
+      --  SCIL_Controlling_Tag
+      --
+      --  An N_Scil_Dispatching call node may be associated (via Get_SCIL_Node)
+      --  with the N_Procedure_Call_Statement or N_Function_Call node (or a
+      --  rewriting thereof) corresponding to a dispatching call.
 
       --  N_SCIL_Membership_Test
       --  Sloc references the node of a membership test
-      --  SCIL_Related_Node (Node1-Sem)
-      --  SCIL_Tag_Value (Node5-Sem)
-      --  SCIL_Entity (Node4-Sem)
-
-      --  N_SCIL_Tag_Init
-      --  Sloc references the node of a tag component initialization
-      --  SCIL_Related_Node (Node1-Sem)
-      --  SCIL_Entity (Node4-Sem)
-
-      ---------------------
-      -- Subprogram_Info --
-      ---------------------
-
-      --  This node generates the appropriate Subprogram_Info value for a
-      --  given procedure. See Ada.Exceptions for further details
-
-      --  Sprint syntax: subprog'subprogram_info
-
-      --  N_Subprogram_Info
-      --  Sloc points to the entity for the procedure
-      --  Identifier (Node1) identifier referencing the procedure
-      --  Etype (Node5-Sem) type (always set to Ada.Exceptions.Code_Loc
-
-      --  Note: in the case where a debug source file is generated, the Sloc
-      --  for this node points to the quote in the Sprint file output.
-
-      --------------------------
-      -- Unchecked Expression --
-      --------------------------
-
-      --  An unchecked expression is one that must be analyzed and resolved
-      --  with all checks off, regardless of the current setting of scope
-      --  suppress flags.
-
-      --  Sprint syntax: `(expression)
-
-      --  Note: this node is always removed from the tree (and replaced by
-      --  its constituent expression) on completion of analysis, so it only
-      --  appears in intermediate trees, and will never be seen by Gigi.
-
-      --  N_Unchecked_Expression
-      --  Sloc is a copy of the Sloc of the expression
-      --  Expression (Node3)
-      --  plus fields for expression
-
-      --  Note: in the case where a debug source file is generated, the Sloc
-      --  for this node points to the back quote in the Sprint file output.
+      --  SCIL_Tag_Value
+      --  SCIL_Entity
+      --
+      --  An N_Scil_Membership_Test node may be associated (via Get_SCIL_Node)
+      --  with the N_In node (or a rewriting thereof) corresponding to a
+      --  classwide membership test.
 
       -------------------------------
       -- Unchecked Type Conversion --
@@ -6957,8 +8493,11 @@ package Sinfo is
       --  An unchecked type conversion node represents the semantic action
       --  corresponding to a call to an instantiation of Unchecked_Conversion.
       --  It is generated as a result of actual use of Unchecked_Conversion
-      --  and also the expander generates unchecked type conversion nodes
-      --  directly for expansion of complex semantic actions.
+      --  and also by the expander.
+
+      --  Unchecked type conversion nodes should be created by calling
+      --  Tbuild.Unchecked_Convert_To, rather than by directly calling
+      --  Nmake.Make_Unchecked_Type_Conversion.
 
       --  Note: an unchecked type conversion is a variable as far as the
       --  semantics are concerned, which is convenient for the expander.
@@ -6970,10 +8509,10 @@ package Sinfo is
 
       --  N_Unchecked_Type_Conversion
       --  Sloc points to related node in source
-      --  Subtype_Mark (Node4)
-      --  Expression (Node3)
-      --  Kill_Range_Check (Flag11-Sem)
-      --  No_Truncation (Flag17-Sem)
+      --  Subtype_Mark
+      --  Expression
+      --  Kill_Range_Check
+      --  No_Truncation
       --  plus fields for expression
 
       --  Note: in the case where a debug source file is generated, the Sloc
@@ -6991,12 +8530,12 @@ package Sinfo is
       --  e.g. involving unconstrained array types.
 
       --  For the case of the standard gigi backend, this means that all
-      --  checks are done in the front-end.
+      --  checks are done in the front end.
 
-      --  However, in the case of specialized back-ends, notably the JVM
-      --  backend for JGNAT, additional requirements and restrictions apply
-      --  to unchecked conversion, and these are most conveniently performed
-      --  in the specialized back-end.
+      --  However, in the case of specialized back-ends, in particular the JVM
+      --  backend in the past, additional requirements and restrictions may
+      --  apply to unchecked conversion, and these are most conveniently
+      --  performed in the specialized back-end.
 
       --  To accommodate this requirement, for such back ends, the following
       --  special node is generated recording an unchecked conversion that
@@ -7012,21 +8551,55 @@ package Sinfo is
 
       --  N_Validate_Unchecked_Conversion
       --  Sloc points to instantiation (location for warning message)
-      --  Source_Type (Node1-Sem)
-      --  Target_Type (Node2-Sem)
+      --  Source_Type
+      --  Target_Type
 
       --  Note: in the case where a debug source file is generated, the Sloc
       --  for this node points to the VALIDATE keyword in the file output.
+
+      -------------------------------
+      -- Variable_Reference_Marker --
+      -------------------------------
+
+      --  This node is created during the analysis of direct or expanded names,
+      --  and the resolution of entry and subprogram calls. It performs several
+      --  functions:
+
+      --    * Variable reference markers provide a uniform model for handling
+      --      variable references by the ABE mechanism, regardless of whether
+      --      expansion took place.
+
+      --    * The variable reference marker captures the entity of the variable
+      --      being read or written.
+
+      --    * The variable reference markers aid the ABE Processing phase by
+      --      signaling the presence of a call in case the original variable
+      --      reference was transformed by expansion.
+
+      --  Sprint syntax:  r#target#  --  for a read
+      --                 rw#target#  --  for a read/write
+      --                  w#target#  --  for a write
+
+      --  The Sprint syntax shown above is not enabled by default
+
+      --  N_Variable_Reference_Marker
+      --  Sloc points to Sloc of original variable reference
+      --  Target
+      --  Is_Elaboration_Checks_OK_Node
+      --  Is_SPARK_Mode_On_Node
+      --  Is_Elaboration_Warnings_OK_Node
+      --  Is_Read
+      --  Is_Write
 
    -----------
    -- Empty --
    -----------
 
-   --  Used as the contents of the Nkind field of the dummy Empty node
-   --  and in some other situations to indicate an uninitialized value.
+   --  Used as the contents of the Nkind field of the dummy Empty node and in
+   --  some other situations to indicate an uninitialized value.
 
    --  N_Empty
-   --  Chars (Name1) is set to No_Name
+   --  Chars is set to No_Name
 
    -----------
    -- Error --
@@ -7037,4716 +8610,7 @@ package Sinfo is
    --  error recovery (Error_Posted is also set in the Error node).
 
    --  N_Error
-   --  Chars (Name1) is set to Error_Name
-   --  Etype (Node5-Sem)
-
-   --------------------------
-   -- Node Type Definition --
-   --------------------------
-
-   --  The following is the definition of the Node_Kind type. As previously
-   --  discussed, this is separated off to allow rearrangement of the order
-   --  to facilitate definition of subtype ranges. The comments show the
-   --  subtype classes which apply to each set of node kinds. The first
-   --  entry in the comment characterizes the following list of nodes.
-
-   type Node_Kind is (
-      N_Unused_At_Start,
-
-      --  N_Representation_Clause
-
-      N_At_Clause,
-      N_Component_Clause,
-      N_Enumeration_Representation_Clause,
-      N_Mod_Clause,
-      N_Record_Representation_Clause,
-
-      --  N_Representation_Clause, N_Has_Chars
-
-      N_Attribute_Definition_Clause,
-
-      --  N_Has_Chars
-
-      N_Empty,
-      N_Pragma_Argument_Association,
-
-      --  N_Has_Etype
-
-      N_Error,
-
-      --  N_Entity, N_Has_Etype, N_Has_Chars
-
-      N_Defining_Character_Literal,
-      N_Defining_Identifier,
-      N_Defining_Operator_Symbol,
-
-      --  N_Subexpr, N_Has_Etype, N_Has_Chars, N_Has_Entity
-
-      N_Expanded_Name,
-
-      --  N_Direct_Name, N_Subexpr, N_Has_Etype,
-      --  N_Has_Chars, N_Has_Entity
-
-      N_Identifier,
-      N_Operator_Symbol,
-
-      --  N_Direct_Name, N_Subexpr, N_Has_Etype,
-      --  N_Has_Chars, N_Has_Entity
-
-      N_Character_Literal,
-
-      --  N_Binary_Op, N_Op, N_Subexpr,
-      --  N_Has_Etype, N_Has_Chars, N_Has_Entity
-
-      N_Op_Add,
-      N_Op_Concat,
-      N_Op_Expon,
-      N_Op_Subtract,
-
-      --  N_Binary_Op, N_Op, N_Subexpr, N_Has_Treat_Fixed_As_Integer
-      --  N_Has_Etype, N_Has_Chars, N_Has_Entity, N_Multiplying_Operator
-
-      N_Op_Divide,
-      N_Op_Mod,
-      N_Op_Multiply,
-      N_Op_Rem,
-
-      --  N_Binary_Op, N_Op, N_Subexpr, N_Has_Etype
-      --  N_Has_Entity, N_Has_Chars, N_Op_Boolean
-
-      N_Op_And,
-
-      --  N_Binary_Op, N_Op, N_Subexpr, N_Has_Etype
-      --  N_Has_Entity, N_Has_Chars, N_Op_Boolean, N_Op_Compare
-
-      N_Op_Eq,
-      N_Op_Ge,
-      N_Op_Gt,
-      N_Op_Le,
-      N_Op_Lt,
-      N_Op_Ne,
-
-      --  N_Binary_Op, N_Op, N_Subexpr, N_Has_Etype
-      --  N_Has_Entity, N_Has_Chars, N_Op_Boolean
-
-      N_Op_Or,
-      N_Op_Xor,
-
-      --  N_Binary_Op, N_Op, N_Subexpr, N_Has_Etype,
-      --  N_Op_Shift, N_Has_Chars, N_Has_Entity
-
-      N_Op_Rotate_Left,
-      N_Op_Rotate_Right,
-      N_Op_Shift_Left,
-      N_Op_Shift_Right,
-      N_Op_Shift_Right_Arithmetic,
-
-      --  N_Unary_Op, N_Op, N_Subexpr, N_Has_Etype,
-      --  N_Has_Chars, N_Has_Entity
-
-      N_Op_Abs,
-      N_Op_Minus,
-      N_Op_Not,
-      N_Op_Plus,
-
-      --  N_Subexpr, N_Has_Etype, N_Has_Entity
-
-      N_Attribute_Reference,
-
-      --  N_Subexpr, N_Has_Etype, N_Membership_Test
-
-      N_In,
-      N_Not_In,
-
-      --  N_Subexpr, N_Has_Etype, N_Short_Circuit
-
-      N_And_Then,
-      N_Or_Else,
-
-      --  N_Subexpr, N_Has_Etype
-
-      N_Conditional_Expression,
-      N_Explicit_Dereference,
-      N_Function_Call,
-      N_Indexed_Component,
-      N_Integer_Literal,
-      N_Null,
-      N_Procedure_Call_Statement,
-      N_Qualified_Expression,
-
-      --  N_Raise_xxx_Error, N_Subexpr, N_Has_Etype
-
-      N_Raise_Constraint_Error,
-      N_Raise_Program_Error,
-      N_Raise_Storage_Error,
-
-      --  N_Subexpr, N_Has_Etype
-
-      N_Aggregate,
-      N_Allocator,
-      N_Extension_Aggregate,
-      N_Range,
-      N_Real_Literal,
-      N_Reference,
-      N_Selected_Component,
-      N_Slice,
-      N_String_Literal,
-      N_Subprogram_Info,
-      N_Type_Conversion,
-      N_Unchecked_Expression,
-      N_Unchecked_Type_Conversion,
-
-      --  N_Has_Etype
-
-      N_Subtype_Indication,
-
-      --  N_Declaration
-
-      N_Component_Declaration,
-      N_Entry_Declaration,
-      N_Formal_Object_Declaration,
-      N_Formal_Type_Declaration,
-      N_Full_Type_Declaration,
-      N_Incomplete_Type_Declaration,
-      N_Loop_Parameter_Specification,
-      N_Object_Declaration,
-      N_Protected_Type_Declaration,
-      N_Private_Extension_Declaration,
-      N_Private_Type_Declaration,
-      N_Subtype_Declaration,
-
-      --  N_Subprogram_Specification, N_Declaration
-
-      N_Function_Specification,
-      N_Procedure_Specification,
-
-      --  N_Access_To_Subprogram_Definition
-
-      N_Access_Function_Definition,
-      N_Access_Procedure_Definition,
-
-      --  N_Later_Decl_Item
-
-      N_Task_Type_Declaration,
-
-      --  N_Body_Stub, N_Later_Decl_Item
-
-      N_Package_Body_Stub,
-      N_Protected_Body_Stub,
-      N_Subprogram_Body_Stub,
-      N_Task_Body_Stub,
-
-      --  N_Generic_Instantiation, N_Later_Decl_Item
-      --  N_Subprogram_Instantiation
-
-      N_Function_Instantiation,
-      N_Procedure_Instantiation,
-
-      --  N_Generic_Instantiation, N_Later_Decl_Item
-
-      N_Package_Instantiation,
-
-      --  N_Unit_Body, N_Later_Decl_Item, N_Proper_Body
-
-      N_Package_Body,
-      N_Subprogram_Body,
-
-      --  N_Later_Decl_Item, N_Proper_Body
-
-      N_Protected_Body,
-      N_Task_Body,
-
-      --  N_Later_Decl_Item
-
-      N_Implicit_Label_Declaration,
-      N_Package_Declaration,
-      N_Single_Task_Declaration,
-      N_Subprogram_Declaration,
-      N_Use_Package_Clause,
-
-      --  N_Generic_Declaration, N_Later_Decl_Item
-
-      N_Generic_Package_Declaration,
-      N_Generic_Subprogram_Declaration,
-
-      --  N_Array_Type_Definition
-
-      N_Constrained_Array_Definition,
-      N_Unconstrained_Array_Definition,
-
-      --  N_Renaming_Declaration
-
-      N_Exception_Renaming_Declaration,
-      N_Object_Renaming_Declaration,
-      N_Package_Renaming_Declaration,
-      N_Subprogram_Renaming_Declaration,
-
-      --  N_Generic_Renaming_Declaration, N_Renaming_Declaration
-
-      N_Generic_Function_Renaming_Declaration,
-      N_Generic_Package_Renaming_Declaration,
-      N_Generic_Procedure_Renaming_Declaration,
-
-      --  N_Statement_Other_Than_Procedure_Call
-
-      N_Abort_Statement,
-      N_Accept_Statement,
-      N_Assignment_Statement,
-      N_Asynchronous_Select,
-      N_Block_Statement,
-      N_Case_Statement,
-      N_Code_Statement,
-      N_Conditional_Entry_Call,
-
-      --  N_Statement_Other_Than_Procedure_Call. N_Delay_Statement
-
-      N_Delay_Relative_Statement,
-      N_Delay_Until_Statement,
-
-      --  N_Statement_Other_Than_Procedure_Call
-
-      N_Entry_Call_Statement,
-      N_Free_Statement,
-      N_Goto_Statement,
-      N_Loop_Statement,
-      N_Null_Statement,
-      N_Raise_Statement,
-      N_Requeue_Statement,
-      N_Return_Statement, -- renamed as N_Simple_Return_Statement below
-      N_Extended_Return_Statement,
-      N_Selective_Accept,
-      N_Timed_Entry_Call,
-
-      --  N_Statement_Other_Than_Procedure_Call, N_Has_Condition
-
-      N_Exit_Statement,
-      N_If_Statement,
-
-      --  N_Has_Condition
-
-      N_Accept_Alternative,
-      N_Delay_Alternative,
-      N_Elsif_Part,
-      N_Entry_Body_Formal_Part,
-      N_Iteration_Scheme,
-      N_Terminate_Alternative,
-
-      --  N_Formal_Subprogram_Declaration
-
-      N_Formal_Abstract_Subprogram_Declaration,
-      N_Formal_Concrete_Subprogram_Declaration,
-
-      --  N_Push_xxx_Label, N_Push_Pop_xxx_Label
-
-      N_Push_Constraint_Error_Label,
-      N_Push_Program_Error_Label,
-      N_Push_Storage_Error_Label,
-
-      --  N_Pop_xxx_Label, N_Push_Pop_xxx_Label
-
-      N_Pop_Constraint_Error_Label,
-      N_Pop_Program_Error_Label,
-      N_Pop_Storage_Error_Label,
-
-      --  SCIL nodes
-
-      N_SCIL_Dispatch_Table_Object_Init,
-      N_SCIL_Dispatch_Table_Tag_Init,
-      N_SCIL_Dispatching_Call,
-      N_SCIL_Membership_Test,
-      N_SCIL_Tag_Init,
-
-      --  Other nodes (not part of any subtype class)
-
-      N_Abortable_Part,
-      N_Abstract_Subprogram_Declaration,
-      N_Access_Definition,
-      N_Access_To_Object_Definition,
-      N_Case_Statement_Alternative,
-      N_Compilation_Unit,
-      N_Compilation_Unit_Aux,
-      N_Component_Association,
-      N_Component_Definition,
-      N_Component_List,
-      N_Derived_Type_Definition,
-      N_Decimal_Fixed_Point_Definition,
-      N_Defining_Program_Unit_Name,
-      N_Delta_Constraint,
-      N_Designator,
-      N_Digits_Constraint,
-      N_Discriminant_Association,
-      N_Discriminant_Specification,
-      N_Enumeration_Type_Definition,
-      N_Entry_Body,
-      N_Entry_Call_Alternative,
-      N_Entry_Index_Specification,
-      N_Exception_Declaration,
-      N_Exception_Handler,
-      N_Floating_Point_Definition,
-      N_Formal_Decimal_Fixed_Point_Definition,
-      N_Formal_Derived_Type_Definition,
-      N_Formal_Discrete_Type_Definition,
-      N_Formal_Floating_Point_Definition,
-      N_Formal_Modular_Type_Definition,
-      N_Formal_Ordinary_Fixed_Point_Definition,
-      N_Formal_Package_Declaration,
-      N_Formal_Private_Type_Definition,
-      N_Formal_Signed_Integer_Type_Definition,
-      N_Freeze_Entity,
-      N_Generic_Association,
-      N_Handled_Sequence_Of_Statements,
-      N_Index_Or_Discriminant_Constraint,
-      N_Itype_Reference,
-      N_Label,
-      N_Modular_Type_Definition,
-      N_Number_Declaration,
-      N_Ordinary_Fixed_Point_Definition,
-      N_Others_Choice,
-      N_Package_Specification,
-      N_Parameter_Association,
-      N_Parameter_Specification,
-      N_Pragma,
-      N_Protected_Definition,
-      N_Range_Constraint,
-      N_Real_Range_Specification,
-      N_Record_Definition,
-      N_Signed_Integer_Type_Definition,
-      N_Single_Protected_Declaration,
-      N_Subunit,
-      N_Task_Definition,
-      N_Triggering_Alternative,
-      N_Use_Type_Clause,
-      N_Validate_Unchecked_Conversion,
-      N_Variant,
-      N_Variant_Part,
-      N_With_Clause,
-      N_Unused_At_End);
-
-   for Node_Kind'Size use 8;
-   --  The data structures in Atree assume this!
-
-   ----------------------------
-   -- Node Class Definitions --
-   ----------------------------
-
-   subtype N_Access_To_Subprogram_Definition is Node_Kind range
-     N_Access_Function_Definition ..
-     N_Access_Procedure_Definition;
-
-   subtype N_Array_Type_Definition is Node_Kind range
-     N_Constrained_Array_Definition ..
-     N_Unconstrained_Array_Definition;
-
-   subtype N_Binary_Op is Node_Kind range
-     N_Op_Add ..
-     N_Op_Shift_Right_Arithmetic;
-
-   subtype N_Body_Stub is Node_Kind range
-     N_Package_Body_Stub ..
-     N_Task_Body_Stub;
-
-   subtype N_Declaration is Node_Kind range
-     N_Component_Declaration ..
-     N_Procedure_Specification;
-   --  Note: this includes all constructs normally thought of as declarations
-   --  except those which are separately grouped as later declarations.
-
-   subtype N_Delay_Statement is Node_Kind range
-      N_Delay_Relative_Statement ..
-      N_Delay_Until_Statement;
-
-   subtype N_Direct_Name is Node_Kind range
-     N_Identifier ..
-     N_Character_Literal;
-
-   subtype N_Entity is Node_Kind range
-     N_Defining_Character_Literal ..
-     N_Defining_Operator_Symbol;
-
-   subtype N_Formal_Subprogram_Declaration is Node_Kind range
-     N_Formal_Abstract_Subprogram_Declaration ..
-     N_Formal_Concrete_Subprogram_Declaration;
-
-   subtype N_Generic_Declaration is Node_Kind range
-     N_Generic_Package_Declaration ..
-     N_Generic_Subprogram_Declaration;
-
-   subtype N_Generic_Instantiation is Node_Kind range
-     N_Function_Instantiation ..
-     N_Package_Instantiation;
-
-   subtype N_Generic_Renaming_Declaration is Node_Kind range
-     N_Generic_Function_Renaming_Declaration ..
-     N_Generic_Procedure_Renaming_Declaration;
-
-   subtype N_Has_Chars is Node_Kind range
-     N_Attribute_Definition_Clause ..
-     N_Op_Plus;
-
-   subtype N_Has_Entity is Node_Kind range
-     N_Expanded_Name ..
-     N_Attribute_Reference;
-   --  Nodes that have Entity fields
-   --  Warning: DOES NOT INCLUDE N_Freeze_Entity!
-
-   subtype N_Has_Etype is Node_Kind range
-     N_Error ..
-     N_Subtype_Indication;
-
-   subtype N_Has_Treat_Fixed_As_Integer is Node_Kind range
-      N_Op_Divide ..
-      N_Op_Rem;
-
-   subtype N_Multiplying_Operator is Node_Kind range
-      N_Op_Divide ..
-      N_Op_Rem;
-
-   subtype N_Later_Decl_Item is Node_Kind range
-     N_Task_Type_Declaration ..
-     N_Generic_Subprogram_Declaration;
-   --  Note: this is Ada 83 relevant only (see Ada 83 RM 3.9 (2)) and includes
-   --  only those items which can appear as later declarative items. This also
-   --  includes N_Implicit_Label_Declaration which is not specifically in the
-   --  grammar but may appear as a valid later declarative items. It does NOT
-   --  include N_Pragma which can also appear among later declarative items.
-   --  It does however include N_Protected_Body, which is a bit peculiar, but
-   --  harmless since this cannot appear in Ada 83 mode anyway.
-
-   subtype N_Membership_Test is Node_Kind range
-      N_In ..
-      N_Not_In;
-
-   subtype N_Op is Node_Kind range
-     N_Op_Add ..
-     N_Op_Plus;
-
-   subtype N_Op_Boolean is Node_Kind range
-     N_Op_And ..
-     N_Op_Xor;
-   --  Binary operators which take operands of a boolean type, and yield
-   --  a result of a boolean type.
-
-   subtype N_Op_Compare is Node_Kind range
-     N_Op_Eq ..
-     N_Op_Ne;
-
-   subtype N_Op_Shift is Node_Kind range
-     N_Op_Rotate_Left ..
-     N_Op_Shift_Right_Arithmetic;
-
-   subtype N_Proper_Body is Node_Kind range
-     N_Package_Body ..
-     N_Task_Body;
-
-   subtype N_Push_xxx_Label is Node_Kind range
-     N_Push_Constraint_Error_Label ..
-     N_Push_Storage_Error_Label;
-
-   subtype N_Pop_xxx_Label is Node_Kind range
-     N_Pop_Constraint_Error_Label ..
-     N_Pop_Storage_Error_Label;
-
-   subtype N_Push_Pop_xxx_Label is Node_Kind range
-     N_Push_Constraint_Error_Label ..
-     N_Pop_Storage_Error_Label;
-
-   subtype N_Raise_xxx_Error is Node_Kind range
-     N_Raise_Constraint_Error ..
-     N_Raise_Storage_Error;
-
-   subtype N_Renaming_Declaration is Node_Kind range
-     N_Exception_Renaming_Declaration ..
-     N_Generic_Procedure_Renaming_Declaration;
-
-   subtype N_Representation_Clause is Node_Kind range
-     N_At_Clause ..
-     N_Attribute_Definition_Clause;
-
-   subtype N_Short_Circuit is Node_Kind range
-     N_And_Then ..
-     N_Or_Else;
-
-   subtype N_SCIL_Node is Node_Kind range
-     N_SCIL_Dispatch_Table_Object_Init ..
-     N_SCIL_Tag_Init;
-
-   subtype N_Statement_Other_Than_Procedure_Call is Node_Kind range
-     N_Abort_Statement ..
-     N_If_Statement;
-   --  Note that this includes all statement types except for the cases of the
-   --  N_Procedure_Call_Statement which is considered to be a subexpression
-   --  (since overloading is possible, so it needs to go through the normal
-   --  overloading resolution for expressions).
-
-   subtype N_Subprogram_Instantiation is Node_Kind range
-     N_Function_Instantiation ..
-     N_Procedure_Instantiation;
-
-   subtype N_Has_Condition is Node_Kind range
-     N_Exit_Statement ..
-     N_Terminate_Alternative;
-   --  Nodes with condition fields (does not include N_Raise_xxx_Error)
-
-   subtype N_Subexpr is Node_Kind range
-     N_Expanded_Name ..
-     N_Unchecked_Type_Conversion;
-   --  Nodes with expression fields
-
-   subtype N_Subprogram_Specification is Node_Kind range
-     N_Function_Specification ..
-     N_Procedure_Specification;
-
-   subtype N_Unary_Op is Node_Kind range
-     N_Op_Abs ..
-     N_Op_Plus;
-
-   subtype N_Unit_Body is Node_Kind range
-     N_Package_Body ..
-       N_Subprogram_Body;
-
-   ---------------------------
-   -- Node Access Functions --
-   ---------------------------
-
-   --  The following functions return the contents of the indicated field of
-   --  the node referenced by the argument, which is a Node_Id. They provide
-   --  logical access to fields in the node which could be accessed using the
-   --  Atree.Unchecked_Access package, but the idea is always to use these
-   --  higher level routines which preserve strong typing. In debug mode,
-   --  these routines check that they are being applied to an appropriate
-   --  node, as well as checking that the node is in range.
-
-   function ABE_Is_Certain
-     (N : Node_Id) return Boolean;    -- Flag18
-
-   function Abort_Present
-     (N : Node_Id) return Boolean;    -- Flag15
-
-   function Abortable_Part
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Abstract_Present
-     (N : Node_Id) return Boolean;    -- Flag4
-
-   function Accept_Handler_Records
-     (N : Node_Id) return List_Id;    -- List5
-
-   function Accept_Statement
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Access_Definition
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Access_To_Subprogram_Definition
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Access_Types_To_Process
-     (N : Node_Id) return Elist_Id;   -- Elist2
-
-   function Actions
-     (N : Node_Id) return List_Id;    -- List1
-
-   function Activation_Chain_Entity
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Acts_As_Spec
-     (N : Node_Id) return Boolean;    -- Flag4
-
-   function Actual_Designated_Subtype
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Address_Warning_Posted
-     (N : Node_Id) return Boolean;    -- Flag18
-
-   function Aggregate_Bounds
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Aliased_Present
-     (N : Node_Id) return Boolean;    -- Flag4
-
-   function All_Others
-     (N : Node_Id) return Boolean;    -- Flag11
-
-   function All_Present
-     (N : Node_Id) return Boolean;    -- Flag15
-
-   function Alternatives
-     (N : Node_Id) return List_Id;    -- List4
-
-   function Ancestor_Part
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Array_Aggregate
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Assignment_OK
-     (N : Node_Id) return Boolean;    -- Flag15
-
-   function Associated_Node
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function At_End_Proc
-     (N : Node_Id) return Node_Id;    -- Node1
-
-   function Attribute_Name
-     (N : Node_Id) return Name_Id;    -- Name2
-
-   function Aux_Decls_Node
-     (N : Node_Id) return Node_Id;    -- Node5
-
-   function Backwards_OK
-     (N : Node_Id) return Boolean;    -- Flag6
-
-   function Bad_Is_Detected
-     (N : Node_Id) return Boolean;    -- Flag15
-
-   function By_Ref
-     (N : Node_Id) return Boolean;    -- Flag5
-
-   function Body_Required
-     (N : Node_Id) return Boolean;    -- Flag13
-
-   function Body_To_Inline
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Box_Present
-     (N : Node_Id) return Boolean;    -- Flag15
-
-   function Char_Literal_Value
-     (N : Node_Id) return Uint;       -- Uint2
-
-   function Chars
-     (N : Node_Id) return Name_Id;    -- Name1
-
-   function Check_Address_Alignment
-     (N : Node_Id) return Boolean;    -- Flag11
-
-   function Choice_Parameter
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Choices
-     (N : Node_Id) return List_Id;    -- List1
-
-   function Coextensions
-      (N : Node_Id) return Elist_Id;  -- Elist4
-
-   function Comes_From_Extended_Return_Statement
-     (N : Node_Id) return Boolean;    -- Flag18
-
-   function Compile_Time_Known_Aggregate
-     (N : Node_Id) return Boolean;    -- Flag18
-
-   function Component_Associations
-     (N : Node_Id) return List_Id;    -- List2
-
-   function Component_Clauses
-     (N : Node_Id) return List_Id;    -- List3
-
-   function Component_Definition
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Component_Items
-     (N : Node_Id) return List_Id;    -- List3
-
-   function Component_List
-     (N : Node_Id) return Node_Id;    -- Node1
-
-   function Component_Name
-     (N : Node_Id) return Node_Id;    -- Node1
-
-   function Componentwise_Assignment
-     (N : Node_Id) return Boolean;    -- Flag14
-
-   function Condition
-     (N : Node_Id) return Node_Id;    -- Node1
-
-   function Condition_Actions
-     (N : Node_Id) return List_Id;    -- List3
-
-   function Config_Pragmas
-     (N : Node_Id) return List_Id;    -- List4
-
-   function Constant_Present
-     (N : Node_Id) return Boolean;    -- Flag17
-
-   function Constraint
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Constraints
-     (N : Node_Id) return List_Id;    -- List1
-
-   function Context_Installed
-     (N : Node_Id) return Boolean;    -- Flag13
-
-   function Context_Pending
-     (N : Node_Id) return Boolean;    -- Flag16
-
-   function Context_Items
-     (N : Node_Id) return List_Id;    -- List1
-
-   function Controlling_Argument
-     (N : Node_Id) return Node_Id;    -- Node1
-
-   function Conversion_OK
-     (N : Node_Id) return Boolean;    -- Flag14
-
-   function Corresponding_Body
-     (N : Node_Id) return Node_Id;    -- Node5
-
-   function Corresponding_Formal_Spec
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Corresponding_Generic_Association
-     (N : Node_Id) return Node_Id;    -- Node5
-
-   function Corresponding_Integer_Value
-     (N : Node_Id) return Uint;       -- Uint4
-
-   function Corresponding_Spec
-     (N : Node_Id) return Node_Id;    -- Node5
-
-   function Corresponding_Stub
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Dcheck_Function
-     (N : Node_Id) return Entity_Id;  -- Node5
-
-   function Debug_Statement
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Declarations
-     (N : Node_Id) return List_Id;    -- List2
-
-   function Default_Expression
-     (N : Node_Id) return Node_Id;    -- Node5
-
-   function Default_Name
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Defining_Identifier
-     (N : Node_Id) return Entity_Id;  -- Node1
-
-   function Defining_Unit_Name
-     (N : Node_Id) return Node_Id;    -- Node1
-
-   function Delay_Alternative
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Delay_Statement
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Delta_Expression
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Digits_Expression
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Discr_Check_Funcs_Built
-     (N : Node_Id) return Boolean;    -- Flag11
-
-   function Discrete_Choices
-     (N : Node_Id) return List_Id;    -- List4
-
-   function Discrete_Range
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Discrete_Subtype_Definition
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Discrete_Subtype_Definitions
-     (N : Node_Id) return List_Id;    -- List2
-
-   function Discriminant_Specifications
-     (N : Node_Id) return List_Id;    -- List4
-
-   function Discriminant_Type
-     (N : Node_Id) return Node_Id;    -- Node5
-
-   function Do_Accessibility_Check
-     (N : Node_Id) return Boolean;    -- Flag13
-
-   function Do_Discriminant_Check
-     (N : Node_Id) return Boolean;    -- Flag13
-
-   function Do_Division_Check
-     (N : Node_Id) return Boolean;    -- Flag13
-
-   function Do_Length_Check
-     (N : Node_Id) return Boolean;    -- Flag4
-
-   function Do_Overflow_Check
-     (N : Node_Id) return Boolean;    -- Flag17
-
-   function Do_Range_Check
-     (N : Node_Id) return Boolean;    -- Flag9
-
-   function Do_Storage_Check
-     (N : Node_Id) return Boolean;    -- Flag17
-
-   function Do_Tag_Check
-     (N : Node_Id) return Boolean;    -- Flag13
-
-   function Elaborate_All_Desirable
-     (N : Node_Id) return Boolean;    -- Flag9
-
-   function Elaborate_All_Present
-     (N : Node_Id) return Boolean;    -- Flag14
-
-   function Elaborate_Desirable
-     (N : Node_Id) return Boolean;    -- Flag11
-
-   function Elaborate_Present
-     (N : Node_Id) return Boolean;    -- Flag4
-
-   function Elaboration_Boolean
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Else_Actions
-     (N : Node_Id) return List_Id;    -- List3
-
-   function Else_Statements
-     (N : Node_Id) return List_Id;    -- List4
-
-   function Elsif_Parts
-     (N : Node_Id) return List_Id;    -- List3
-
-   function Enclosing_Variant
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function End_Label
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function End_Span
-     (N : Node_Id) return Uint;       -- Uint5
-
-   function Entity
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Entity_Or_Associated_Node
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Entry_Body_Formal_Part
-     (N : Node_Id) return Node_Id;    -- Node5
-
-   function Entry_Call_Alternative
-     (N : Node_Id) return Node_Id;    -- Node1
-
-   function Entry_Call_Statement
-     (N : Node_Id) return Node_Id;    -- Node1
-
-   function Entry_Direct_Name
-     (N : Node_Id) return Node_Id;    -- Node1
-
-   function Entry_Index
-     (N : Node_Id) return Node_Id;    -- Node5
-
-   function Entry_Index_Specification
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Etype
-     (N : Node_Id) return Node_Id;    -- Node5
-
-   function Exception_Choices
-     (N : Node_Id) return List_Id;    -- List4
-
-   function Exception_Handlers
-     (N : Node_Id) return List_Id;    -- List5
-
-   function Exception_Junk
-     (N : Node_Id) return Boolean;    -- Flag8
-
-   function Exception_Label
-     (N : Node_Id) return Node_Id;    -- Node5
-
-   function Explicit_Actual_Parameter
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Expansion_Delayed
-     (N : Node_Id) return Boolean;    -- Flag11
-
-   function Explicit_Generic_Actual_Parameter
-     (N : Node_Id) return Node_Id;    -- Node1
-
-   function Expression
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Expressions
-     (N : Node_Id) return List_Id;    -- List1
-
-   function First_Bit
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function First_Inlined_Subprogram
-     (N : Node_Id) return Entity_Id;  -- Node3
-
-   function First_Name
-     (N : Node_Id) return Boolean;    -- Flag5
-
-   function First_Named_Actual
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function First_Real_Statement
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function First_Subtype_Link
-     (N : Node_Id) return Entity_Id;  -- Node5
-
-   function Float_Truncate
-     (N : Node_Id) return Boolean;    -- Flag11
-
-   function Formal_Type_Definition
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Forwards_OK
-     (N : Node_Id) return Boolean;    -- Flag5
-
-   function From_At_End
-     (N : Node_Id) return Boolean;    -- Flag4
-
-   function From_At_Mod
-     (N : Node_Id) return Boolean;    -- Flag4
-
-   function From_Default
-     (N : Node_Id) return Boolean;    -- Flag6
-
-   function Generic_Associations
-     (N : Node_Id) return List_Id;    -- List3
-
-   function Generic_Formal_Declarations
-     (N : Node_Id) return List_Id;    -- List2
-
-   function Generic_Parent
-     (N : Node_Id) return Node_Id;    -- Node5
-
-   function Generic_Parent_Type
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Handled_Statement_Sequence
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Handler_List_Entry
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Has_Created_Identifier
-     (N : Node_Id) return Boolean;    -- Flag15
-
-   function Has_Dynamic_Length_Check
-     (N : Node_Id) return Boolean;    -- Flag10
-
-   function Has_Dynamic_Range_Check
-     (N : Node_Id) return Boolean;    -- Flag12
-
-   function Has_Init_Expression
-     (N : Node_Id) return Boolean;    -- Flag14
-
-   function Has_Local_Raise
-     (N : Node_Id) return Boolean;    -- Flag8
-
-   function Has_No_Elaboration_Code
-     (N : Node_Id) return Boolean;    -- Flag17
-
-   function Has_Priority_Pragma
-     (N : Node_Id) return Boolean;    -- Flag6
-
-   function Has_Private_View
-     (N : Node_Id) return Boolean;    -- Flag11
-
-   function Has_Relative_Deadline_Pragma
-     (N : Node_Id) return Boolean;    -- Flag9
-
-   function Has_Self_Reference
-     (N : Node_Id) return Boolean;    -- Flag13
-
-   function Has_Storage_Size_Pragma
-     (N : Node_Id) return Boolean;    -- Flag5
-
-   function Has_Task_Info_Pragma
-     (N : Node_Id) return Boolean;    -- Flag7
-
-   function Has_Task_Name_Pragma
-     (N : Node_Id) return Boolean;    -- Flag8
-
-   function Has_Wide_Character
-     (N : Node_Id) return Boolean;    -- Flag11
-
-   function Has_Wide_Wide_Character
-     (N : Node_Id) return Boolean;    -- Flag13
-
-   function Hidden_By_Use_Clause
-     (N : Node_Id) return Elist_Id;   -- Elist4
-
-   function High_Bound
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Identifier
-     (N : Node_Id) return Node_Id;    -- Node1
-
-   function Interface_List
-     (N : Node_Id) return List_Id;    -- List2
-
-   function Interface_Present
-     (N : Node_Id) return Boolean;    -- Flag16
-
-   function Implicit_With
-     (N : Node_Id) return Boolean;    -- Flag16
-
-   function In_Present
-     (N : Node_Id) return Boolean;    -- Flag15
-
-   function Includes_Infinities
-     (N : Node_Id) return Boolean;    -- Flag11
-
-   function Instance_Spec
-     (N : Node_Id) return Node_Id;    -- Node5
-
-   function Intval
-     (N : Node_Id) return Uint;       -- Uint3
-
-   function Is_Accessibility_Actual
-     (N : Node_Id) return Boolean;    -- Flag13
-
-   function Is_Asynchronous_Call_Block
-     (N : Node_Id) return Boolean;    -- Flag7
-
-   function Is_Component_Left_Opnd
-     (N : Node_Id) return Boolean;    -- Flag13
-
-   function Is_Component_Right_Opnd
-     (N : Node_Id) return Boolean;    -- Flag14
-
-   function Is_Controlling_Actual
-     (N : Node_Id) return Boolean;    -- Flag16
-
-   function Is_Dynamic_Coextension
-     (N : Node_Id) return Boolean;    -- Flag18
-
-   function Is_Elsif
-     (N : Node_Id) return Boolean;    -- Flag13
-
-   function Is_Entry_Barrier_Function
-     (N : Node_Id) return Boolean;    -- Flag8
-
-   function Is_Expanded_Build_In_Place_Call
-     (N : Node_Id) return Boolean;    -- Flag11
-
-   function Is_Folded_In_Parser
-     (N : Node_Id) return Boolean;    -- Flag4
-
-   function Is_In_Discriminant_Check
-     (N : Node_Id) return Boolean;    -- Flag11
-
-   function Is_Machine_Number
-     (N : Node_Id) return Boolean;    -- Flag11
-
-   function Is_Null_Loop
-     (N : Node_Id) return Boolean;    -- Flag16
-
-   function Is_Overloaded
-     (N : Node_Id) return Boolean;    -- Flag5
-
-   function Is_Power_Of_2_For_Shift
-     (N : Node_Id) return Boolean;    -- Flag13
-
-   function Is_Protected_Subprogram_Body
-     (N : Node_Id) return Boolean;    -- Flag7
-
-   function Is_Static_Coextension
-     (N : Node_Id) return Boolean;    -- Flag14
-
-   function Is_Static_Expression
-     (N : Node_Id) return Boolean;    -- Flag6
-
-   function Is_Subprogram_Descriptor
-     (N : Node_Id) return Boolean;    -- Flag16
-
-   function Is_Task_Allocation_Block
-     (N : Node_Id) return Boolean;    -- Flag6
-
-   function Is_Task_Master
-     (N : Node_Id) return Boolean;    -- Flag5
-
-   function Iteration_Scheme
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Itype
-     (N : Node_Id) return Entity_Id;  -- Node1
-
-   function Kill_Range_Check
-     (N : Node_Id) return Boolean;    -- Flag11
-
-   function Label_Construct
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Left_Opnd
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Last_Bit
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Last_Name
-     (N : Node_Id) return Boolean;    -- Flag6
-
-   function Library_Unit
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Limited_View_Installed
-     (N : Node_Id) return Boolean;    -- Flag18
-
-   function Limited_Present
-     (N : Node_Id) return Boolean;    -- Flag17
-
-   function Literals
-     (N : Node_Id) return List_Id;    -- List1
-
-   function Local_Raise_Not_OK
-     (N : Node_Id) return Boolean;    -- Flag7
-
-   function Local_Raise_Statements
-     (N : Node_Id) return Elist_Id;   -- Elist1
-
-   function Loop_Actions
-     (N : Node_Id) return List_Id;    -- List2
-
-   function Loop_Parameter_Specification
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Low_Bound
-     (N : Node_Id) return Node_Id;    -- Node1
-
-   function Mod_Clause
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function More_Ids
-     (N : Node_Id) return Boolean;    -- Flag5
-
-   function Must_Be_Byte_Aligned
-     (N : Node_Id) return Boolean;    -- Flag14
-
-   function Must_Not_Freeze
-     (N : Node_Id) return Boolean;    -- Flag8
-
-   function Must_Not_Override
-     (N : Node_Id) return Boolean;    -- Flag15
-
-   function Must_Override
-     (N : Node_Id) return Boolean;    -- Flag14
-
-   function Name
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Names
-     (N : Node_Id) return List_Id;    -- List2
-
-   function Next_Entity
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Next_Implicit_With
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Next_Named_Actual
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Next_Pragma
-     (N : Node_Id) return Node_Id;    -- Node1
-
-   function Next_Rep_Item
-     (N : Node_Id) return Node_Id;    -- Node5
-
-   function Next_Use_Clause
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function No_Ctrl_Actions
-     (N : Node_Id) return Boolean;    -- Flag7
-
-   function No_Elaboration_Check
-     (N : Node_Id) return Boolean;    -- Flag14
-
-   function No_Entities_Ref_In_Spec
-     (N : Node_Id) return Boolean;    -- Flag8
-
-   function No_Initialization
-     (N : Node_Id) return Boolean;    -- Flag13
-
-   function No_Truncation
-     (N : Node_Id) return Boolean;    -- Flag17
-
-   function Null_Present
-     (N : Node_Id) return Boolean;    -- Flag13
-
-   function Null_Exclusion_Present
-     (N : Node_Id) return Boolean;    -- Flag11
-
-   function Null_Exclusion_In_Return_Present
-     (N : Node_Id) return Boolean;    -- Flag14
-
-   function Null_Record_Present
-     (N : Node_Id) return Boolean;    -- Flag17
-
-   function Object_Definition
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Original_Discriminant
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Original_Entity
-     (N : Node_Id) return Entity_Id;  -- Node2
-
-   function Others_Discrete_Choices
-     (N : Node_Id) return List_Id;    -- List1
-
-   function Out_Present
-     (N : Node_Id) return Boolean;    -- Flag17
-
-   function Parameter_Associations
-     (N : Node_Id) return List_Id;    -- List3
-
-   function Parameter_List_Truncated
-     (N : Node_Id) return Boolean;    -- Flag17
-
-   function Parameter_Specifications
-     (N : Node_Id) return List_Id;    -- List3
-
-   function Parameter_Type
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Parent_Spec
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Position
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Pragma_Argument_Associations
-     (N : Node_Id) return List_Id;    -- List2
-
-   function Pragma_Enabled
-     (N : Node_Id) return Boolean;    -- Flag5
-
-   function Pragma_Identifier
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Pragmas_After
-     (N : Node_Id) return List_Id;    -- List5
-
-   function Pragmas_Before
-     (N : Node_Id) return List_Id;    -- List4
-
-   function Prefix
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Present_Expr
-     (N : Node_Id) return Uint;       -- Uint3
-
-   function Prev_Ids
-     (N : Node_Id) return Boolean;    -- Flag6
-
-   function Print_In_Hex
-     (N : Node_Id) return Boolean;    -- Flag13
-
-   function Private_Declarations
-     (N : Node_Id) return List_Id;    -- List3
-
-   function Private_Present
-     (N : Node_Id) return Boolean;    -- Flag15
-
-   function Procedure_To_Call
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Proper_Body
-     (N : Node_Id) return Node_Id;    -- Node1
-
-   function Protected_Definition
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Protected_Present
-     (N : Node_Id) return Boolean;    -- Flag6
-
-   function Raises_Constraint_Error
-     (N : Node_Id) return Boolean;    -- Flag7
-
-   function Range_Constraint
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Range_Expression
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Real_Range_Specification
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Realval
-     (N : Node_Id) return Ureal;      -- Ureal3
-
-   function Reason
-     (N : Node_Id) return Uint;       -- Uint3
-
-   function Record_Extension_Part
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Redundant_Use
-     (N : Node_Id) return Boolean;    -- Flag13
-
-   function Renaming_Exception
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Result_Definition
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Return_Object_Declarations
-     (N : Node_Id) return List_Id;    -- List3
-
-   function Return_Statement_Entity
-     (N : Node_Id) return Node_Id;    -- Node5
-
-   function Reverse_Present
-     (N : Node_Id) return Boolean;    -- Flag15
-
-   function Right_Opnd
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Rounded_Result
-     (N : Node_Id) return Boolean;    -- Flag18
-
-   function SCIL_Controlling_Tag
-     (N : Node_Id) return Node_Id;    -- Node5
-
-   function SCIL_Entity
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function SCIL_Related_Node
-     (N : Node_Id) return Node_Id;    -- Node1
-
-   function SCIL_Tag_Value
-     (N : Node_Id) return Node_Id;    -- Node5
-
-   function SCIL_Target_Prim
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Scope
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Select_Alternatives
-     (N : Node_Id) return List_Id;    -- List1
-
-   function Selector_Name
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Selector_Names
-     (N : Node_Id) return List_Id;    -- List1
-
-   function Shift_Count_OK
-     (N : Node_Id) return Boolean;    -- Flag4
-
-   function Source_Type
-     (N : Node_Id) return Entity_Id;  -- Node1
-
-   function Specification
-     (N : Node_Id) return Node_Id;    -- Node1
-
-   function Statements
-     (N : Node_Id) return List_Id;    -- List3
-
-   function Static_Processing_OK
-     (N : Node_Id) return Boolean;    -- Flag4
-
-   function Storage_Pool
-     (N : Node_Id) return Node_Id;    -- Node1
-
-   function Strval
-     (N : Node_Id) return String_Id;  -- Str3
-
-   function Subtype_Indication
-     (N : Node_Id) return Node_Id;    -- Node5
-
-   function Subtype_Mark
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Subtype_Marks
-     (N : Node_Id) return List_Id;    -- List2
-
-   function Suppress_Loop_Warnings
-     (N : Node_Id) return Boolean;    -- Flag17
-
-   function Synchronized_Present
-     (N : Node_Id) return Boolean;    -- Flag7
-
-   function Tagged_Present
-     (N : Node_Id) return Boolean;    -- Flag15
-
-   function Target_Type
-     (N : Node_Id) return Entity_Id;  -- Node2
-
-   function Task_Definition
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Task_Present
-     (N : Node_Id) return Boolean;    -- Flag5
-
-   function Then_Actions
-     (N : Node_Id) return List_Id;    -- List2
-
-   function Then_Statements
-     (N : Node_Id) return List_Id;    -- List2
-
-   function Treat_Fixed_As_Integer
-     (N : Node_Id) return Boolean;    -- Flag14
-
-   function Triggering_Alternative
-     (N : Node_Id) return Node_Id;    -- Node1
-
-   function Triggering_Statement
-     (N : Node_Id) return Node_Id;    -- Node1
-
-   function TSS_Elist
-     (N : Node_Id) return Elist_Id;   -- Elist3
-
-   function Type_Definition
-     (N : Node_Id) return Node_Id;    -- Node3
-
-   function Unit
-     (N : Node_Id) return Node_Id;    -- Node2
-
-   function Unknown_Discriminants_Present
-     (N : Node_Id) return Boolean;    -- Flag13
-
-   function Unreferenced_In_Spec
-     (N : Node_Id) return Boolean;    -- Flag7
-
-   function Variant_Part
-     (N : Node_Id) return Node_Id;    -- Node4
-
-   function Variants
-     (N : Node_Id) return List_Id;    -- List1
-
-   function Visible_Declarations
-     (N : Node_Id) return List_Id;    -- List2
-
-   function Was_Originally_Stub
-     (N : Node_Id) return Boolean;    -- Flag13
-
-   function Zero_Cost_Handling
-     (N : Node_Id) return Boolean;    -- Flag5
-
-   --  End functions (note used by xsinfo utility program to end processing)
-
-   ----------------------------
-   -- Node Update Procedures --
-   ----------------------------
-
-   --  These are the corresponding node update routines, which again provide
-   --  a high level logical access with type checking. In addition to setting
-   --  the indicated field of the node N to the given Val, in the case of
-   --  tree pointers (List1-4), the parent pointer of the Val node is set to
-   --  point back to node N. This automates the setting of the parent pointer.
-
-   procedure Set_ABE_Is_Certain
-     (N : Node_Id; Val : Boolean := True);    -- Flag18
-
-   procedure Set_Abort_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag15
-
-   procedure Set_Abortable_Part
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Abstract_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag4
-
-   procedure Set_Accept_Handler_Records
-     (N : Node_Id; Val : List_Id);            -- List5
-
-   procedure Set_Accept_Statement
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Access_Definition
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Access_To_Subprogram_Definition
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Access_Types_To_Process
-     (N : Node_Id; Val : Elist_Id);           -- Elist2
-
-   procedure Set_Actions
-     (N : Node_Id; Val : List_Id);            -- List1
-
-   procedure Set_Activation_Chain_Entity
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Acts_As_Spec
-     (N : Node_Id; Val : Boolean := True);    -- Flag4
-
-   procedure Set_Actual_Designated_Subtype
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Address_Warning_Posted
-     (N : Node_Id; Val : Boolean := True);    -- Flag18
-
-   procedure Set_Aggregate_Bounds
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Aliased_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag4
-
-   procedure Set_All_Others
-     (N : Node_Id; Val : Boolean := True);    -- Flag11
-
-   procedure Set_All_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag15
-
-   procedure Set_Alternatives
-     (N : Node_Id; Val : List_Id);            -- List4
-
-   procedure Set_Ancestor_Part
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Array_Aggregate
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Assignment_OK
-     (N : Node_Id; Val : Boolean := True);    -- Flag15
-
-   procedure Set_Associated_Node
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Attribute_Name
-     (N : Node_Id; Val : Name_Id);            -- Name2
-
-   procedure Set_At_End_Proc
-     (N : Node_Id; Val : Node_Id);            -- Node1
-
-   procedure Set_Aux_Decls_Node
-     (N : Node_Id; Val : Node_Id);            -- Node5
-
-   procedure Set_Backwards_OK
-     (N : Node_Id; Val : Boolean := True);    -- Flag6
-
-   procedure Set_Bad_Is_Detected
-     (N : Node_Id; Val : Boolean := True);    -- Flag15
-
-   procedure Set_Body_Required
-     (N : Node_Id; Val : Boolean := True);    -- Flag13
-
-   procedure Set_Body_To_Inline
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Box_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag15
-
-   procedure Set_By_Ref
-     (N : Node_Id; Val : Boolean := True);    -- Flag5
-
-   procedure Set_Char_Literal_Value
-     (N : Node_Id; Val : Uint);               -- Uint2
-
-   procedure Set_Chars
-     (N : Node_Id; Val : Name_Id);            -- Name1
-
-   procedure Set_Check_Address_Alignment
-     (N : Node_Id; Val : Boolean := True);    -- Flag11
-
-   procedure Set_Choice_Parameter
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Coextensions
-     (N : Node_Id; Val : Elist_Id);           -- Elist4
-
-   procedure Set_Choices
-     (N : Node_Id; Val : List_Id);            -- List1
-
-   procedure Set_Comes_From_Extended_Return_Statement
-     (N : Node_Id; Val : Boolean := True);    -- Flag18
-
-   procedure Set_Compile_Time_Known_Aggregate
-     (N : Node_Id; Val : Boolean := True);    -- Flag18
-
-   procedure Set_Component_Associations
-     (N : Node_Id; Val : List_Id);            -- List2
-
-   procedure Set_Component_Clauses
-     (N : Node_Id; Val : List_Id);            -- List3
-
-   procedure Set_Component_Definition
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Component_Items
-     (N : Node_Id; Val : List_Id);            -- List3
-
-   procedure Set_Component_List
-     (N : Node_Id; Val : Node_Id);            -- Node1
-
-   procedure Set_Component_Name
-     (N : Node_Id; Val : Node_Id);            -- Node1
-
-   procedure Set_Componentwise_Assignment
-     (N : Node_Id; Val : Boolean := True);    -- Flag14
-
-   procedure Set_Condition
-     (N : Node_Id; Val : Node_Id);            -- Node1
-
-   procedure Set_Condition_Actions
-     (N : Node_Id; Val : List_Id);            -- List3
-
-   procedure Set_Config_Pragmas
-     (N : Node_Id; Val : List_Id);            -- List4
-
-   procedure Set_Constant_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag17
-
-   procedure Set_Constraint
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Constraints
-     (N : Node_Id; Val : List_Id);            -- List1
-
-   procedure Set_Context_Installed
-     (N : Node_Id; Val : Boolean := True);    -- Flag13
-
-   procedure Set_Context_Items
-     (N : Node_Id; Val : List_Id);            -- List1
-
-   procedure Set_Context_Pending
-     (N : Node_Id; Val : Boolean := True);    -- Flag16
-
-   procedure Set_Controlling_Argument
-     (N : Node_Id; Val : Node_Id);            -- Node1
-
-   procedure Set_Conversion_OK
-     (N : Node_Id; Val : Boolean := True);    -- Flag14
-
-   procedure Set_Corresponding_Body
-     (N : Node_Id; Val : Node_Id);            -- Node5
-
-   procedure Set_Corresponding_Formal_Spec
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Corresponding_Generic_Association
-     (N : Node_Id; Val : Node_Id);            -- Node5
-
-   procedure Set_Corresponding_Integer_Value
-     (N : Node_Id; Val : Uint);               -- Uint4
-
-   procedure Set_Corresponding_Spec
-     (N : Node_Id; Val : Node_Id);            -- Node5
-
-   procedure Set_Corresponding_Stub
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Dcheck_Function
-     (N : Node_Id; Val : Entity_Id);          -- Node5
-
-   procedure Set_Debug_Statement
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Declarations
-     (N : Node_Id; Val : List_Id);            -- List2
-
-   procedure Set_Default_Expression
-     (N : Node_Id; Val : Node_Id);            -- Node5
-
-   procedure Set_Default_Name
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Defining_Identifier
-     (N : Node_Id; Val : Entity_Id);          -- Node1
-
-   procedure Set_Defining_Unit_Name
-     (N : Node_Id; Val : Node_Id);            -- Node1
-
-   procedure Set_Delay_Alternative
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Delay_Statement
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Delta_Expression
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Digits_Expression
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Discr_Check_Funcs_Built
-     (N : Node_Id; Val : Boolean := True);    -- Flag11
-
-   procedure Set_Discrete_Choices
-     (N : Node_Id; Val : List_Id);            -- List4
-
-   procedure Set_Discrete_Range
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Discrete_Subtype_Definition
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Discrete_Subtype_Definitions
-     (N : Node_Id; Val : List_Id);            -- List2
-
-   procedure Set_Discriminant_Specifications
-     (N : Node_Id; Val : List_Id);            -- List4
-
-   procedure Set_Discriminant_Type
-     (N : Node_Id; Val : Node_Id);            -- Node5
-
-   procedure Set_Do_Accessibility_Check
-     (N : Node_Id; Val : Boolean := True);    -- Flag13
-
-   procedure Set_Do_Discriminant_Check
-     (N : Node_Id; Val : Boolean := True);    -- Flag13
-
-   procedure Set_Do_Division_Check
-     (N : Node_Id; Val : Boolean := True);    -- Flag13
-
-   procedure Set_Do_Length_Check
-     (N : Node_Id; Val : Boolean := True);    -- Flag4
-
-   procedure Set_Do_Overflow_Check
-     (N : Node_Id; Val : Boolean := True);    -- Flag17
-
-   procedure Set_Do_Range_Check
-     (N : Node_Id; Val : Boolean := True);    -- Flag9
-
-   procedure Set_Do_Storage_Check
-     (N : Node_Id; Val : Boolean := True);    -- Flag17
-
-   procedure Set_Do_Tag_Check
-     (N : Node_Id; Val : Boolean := True);    -- Flag13
-
-   procedure Set_Elaborate_All_Desirable
-     (N : Node_Id; Val : Boolean := True);    -- Flag9
-
-   procedure Set_Elaborate_All_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag14
-
-   procedure Set_Elaborate_Desirable
-     (N : Node_Id; Val : Boolean := True);    -- Flag11
-
-   procedure Set_Elaborate_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag4
-
-   procedure Set_Elaboration_Boolean
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Else_Actions
-     (N : Node_Id; Val : List_Id);            -- List3
-
-   procedure Set_Else_Statements
-     (N : Node_Id; Val : List_Id);            -- List4
-
-   procedure Set_Elsif_Parts
-     (N : Node_Id; Val : List_Id);            -- List3
-
-   procedure Set_Enclosing_Variant
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_End_Label
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_End_Span
-     (N : Node_Id; Val : Uint);               -- Uint5
-
-   procedure Set_Entity
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Entry_Body_Formal_Part
-     (N : Node_Id; Val : Node_Id);            -- Node5
-
-   procedure Set_Entry_Call_Alternative
-     (N : Node_Id; Val : Node_Id);            -- Node1
-
-   procedure Set_Entry_Call_Statement
-     (N : Node_Id; Val : Node_Id);            -- Node1
-
-   procedure Set_Entry_Direct_Name
-     (N : Node_Id; Val : Node_Id);            -- Node1
-
-   procedure Set_Entry_Index
-     (N : Node_Id; Val : Node_Id);            -- Node5
-
-   procedure Set_Entry_Index_Specification
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Etype
-     (N : Node_Id; Val : Node_Id);            -- Node5
-
-   procedure Set_Exception_Choices
-     (N : Node_Id; Val : List_Id);            -- List4
-
-   procedure Set_Exception_Handlers
-     (N : Node_Id; Val : List_Id);            -- List5
-
-   procedure Set_Exception_Junk
-     (N : Node_Id; Val : Boolean := True);    -- Flag8
-
-   procedure Set_Exception_Label
-     (N : Node_Id; Val : Node_Id);            -- Node5
-
-   procedure Set_Expansion_Delayed
-     (N : Node_Id; Val : Boolean := True);    -- Flag11
-
-   procedure Set_Explicit_Actual_Parameter
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Explicit_Generic_Actual_Parameter
-     (N : Node_Id; Val : Node_Id);            -- Node1
-
-   procedure Set_Expression
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Expressions
-     (N : Node_Id; Val : List_Id);            -- List1
-
-   procedure Set_First_Bit
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_First_Inlined_Subprogram
-     (N : Node_Id; Val : Entity_Id);          -- Node3
-
-   procedure Set_First_Name
-     (N : Node_Id; Val : Boolean := True);    -- Flag5
-
-   procedure Set_First_Named_Actual
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_First_Real_Statement
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_First_Subtype_Link
-     (N : Node_Id; Val : Entity_Id);          -- Node5
-
-   procedure Set_Float_Truncate
-     (N : Node_Id; Val : Boolean := True);    -- Flag11
-
-   procedure Set_Formal_Type_Definition
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Forwards_OK
-     (N : Node_Id; Val : Boolean := True);    -- Flag5
-
-   procedure Set_From_At_Mod
-     (N : Node_Id; Val : Boolean := True);    -- Flag4
-
-   procedure Set_From_At_End
-     (N : Node_Id; Val : Boolean := True);    -- Flag4
-
-   procedure Set_From_Default
-     (N : Node_Id; Val : Boolean := True);    -- Flag6
-
-   procedure Set_Generic_Associations
-     (N : Node_Id; Val : List_Id);            -- List3
-
-   procedure Set_Generic_Formal_Declarations
-     (N : Node_Id; Val : List_Id);            -- List2
-
-   procedure Set_Generic_Parent
-     (N : Node_Id; Val : Node_Id);            -- Node5
-
-   procedure Set_Generic_Parent_Type
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Handled_Statement_Sequence
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Handler_List_Entry
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Has_Created_Identifier
-     (N : Node_Id; Val : Boolean := True);    -- Flag15
-
-   procedure Set_Has_Dynamic_Length_Check
-     (N : Node_Id; Val : Boolean := True);    -- Flag10
-
-   procedure Set_Has_Dynamic_Range_Check
-     (N : Node_Id; Val : Boolean := True);    -- Flag12
-
-   procedure Set_Has_Init_Expression
-     (N : Node_Id; Val : Boolean := True);    -- Flag14
-
-   procedure Set_Has_Local_Raise
-     (N : Node_Id; Val : Boolean := True);    -- Flag8
-
-   procedure Set_Has_No_Elaboration_Code
-     (N : Node_Id; Val : Boolean := True);    -- Flag17
-
-   procedure Set_Has_Priority_Pragma
-     (N : Node_Id; Val : Boolean := True);    -- Flag6
-
-   procedure Set_Has_Private_View
-     (N : Node_Id; Val : Boolean := True);    -- Flag11
-
-   procedure Set_Has_Relative_Deadline_Pragma
-     (N : Node_Id; Val : Boolean := True);    -- Flag9
-
-   procedure Set_Has_Self_Reference
-     (N : Node_Id; Val : Boolean := True);    -- Flag13
-
-   procedure Set_Has_Storage_Size_Pragma
-     (N : Node_Id; Val : Boolean := True);    -- Flag5
-
-   procedure Set_Has_Task_Info_Pragma
-     (N : Node_Id; Val : Boolean := True);    -- Flag7
-
-   procedure Set_Has_Task_Name_Pragma
-     (N : Node_Id; Val : Boolean := True);    -- Flag8
-
-   procedure Set_Has_Wide_Character
-     (N : Node_Id; Val : Boolean := True);    -- Flag11
-
-   procedure Set_Has_Wide_Wide_Character
-     (N : Node_Id; Val : Boolean := True);    -- Flag13
-
-   procedure Set_Hidden_By_Use_Clause
-     (N : Node_Id; Val : Elist_Id);           -- Elist4
-
-   procedure Set_High_Bound
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Identifier
-     (N : Node_Id; Val : Node_Id);            -- Node1
-
-   procedure Set_Interface_List
-     (N : Node_Id; Val : List_Id);            -- List2
-
-   procedure Set_Interface_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag16
-
-   procedure Set_Implicit_With
-     (N : Node_Id; Val : Boolean := True);    -- Flag16
-
-   procedure Set_In_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag15
-
-   procedure Set_Includes_Infinities
-     (N : Node_Id; Val : Boolean := True);    -- Flag11
-
-   procedure Set_Instance_Spec
-     (N : Node_Id; Val : Node_Id);            -- Node5
-
-   procedure Set_Intval
-     (N : Node_Id; Val : Uint);               -- Uint3
-
-   procedure Set_Is_Accessibility_Actual
-     (N : Node_Id; Val : Boolean := True);    -- Flag13
-
-   procedure Set_Is_Asynchronous_Call_Block
-     (N : Node_Id; Val : Boolean := True);    -- Flag7
-
-   procedure Set_Is_Component_Left_Opnd
-     (N : Node_Id; Val : Boolean := True);    -- Flag13
-
-   procedure Set_Is_Component_Right_Opnd
-     (N : Node_Id; Val : Boolean := True);    -- Flag14
-
-   procedure Set_Is_Controlling_Actual
-     (N : Node_Id; Val : Boolean := True);    -- Flag16
-
-   procedure Set_Is_Dynamic_Coextension
-     (N : Node_Id; Val : Boolean := True);    -- Flag18
-
-   procedure Set_Is_Elsif
-     (N : Node_Id; Val : Boolean := True);    -- Flag13
-
-   procedure Set_Is_Entry_Barrier_Function
-     (N : Node_Id; Val : Boolean := True);    -- Flag8
-
-   procedure Set_Is_Expanded_Build_In_Place_Call
-     (N : Node_Id; Val : Boolean := True);    -- Flag11
-
-   procedure Set_Is_Folded_In_Parser
-     (N : Node_Id; Val : Boolean := True);    -- Flag4
-
-   procedure Set_Is_In_Discriminant_Check
-     (N : Node_Id; Val : Boolean := True);    -- Flag11
-
-   procedure Set_Is_Machine_Number
-     (N : Node_Id; Val : Boolean := True);    -- Flag11
-
-   procedure Set_Is_Null_Loop
-     (N : Node_Id; Val : Boolean := True);    -- Flag16
-
-   procedure Set_Is_Overloaded
-     (N : Node_Id; Val : Boolean := True);    -- Flag5
-
-   procedure Set_Is_Power_Of_2_For_Shift
-     (N : Node_Id; Val : Boolean := True);    -- Flag13
-
-   procedure Set_Is_Protected_Subprogram_Body
-     (N : Node_Id; Val : Boolean := True);    -- Flag7
-
-   procedure Set_Is_Static_Coextension
-     (N : Node_Id; Val : Boolean := True);    -- Flag14
-
-   procedure Set_Is_Static_Expression
-     (N : Node_Id; Val : Boolean := True);    -- Flag6
-
-   procedure Set_Is_Subprogram_Descriptor
-     (N : Node_Id; Val : Boolean := True);    -- Flag16
-
-   procedure Set_Is_Task_Allocation_Block
-     (N : Node_Id; Val : Boolean := True);    -- Flag6
-
-   procedure Set_Is_Task_Master
-     (N : Node_Id; Val : Boolean := True);    -- Flag5
-
-   procedure Set_Iteration_Scheme
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Itype
-     (N : Node_Id; Val : Entity_Id);          -- Node1
-
-   procedure Set_Kill_Range_Check
-     (N : Node_Id; Val : Boolean := True);    -- Flag11
-
-   procedure Set_Last_Bit
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Last_Name
-     (N : Node_Id; Val : Boolean := True);    -- Flag6
-
-   procedure Set_Library_Unit
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Label_Construct
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Left_Opnd
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Limited_View_Installed
-     (N : Node_Id; Val : Boolean := True);    -- Flag18
-
-   procedure Set_Limited_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag17
-
-   procedure Set_Literals
-     (N : Node_Id; Val : List_Id);            -- List1
-
-   procedure Set_Local_Raise_Not_OK
-     (N : Node_Id; Val : Boolean := True);    -- Flag7
-
-   procedure Set_Local_Raise_Statements
-     (N : Node_Id; Val : Elist_Id);           -- Elist1
-
-   procedure Set_Loop_Actions
-     (N : Node_Id; Val : List_Id);            -- List2
-
-   procedure Set_Loop_Parameter_Specification
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Low_Bound
-     (N : Node_Id; Val : Node_Id);            -- Node1
-
-   procedure Set_Mod_Clause
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_More_Ids
-     (N : Node_Id; Val : Boolean := True);    -- Flag5
-
-   procedure Set_Must_Be_Byte_Aligned
-     (N : Node_Id; Val : Boolean := True);    -- Flag14
-
-   procedure Set_Must_Not_Freeze
-     (N : Node_Id; Val : Boolean := True);    -- Flag8
-
-   procedure Set_Must_Not_Override
-     (N : Node_Id; Val : Boolean := True);    -- Flag15
-
-   procedure Set_Must_Override
-     (N : Node_Id; Val : Boolean := True);    -- Flag14
-
-   procedure Set_Name
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Names
-     (N : Node_Id; Val : List_Id);            -- List2
-
-   procedure Set_Next_Entity
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Next_Implicit_With
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Next_Named_Actual
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Next_Pragma
-     (N : Node_Id; Val : Node_Id);            -- Node1
-
-   procedure Set_Next_Rep_Item
-     (N : Node_Id; Val : Node_Id);            -- Node5
-
-   procedure Set_Next_Use_Clause
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_No_Ctrl_Actions
-     (N : Node_Id; Val : Boolean := True);    -- Flag7
-
-   procedure Set_No_Elaboration_Check
-     (N : Node_Id; Val : Boolean := True);    -- Flag14
-
-   procedure Set_No_Entities_Ref_In_Spec
-     (N : Node_Id; Val : Boolean := True);    -- Flag8
-
-   procedure Set_No_Initialization
-     (N : Node_Id; Val : Boolean := True);    -- Flag13
-
-   procedure Set_No_Truncation
-     (N : Node_Id; Val : Boolean := True);    -- Flag17
-
-   procedure Set_Null_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag13
-
-   procedure Set_Null_Exclusion_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag11
-
-   procedure Set_Null_Exclusion_In_Return_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag14
-
-   procedure Set_Null_Record_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag17
-
-   procedure Set_Object_Definition
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Original_Discriminant
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Original_Entity
-     (N : Node_Id; Val : Entity_Id);          -- Node2
-
-   procedure Set_Others_Discrete_Choices
-     (N : Node_Id; Val : List_Id);            -- List1
-
-   procedure Set_Out_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag17
-
-   procedure Set_Parameter_Associations
-     (N : Node_Id; Val : List_Id);            -- List3
-
-   procedure Set_Parameter_List_Truncated
-     (N : Node_Id; Val : Boolean := True);    -- Flag17
-
-   procedure Set_Parameter_Specifications
-     (N : Node_Id; Val : List_Id);            -- List3
-
-   procedure Set_Parameter_Type
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Parent_Spec
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Position
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Pragma_Argument_Associations
-     (N : Node_Id; Val : List_Id);            -- List2
-
-   procedure Set_Pragma_Enabled
-     (N : Node_Id; Val : Boolean := True);    -- Flag5
-
-   procedure Set_Pragma_Identifier
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Pragmas_After
-     (N : Node_Id; Val : List_Id);            -- List5
-
-   procedure Set_Pragmas_Before
-     (N : Node_Id; Val : List_Id);            -- List4
-
-   procedure Set_Prefix
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Present_Expr
-     (N : Node_Id; Val : Uint);               -- Uint3
-
-   procedure Set_Prev_Ids
-     (N : Node_Id; Val : Boolean := True);    -- Flag6
-
-   procedure Set_Print_In_Hex
-     (N : Node_Id; Val : Boolean := True);    -- Flag13
-
-   procedure Set_Private_Declarations
-     (N : Node_Id; Val : List_Id);            -- List3
-
-   procedure Set_Private_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag15
-
-   procedure Set_Procedure_To_Call
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Proper_Body
-     (N : Node_Id; Val : Node_Id);            -- Node1
-
-   procedure Set_Protected_Definition
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Protected_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag6
-
-   procedure Set_Raises_Constraint_Error
-     (N : Node_Id; Val : Boolean := True);    -- Flag7
-
-   procedure Set_Range_Constraint
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Range_Expression
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Real_Range_Specification
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Realval
-     (N : Node_Id; Val : Ureal);              -- Ureal3
-
-   procedure Set_Reason
-     (N : Node_Id; Val : Uint);               -- Uint3
-
-   procedure Set_Record_Extension_Part
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Redundant_Use
-     (N : Node_Id; Val : Boolean := True);    -- Flag13
-
-   procedure Set_Renaming_Exception
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Result_Definition
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Return_Object_Declarations
-     (N : Node_Id; Val : List_Id);            -- List3
-
-   procedure Set_Return_Statement_Entity
-     (N : Node_Id; Val : Node_Id);            -- Node5
-
-   procedure Set_Reverse_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag15
-
-   procedure Set_Right_Opnd
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Rounded_Result
-     (N : Node_Id; Val : Boolean := True);    -- Flag18
-
-   procedure Set_SCIL_Controlling_Tag
-     (N : Node_Id; Val : Node_Id);            -- Node5
-
-   procedure Set_SCIL_Entity
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_SCIL_Related_Node
-     (N : Node_Id; Val : Node_Id);            -- Node1
-
-   procedure Set_SCIL_Tag_Value
-     (N : Node_Id; Val : Node_Id);            -- Node5
-
-   procedure Set_SCIL_Target_Prim
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Scope
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Select_Alternatives
-     (N : Node_Id; Val : List_Id);            -- List1
-
-   procedure Set_Selector_Name
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Selector_Names
-     (N : Node_Id; Val : List_Id);            -- List1
-
-   procedure Set_Shift_Count_OK
-     (N : Node_Id; Val : Boolean := True);    -- Flag4
-
-   procedure Set_Source_Type
-     (N : Node_Id; Val : Entity_Id);          -- Node1
-
-   procedure Set_Specification
-     (N : Node_Id; Val : Node_Id);            -- Node1
-
-   procedure Set_Statements
-     (N : Node_Id; Val : List_Id);            -- List3
-
-   procedure Set_Static_Processing_OK
-     (N : Node_Id; Val : Boolean);            -- Flag4
-
-   procedure Set_Storage_Pool
-     (N : Node_Id; Val : Node_Id);            -- Node1
-
-   procedure Set_Strval
-     (N : Node_Id; Val : String_Id);          -- Str3
-
-   procedure Set_Subtype_Indication
-     (N : Node_Id; Val : Node_Id);            -- Node5
-
-   procedure Set_Subtype_Mark
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Subtype_Marks
-     (N : Node_Id; Val : List_Id);            -- List2
-
-   procedure Set_Suppress_Loop_Warnings
-     (N : Node_Id; Val : Boolean := True);    -- Flag17
-
-   procedure Set_Synchronized_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag7
-
-   procedure Set_Tagged_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag15
-
-   procedure Set_Target_Type
-     (N : Node_Id; Val : Entity_Id);          -- Node2
-
-   procedure Set_Task_Definition
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Task_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag5
-
-   procedure Set_Then_Actions
-     (N : Node_Id; Val : List_Id);            -- List2
-
-   procedure Set_Then_Statements
-     (N : Node_Id; Val : List_Id);            -- List2
-
-   procedure Set_Treat_Fixed_As_Integer
-     (N : Node_Id; Val : Boolean := True);    -- Flag14
-
-   procedure Set_Triggering_Alternative
-     (N : Node_Id; Val : Node_Id);            -- Node1
-
-   procedure Set_Triggering_Statement
-     (N : Node_Id; Val : Node_Id);            -- Node1
-
-   procedure Set_TSS_Elist
-     (N : Node_Id; Val : Elist_Id);           -- Elist3
-
-   procedure Set_Type_Definition
-     (N : Node_Id; Val : Node_Id);            -- Node3
-
-   procedure Set_Unit
-     (N : Node_Id; Val : Node_Id);            -- Node2
-
-   procedure Set_Unknown_Discriminants_Present
-     (N : Node_Id; Val : Boolean := True);    -- Flag13
-
-   procedure Set_Unreferenced_In_Spec
-     (N : Node_Id; Val : Boolean := True);    -- Flag7
-
-   procedure Set_Variant_Part
-     (N : Node_Id; Val : Node_Id);            -- Node4
-
-   procedure Set_Variants
-     (N : Node_Id; Val : List_Id);            -- List1
-
-   procedure Set_Visible_Declarations
-     (N : Node_Id; Val : List_Id);            -- List2
-
-   procedure Set_Was_Originally_Stub
-     (N : Node_Id; Val : Boolean := True);    -- Flag13
-
-   procedure Set_Zero_Cost_Handling
-     (N : Node_Id; Val : Boolean := True);    -- Flag5
-
-   -------------------------
-   -- Iterator Procedures --
-   -------------------------
-
-   --  The call to Next_xxx (N) is equivalent to N := Next_xxx (N)
-
-   procedure Next_Entity       (N : in out Node_Id);
-   procedure Next_Named_Actual (N : in out Node_Id);
-   procedure Next_Rep_Item     (N : in out Node_Id);
-   procedure Next_Use_Clause   (N : in out Node_Id);
-
-   --------------------------------------
-   -- Logical Access to End_Span Field --
-   --------------------------------------
-
-   function End_Location (N : Node_Id) return Source_Ptr;
-   --  N is an N_If_Statement or N_Case_Statement node, and this
-   --  function returns the location of the IF token in the END IF
-   --  sequence by translating the value of the End_Span field.
-
-   procedure Set_End_Location (N : Node_Id; S : Source_Ptr);
-   --  N is an N_If_Statement or N_Case_Statement node. This procedure
-   --  sets the End_Span field to correspond to the given value S. In
-   --  other words, End_Span is set to the difference between S and
-   --  Sloc (N), the starting location.
-
-   --------------------------------
-   -- Node_Kind Membership Tests --
-   --------------------------------
-
-   --  The following functions allow a convenient notation for testing whether
-   --  a Node_Kind value matches any one of a list of possible values. In each
-   --  case True is returned if the given T argument is equal to any of the V
-   --  arguments. Note that there is a similar set of functions defined in
-   --  Atree where the first argument is a Node_Id whose Nkind field is tested.
-
-   function Nkind_In
-     (T  : Node_Kind;
-      V1 : Node_Kind;
-      V2 : Node_Kind) return Boolean;
-
-   function Nkind_In
-     (T  : Node_Kind;
-      V1 : Node_Kind;
-      V2 : Node_Kind;
-      V3 : Node_Kind) return Boolean;
-
-   function Nkind_In
-     (T  : Node_Kind;
-      V1 : Node_Kind;
-      V2 : Node_Kind;
-      V3 : Node_Kind;
-      V4 : Node_Kind) return Boolean;
-
-   function Nkind_In
-     (T  : Node_Kind;
-      V1 : Node_Kind;
-      V2 : Node_Kind;
-      V3 : Node_Kind;
-      V4 : Node_Kind;
-      V5 : Node_Kind) return Boolean;
-
-   function Nkind_In
-     (T  : Node_Kind;
-      V1 : Node_Kind;
-      V2 : Node_Kind;
-      V3 : Node_Kind;
-      V4 : Node_Kind;
-      V5 : Node_Kind;
-      V6 : Node_Kind) return Boolean;
-
-   function Nkind_In
-     (T  : Node_Kind;
-      V1 : Node_Kind;
-      V2 : Node_Kind;
-      V3 : Node_Kind;
-      V4 : Node_Kind;
-      V5 : Node_Kind;
-      V6 : Node_Kind;
-      V7 : Node_Kind) return Boolean;
-
-   function Nkind_In
-     (T  : Node_Kind;
-      V1 : Node_Kind;
-      V2 : Node_Kind;
-      V3 : Node_Kind;
-      V4 : Node_Kind;
-      V5 : Node_Kind;
-      V6 : Node_Kind;
-      V7 : Node_Kind;
-      V8 : Node_Kind) return Boolean;
-
-   function Nkind_In
-     (T  : Node_Kind;
-      V1 : Node_Kind;
-      V2 : Node_Kind;
-      V3 : Node_Kind;
-      V4 : Node_Kind;
-      V5 : Node_Kind;
-      V6 : Node_Kind;
-      V7 : Node_Kind;
-      V8 : Node_Kind;
-      V9 : Node_Kind) return Boolean;
-
-   pragma Inline (Nkind_In);
-   --  Inline all above functions
-
-   -----------------------
-   -- Utility Functions --
-   -----------------------
-
-   function Pragma_Name (N : Node_Id) return Name_Id;
-   pragma Inline (Pragma_Name);
-   --  Convenient function to obtain Chars field of Pragma_Identifier
-
-   -----------------------------
-   -- Syntactic Parent Tables --
-   -----------------------------
-
-   --  These tables show for each node, and for each of the five fields,
-   --  whether the corresponding field is syntactic (True) or semantic (False).
-   --  Unused entries are also set to False.
-
-   subtype Field_Num is Natural range 1 .. 5;
-
-   Is_Syntactic_Field : constant array (Node_Kind, Field_Num) of Boolean := (
-
-   --  Following entries can be built automatically from the sinfo sources
-   --  using the makeisf utility (currently this program is in spitbol).
-
-     N_Identifier =>
-       (1 => True,    --  Chars (Name1)
-        2 => False,   --  Original_Discriminant (Node2-Sem)
-        3 => False,   --  unused
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Integer_Literal =>
-       (1 => False,   --  unused
-        2 => False,   --  Original_Entity (Node2-Sem)
-        3 => True,    --  Intval (Uint3)
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Real_Literal =>
-       (1 => False,   --  unused
-        2 => False,   --  Original_Entity (Node2-Sem)
-        3 => True,    --  Realval (Ureal3)
-        4 => False,   --  Corresponding_Integer_Value (Uint4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Character_Literal =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Char_Literal_Value (Uint2)
-        3 => False,   --  unused
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_String_Literal =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Strval (Str3)
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Pragma =>
-       (1 => False,   --  Next_Pragma (Node1-Sem)
-        2 => True,    --  Pragma_Argument_Associations (List2)
-        3 => True,    --  Debug_Statement (Node3)
-        4 => True,    --  Pragma_Identifier (Node4)
-        5 => False),  --  Next_Rep_Item (Node5-Sem)
-
-     N_Pragma_Argument_Association =>
-       (1 => True,    --  Chars (Name1)
-        2 => False,   --  unused
-        3 => True,    --  Expression (Node3)
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Defining_Identifier =>
-       (1 => True,    --  Chars (Name1)
-        2 => False,   --  Next_Entity (Node2-Sem)
-        3 => False,   --  Scope (Node3-Sem)
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Full_Type_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => False,   --  unused
-        3 => True,    --  Type_Definition (Node3)
-        4 => True,    --  Discriminant_Specifications (List4)
-        5 => False),  --  unused
-
-     N_Subtype_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  Generic_Parent_Type (Node4-Sem)
-        5 => True),   --  Subtype_Indication (Node5)
-
-     N_Subtype_Indication =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Constraint (Node3)
-        4 => True,    --  Subtype_Mark (Node4)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Object_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => False,   --  Handler_List_Entry (Node2-Sem)
-        3 => True,    --  Expression (Node3)
-        4 => True,    --  Object_Definition (Node4)
-        5 => False),  --  Corresponding_Generic_Association (Node5-Sem)
-
-     N_Number_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => False,   --  unused
-        3 => True,    --  Expression (Node3)
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Derived_Type_Definition =>
-       (1 => False,   --  unused
-        2 => True,    --  Interface_List (List2)
-        3 => True,    --  Record_Extension_Part (Node3)
-        4 => False,   --  unused
-        5 => True),   --  Subtype_Indication (Node5)
-
-     N_Range_Constraint =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => True,    --  Range_Expression (Node4)
-        5 => False),  --  unused
-
-     N_Range =>
-       (1 => True,    --  Low_Bound (Node1)
-        2 => True,    --  High_Bound (Node2)
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Enumeration_Type_Definition =>
-       (1 => True,    --  Literals (List1)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => True,    --  End_Label (Node4)
-        5 => False),  --  unused
-
-     N_Defining_Character_Literal =>
-       (1 => True,    --  Chars (Name1)
-        2 => False,   --  Next_Entity (Node2-Sem)
-        3 => False,   --  Scope (Node3-Sem)
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Signed_Integer_Type_Definition =>
-       (1 => True,    --  Low_Bound (Node1)
-        2 => True,    --  High_Bound (Node2)
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Modular_Type_Definition =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Expression (Node3)
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Floating_Point_Definition =>
-       (1 => False,   --  unused
-        2 => True,    --  Digits_Expression (Node2)
-        3 => False,   --  unused
-        4 => True,    --  Real_Range_Specification (Node4)
-        5 => False),  --  unused
-
-     N_Real_Range_Specification =>
-       (1 => True,    --  Low_Bound (Node1)
-        2 => True,    --  High_Bound (Node2)
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Ordinary_Fixed_Point_Definition =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Delta_Expression (Node3)
-        4 => True,    --  Real_Range_Specification (Node4)
-        5 => False),  --  unused
-
-     N_Decimal_Fixed_Point_Definition =>
-       (1 => False,   --  unused
-        2 => True,    --  Digits_Expression (Node2)
-        3 => True,    --  Delta_Expression (Node3)
-        4 => True,    --  Real_Range_Specification (Node4)
-        5 => False),  --  unused
-
-     N_Digits_Constraint =>
-       (1 => False,   --  unused
-        2 => True,    --  Digits_Expression (Node2)
-        3 => False,   --  unused
-        4 => True,    --  Range_Constraint (Node4)
-        5 => False),  --  unused
-
-     N_Unconstrained_Array_Definition =>
-       (1 => False,   --  unused
-        2 => True,    --  Subtype_Marks (List2)
-        3 => False,   --  unused
-        4 => True,    --  Component_Definition (Node4)
-        5 => False),  --  unused
-
-     N_Constrained_Array_Definition =>
-       (1 => False,   --  unused
-        2 => True,    --  Discrete_Subtype_Definitions (List2)
-        3 => False,   --  unused
-        4 => True,    --  Component_Definition (Node4)
-        5 => False),  --  unused
-
-     N_Component_Definition =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Access_Definition (Node3)
-        4 => False,   --  unused
-        5 => True),   --  Subtype_Indication (Node5)
-
-     N_Discriminant_Specification =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => False,   --  unused
-        3 => True,    --  Expression (Node3)
-        4 => False,   --  unused
-        5 => True),   --  Discriminant_Type (Node5)
-
-     N_Index_Or_Discriminant_Constraint =>
-       (1 => True,    --  Constraints (List1)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Discriminant_Association =>
-       (1 => True,    --  Selector_Names (List1)
-        2 => False,   --  unused
-        3 => True,    --  Expression (Node3)
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Record_Definition =>
-       (1 => True,    --  Component_List (Node1)
-        2 => True,    --  Interface_List (List2)
-        3 => False,   --  unused
-        4 => True,    --  End_Label (Node4)
-        5 => False),  --  unused
-
-     N_Component_List =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Component_Items (List3)
-        4 => True,    --  Variant_Part (Node4)
-        5 => False),  --  unused
-
-     N_Component_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => False,   --  unused
-        3 => True,    --  Expression (Node3)
-        4 => True,    --  Component_Definition (Node4)
-        5 => False),  --  unused
-
-     N_Variant_Part =>
-       (1 => True,    --  Variants (List1)
-        2 => True,    --  Name (Node2)
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Variant =>
-       (1 => True,    --  Component_List (Node1)
-        2 => False,   --  Enclosing_Variant (Node2-Sem)
-        3 => False,   --  Present_Expr (Uint3-Sem)
-        4 => True,    --  Discrete_Choices (List4)
-        5 => False),  --  Dcheck_Function (Node5-Sem)
-
-     N_Others_Choice =>
-       (1 => False,   --  Others_Discrete_Choices (List1-Sem)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Access_To_Object_Definition =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => True),   --  Subtype_Indication (Node5)
-
-     N_Access_Function_Definition =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Parameter_Specifications (List3)
-        4 => True,    --  Result_Definition (Node4)
-        5 => False),  --  unused
-
-     N_Access_Procedure_Definition =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Parameter_Specifications (List3)
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Access_Definition =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Access_To_Subprogram_Definition (Node3)
-        4 => True,    --  Subtype_Mark (Node4)
-        5 => False),  --  unused
-
-     N_Incomplete_Type_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => True,    --  Discriminant_Specifications (List4)
-        5 => False),  --  unused
-
-     N_Explicit_Dereference =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Prefix (Node3)
-        4 => False,   --  Actual_Designated_Subtype (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Indexed_Component =>
-       (1 => True,    --  Expressions (List1)
-        2 => False,   --  unused
-        3 => True,    --  Prefix (Node3)
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Slice =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Prefix (Node3)
-        4 => True,    --  Discrete_Range (Node4)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Selected_Component =>
-       (1 => False,   --  unused
-        2 => True,    --  Selector_Name (Node2)
-        3 => True,    --  Prefix (Node3)
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Attribute_Reference =>
-       (1 => True,    --  Expressions (List1)
-        2 => True,    --  Attribute_Name (Name2)
-        3 => True,    --  Prefix (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Aggregate =>
-       (1 => True,    --  Expressions (List1)
-        2 => True,    --  Component_Associations (List2)
-        3 => False,   --  Aggregate_Bounds (Node3-Sem)
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Component_Association =>
-       (1 => True,    --  Choices (List1)
-        2 => False,   --  Loop_Actions (List2-Sem)
-        3 => True,    --  Expression (Node3)
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Extension_Aggregate =>
-       (1 => True,    --  Expressions (List1)
-        2 => True,    --  Component_Associations (List2)
-        3 => True,    --  Ancestor_Part (Node3)
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Null =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_And_Then =>
-       (1 => False,   --  Actions (List1-Sem)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Or_Else =>
-       (1 => False,   --  Actions (List1-Sem)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_In =>
-       (1 => False,   --  unused
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => True,    --  Alternatives (List4)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Not_In =>
-       (1 => False,   --  unused
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => True,    --  Alternatives (List4)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_And =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Or =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Xor =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Eq =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Ne =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Lt =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Le =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Gt =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Ge =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Add =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Subtract =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Concat =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Multiply =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Divide =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Mod =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Rem =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Expon =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Plus =>
-       (1 => True,    --  Chars (Name1)
-        2 => False,   --  unused
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Minus =>
-       (1 => True,    --  Chars (Name1)
-        2 => False,   --  unused
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Abs =>
-       (1 => True,    --  Chars (Name1)
-        2 => False,   --  unused
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Not =>
-       (1 => True,    --  Chars (Name1)
-        2 => False,   --  unused
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Type_Conversion =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Expression (Node3)
-        4 => True,    --  Subtype_Mark (Node4)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Qualified_Expression =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Expression (Node3)
-        4 => True,    --  Subtype_Mark (Node4)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Allocator =>
-       (1 => False,   --  Storage_Pool (Node1-Sem)
-        2 => False,   --  Procedure_To_Call (Node2-Sem)
-        3 => True,    --  Expression (Node3)
-        4 => False,   --  Coextensions (Elist4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Null_Statement =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Label =>
-       (1 => True,    --  Identifier (Node1)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Assignment_Statement =>
-       (1 => False,   --  unused
-        2 => True,    --  Name (Node2)
-        3 => True,    --  Expression (Node3)
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_If_Statement =>
-       (1 => True,    --  Condition (Node1)
-        2 => True,    --  Then_Statements (List2)
-        3 => True,    --  Elsif_Parts (List3)
-        4 => True,    --  Else_Statements (List4)
-        5 => True),   --  End_Span (Uint5)
-
-     N_Elsif_Part =>
-       (1 => True,    --  Condition (Node1)
-        2 => True,    --  Then_Statements (List2)
-        3 => False,   --  Condition_Actions (List3-Sem)
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Case_Statement =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Expression (Node3)
-        4 => True,    --  Alternatives (List4)
-        5 => True),   --  End_Span (Uint5)
-
-     N_Case_Statement_Alternative =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Statements (List3)
-        4 => True,    --  Discrete_Choices (List4)
-        5 => False),  --  unused
-
-     N_Loop_Statement =>
-       (1 => True,    --  Identifier (Node1)
-        2 => True,    --  Iteration_Scheme (Node2)
-        3 => True,    --  Statements (List3)
-        4 => True,    --  End_Label (Node4)
-        5 => False),  --  unused
-
-     N_Iteration_Scheme =>
-       (1 => True,    --  Condition (Node1)
-        2 => False,   --  unused
-        3 => False,   --  Condition_Actions (List3-Sem)
-        4 => True,    --  Loop_Parameter_Specification (Node4)
-        5 => False),  --  unused
-
-     N_Loop_Parameter_Specification =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => True,    --  Discrete_Subtype_Definition (Node4)
-        5 => False),  --  unused
-
-     N_Block_Statement =>
-       (1 => True,    --  Identifier (Node1)
-        2 => True,    --  Declarations (List2)
-        3 => False,   --  Activation_Chain_Entity (Node3-Sem)
-        4 => True,    --  Handled_Statement_Sequence (Node4)
-        5 => False),  --  unused
-
-     N_Exit_Statement =>
-       (1 => True,    --  Condition (Node1)
-        2 => True,    --  Name (Node2)
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Goto_Statement =>
-       (1 => False,   --  unused
-        2 => True,    --  Name (Node2)
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Subprogram_Declaration =>
-       (1 => True,    --  Specification (Node1)
-        2 => False,   --  unused
-        3 => False,   --  Body_To_Inline (Node3-Sem)
-        4 => False,   --  Parent_Spec (Node4-Sem)
-        5 => False),  --  Corresponding_Body (Node5-Sem)
-
-     N_Abstract_Subprogram_Declaration =>
-       (1 => True,    --  Specification (Node1)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Function_Specification =>
-       (1 => True,    --  Defining_Unit_Name (Node1)
-        2 => False,   --  Elaboration_Boolean (Node2-Sem)
-        3 => True,    --  Parameter_Specifications (List3)
-        4 => True,    --  Result_Definition (Node4)
-        5 => False),  --  Generic_Parent (Node5-Sem)
-
-     N_Procedure_Specification =>
-       (1 => True,    --  Defining_Unit_Name (Node1)
-        2 => False,   --  Elaboration_Boolean (Node2-Sem)
-        3 => True,    --  Parameter_Specifications (List3)
-        4 => False,   --  unused
-        5 => False),  --  Generic_Parent (Node5-Sem)
-
-     N_Designator =>
-       (1 => True,    --  Identifier (Node1)
-        2 => True,    --  Name (Node2)
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Defining_Program_Unit_Name =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => True,    --  Name (Node2)
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Operator_Symbol =>
-       (1 => True,    --  Chars (Name1)
-        2 => False,   --  unused
-        3 => True,    --  Strval (Str3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Defining_Operator_Symbol =>
-       (1 => True,    --  Chars (Name1)
-        2 => False,   --  Next_Entity (Node2-Sem)
-        3 => False,   --  Scope (Node3-Sem)
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Parameter_Specification =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => True,    --  Parameter_Type (Node2)
-        3 => True,    --  Expression (Node3)
-        4 => False,   --  unused
-        5 => False),  --  Default_Expression (Node5-Sem)
-
-     N_Subprogram_Body =>
-       (1 => True,    --  Specification (Node1)
-        2 => True,    --  Declarations (List2)
-        3 => False,   --  Activation_Chain_Entity (Node3-Sem)
-        4 => True,    --  Handled_Statement_Sequence (Node4)
-        5 => False),  --  Corresponding_Spec (Node5-Sem)
-
-     N_Procedure_Call_Statement =>
-       (1 => False,   --  Controlling_Argument (Node1-Sem)
-        2 => True,    --  Name (Node2)
-        3 => True,    --  Parameter_Associations (List3)
-        4 => False,   --  First_Named_Actual (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Function_Call =>
-       (1 => False,   --  Controlling_Argument (Node1-Sem)
-        2 => True,    --  Name (Node2)
-        3 => True,    --  Parameter_Associations (List3)
-        4 => False,   --  First_Named_Actual (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Parameter_Association =>
-       (1 => False,   --  unused
-        2 => True,    --  Selector_Name (Node2)
-        3 => True,    --  Explicit_Actual_Parameter (Node3)
-        4 => False,   --  Next_Named_Actual (Node4-Sem)
-        5 => False),  --  unused
-
-     N_Return_Statement =>
-       (1 => False,   --  Storage_Pool (Node1-Sem)
-        2 => False,   --  Procedure_To_Call (Node2-Sem)
-        3 => True,    --  Expression (Node3)
-        4 => False,   --  unused
-        5 => False),  --  Return_Statement_Entity (Node5-Sem)
-
-     N_Extended_Return_Statement =>
-       (1 => False,   --  Storage_Pool (Node1-Sem)
-        2 => False,   --  Procedure_To_Call (Node2-Sem)
-        3 => True,    --  Return_Object_Declarations (List3)
-        4 => True,    --  Handled_Statement_Sequence (Node4)
-        5 => False),  --  Return_Statement_Entity (Node5-Sem)
-
-     N_Package_Declaration =>
-       (1 => True,    --  Specification (Node1)
-        2 => False,   --  unused
-        3 => False,   --  Activation_Chain_Entity (Node3-Sem)
-        4 => False,   --  Parent_Spec (Node4-Sem)
-        5 => False),  --  Corresponding_Body (Node5-Sem)
-
-     N_Package_Specification =>
-       (1 => True,    --  Defining_Unit_Name (Node1)
-        2 => True,    --  Visible_Declarations (List2)
-        3 => True,    --  Private_Declarations (List3)
-        4 => True,    --  End_Label (Node4)
-        5 => False),  --  Generic_Parent (Node5-Sem)
-
-     N_Package_Body =>
-       (1 => True,    --  Defining_Unit_Name (Node1)
-        2 => True,    --  Declarations (List2)
-        3 => False,   --  unused
-        4 => True,    --  Handled_Statement_Sequence (Node4)
-        5 => False),  --  Corresponding_Spec (Node5-Sem)
-
-     N_Private_Type_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => True,    --  Discriminant_Specifications (List4)
-        5 => False),  --  unused
-
-     N_Private_Extension_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => True,    --  Interface_List (List2)
-        3 => False,   --  unused
-        4 => True,    --  Discriminant_Specifications (List4)
-        5 => True),   --  Subtype_Indication (Node5)
-
-     N_Use_Package_Clause =>
-       (1 => False,   --  unused
-        2 => True,    --  Names (List2)
-        3 => False,   --  Next_Use_Clause (Node3-Sem)
-        4 => False,   --  Hidden_By_Use_Clause (Elist4-Sem)
-        5 => False),  --  unused
-
-     N_Use_Type_Clause =>
-       (1 => False,   --  unused
-        2 => True,    --  Subtype_Marks (List2)
-        3 => False,   --  Next_Use_Clause (Node3-Sem)
-        4 => False,   --  Hidden_By_Use_Clause (Elist4-Sem)
-        5 => False),  --  unused
-
-     N_Object_Renaming_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => True,    --  Name (Node2)
-        3 => True,    --  Access_Definition (Node3)
-        4 => True,    --  Subtype_Mark (Node4)
-        5 => False),  --  Corresponding_Generic_Association (Node5-Sem)
-
-     N_Exception_Renaming_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => True,    --  Name (Node2)
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Package_Renaming_Declaration =>
-       (1 => True,    --  Defining_Unit_Name (Node1)
-        2 => True,    --  Name (Node2)
-        3 => False,   --  unused
-        4 => False,   --  Parent_Spec (Node4-Sem)
-        5 => False),  --  unused
-
-     N_Subprogram_Renaming_Declaration =>
-       (1 => True,    --  Specification (Node1)
-        2 => True,    --  Name (Node2)
-        3 => False,   --  Corresponding_Formal_Spec (Node3-Sem)
-        4 => False,   --  Parent_Spec (Node4-Sem)
-        5 => False),  --  Corresponding_Spec (Node5-Sem)
-
-     N_Generic_Package_Renaming_Declaration =>
-       (1 => True,    --  Defining_Unit_Name (Node1)
-        2 => True,    --  Name (Node2)
-        3 => False,   --  unused
-        4 => False,   --  Parent_Spec (Node4-Sem)
-        5 => False),  --  unused
-
-     N_Generic_Procedure_Renaming_Declaration =>
-       (1 => True,    --  Defining_Unit_Name (Node1)
-        2 => True,    --  Name (Node2)
-        3 => False,   --  unused
-        4 => False,   --  Parent_Spec (Node4-Sem)
-        5 => False),  --  unused
-
-     N_Generic_Function_Renaming_Declaration =>
-       (1 => True,    --  Defining_Unit_Name (Node1)
-        2 => True,    --  Name (Node2)
-        3 => False,   --  unused
-        4 => False,   --  Parent_Spec (Node4-Sem)
-        5 => False),  --  unused
-
-     N_Task_Type_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => True,    --  Interface_List (List2)
-        3 => True,    --  Task_Definition (Node3)
-        4 => True,    --  Discriminant_Specifications (List4)
-        5 => False),  --  Corresponding_Body (Node5-Sem)
-
-     N_Single_Task_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => True,    --  Interface_List (List2)
-        3 => True,    --  Task_Definition (Node3)
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Task_Definition =>
-       (1 => False,   --  unused
-        2 => True,    --  Visible_Declarations (List2)
-        3 => True,    --  Private_Declarations (List3)
-        4 => True,    --  End_Label (Node4)
-        5 => False),  --  unused
-
-     N_Task_Body =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => True,    --  Declarations (List2)
-        3 => False,   --  Activation_Chain_Entity (Node3-Sem)
-        4 => True,    --  Handled_Statement_Sequence (Node4)
-        5 => False),  --  Corresponding_Spec (Node5-Sem)
-
-     N_Protected_Type_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => True,    --  Interface_List (List2)
-        3 => True,    --  Protected_Definition (Node3)
-        4 => True,    --  Discriminant_Specifications (List4)
-        5 => False),  --  Corresponding_Body (Node5-Sem)
-
-     N_Single_Protected_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => True,    --  Interface_List (List2)
-        3 => True,    --  Protected_Definition (Node3)
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Protected_Definition =>
-       (1 => False,   --  unused
-        2 => True,    --  Visible_Declarations (List2)
-        3 => True,    --  Private_Declarations (List3)
-        4 => True,    --  End_Label (Node4)
-        5 => False),  --  unused
-
-     N_Protected_Body =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => True,    --  Declarations (List2)
-        3 => False,   --  unused
-        4 => True,    --  End_Label (Node4)
-        5 => False),  --  Corresponding_Spec (Node5-Sem)
-
-     N_Entry_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => False,   --  unused
-        3 => True,    --  Parameter_Specifications (List3)
-        4 => True,    --  Discrete_Subtype_Definition (Node4)
-        5 => False),  --  Corresponding_Body (Node5-Sem)
-
-     N_Accept_Statement =>
-       (1 => True,    --  Entry_Direct_Name (Node1)
-        2 => True,    --  Declarations (List2)
-        3 => True,    --  Parameter_Specifications (List3)
-        4 => True,    --  Handled_Statement_Sequence (Node4)
-        5 => True),   --  Entry_Index (Node5)
-
-     N_Entry_Body =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => True,    --  Declarations (List2)
-        3 => False,   --  Activation_Chain_Entity (Node3-Sem)
-        4 => True,    --  Handled_Statement_Sequence (Node4)
-        5 => True),   --  Entry_Body_Formal_Part (Node5)
-
-     N_Entry_Body_Formal_Part =>
-       (1 => True,    --  Condition (Node1)
-        2 => False,   --  unused
-        3 => True,    --  Parameter_Specifications (List3)
-        4 => True,    --  Entry_Index_Specification (Node4)
-        5 => False),  --  unused
-
-     N_Entry_Index_Specification =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => True,    --  Discrete_Subtype_Definition (Node4)
-        5 => False),  --  unused
-
-     N_Entry_Call_Statement =>
-       (1 => False,   --  unused
-        2 => True,    --  Name (Node2)
-        3 => True,    --  Parameter_Associations (List3)
-        4 => False,   --  First_Named_Actual (Node4-Sem)
-        5 => False),  --  unused
-
-     N_Requeue_Statement =>
-       (1 => False,   --  unused
-        2 => True,    --  Name (Node2)
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Delay_Until_Statement =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Expression (Node3)
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Delay_Relative_Statement =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Expression (Node3)
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Selective_Accept =>
-       (1 => True,    --  Select_Alternatives (List1)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => True,    --  Else_Statements (List4)
-        5 => False),  --  unused
-
-     N_Accept_Alternative =>
-       (1 => True,    --  Condition (Node1)
-        2 => True,    --  Accept_Statement (Node2)
-        3 => True,    --  Statements (List3)
-        4 => True,    --  Pragmas_Before (List4)
-        5 => False),  --  Accept_Handler_Records (List5-Sem)
-
-     N_Delay_Alternative =>
-       (1 => True,    --  Condition (Node1)
-        2 => True,    --  Delay_Statement (Node2)
-        3 => True,    --  Statements (List3)
-        4 => True,    --  Pragmas_Before (List4)
-        5 => False),  --  unused
-
-     N_Terminate_Alternative =>
-       (1 => True,    --  Condition (Node1)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => True,    --  Pragmas_Before (List4)
-        5 => True),   --  Pragmas_After (List5)
-
-     N_Timed_Entry_Call =>
-       (1 => True,    --  Entry_Call_Alternative (Node1)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => True,    --  Delay_Alternative (Node4)
-        5 => False),  --  unused
-
-     N_Entry_Call_Alternative =>
-       (1 => True,    --  Entry_Call_Statement (Node1)
-        2 => False,   --  unused
-        3 => True,    --  Statements (List3)
-        4 => True,    --  Pragmas_Before (List4)
-        5 => False),  --  unused
-
-     N_Conditional_Entry_Call =>
-       (1 => True,    --  Entry_Call_Alternative (Node1)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => True,    --  Else_Statements (List4)
-        5 => False),  --  unused
-
-     N_Asynchronous_Select =>
-       (1 => True,    --  Triggering_Alternative (Node1)
-        2 => True,    --  Abortable_Part (Node2)
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Triggering_Alternative =>
-       (1 => True,    --  Triggering_Statement (Node1)
-        2 => False,   --  unused
-        3 => True,    --  Statements (List3)
-        4 => True,    --  Pragmas_Before (List4)
-        5 => False),  --  unused
-
-     N_Abortable_Part =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Statements (List3)
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Abort_Statement =>
-       (1 => False,   --  unused
-        2 => True,    --  Names (List2)
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Compilation_Unit =>
-       (1 => True,    --  Context_Items (List1)
-        2 => True,    --  Unit (Node2)
-        3 => False,   --  First_Inlined_Subprogram (Node3-Sem)
-        4 => False,   --  Library_Unit (Node4-Sem)
-        5 => True),   --  Aux_Decls_Node (Node5)
-
-     N_Compilation_Unit_Aux =>
-       (1 => True,    --  Actions (List1)
-        2 => True,    --  Declarations (List2)
-        3 => False,   --  unused
-        4 => True,    --  Config_Pragmas (List4)
-        5 => True),   --  Pragmas_After (List5)
-
-     N_With_Clause =>
-       (1 => False,   --  unused
-        2 => True,    --  Name (Node2)
-        3 => False,   --  unused
-        4 => False,   --  Library_Unit (Node4-Sem)
-        5 => False),  --  Corresponding_Spec (Node5-Sem)
-
-     N_Subprogram_Body_Stub =>
-       (1 => True,    --  Specification (Node1)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  Library_Unit (Node4-Sem)
-        5 => False),  --  Corresponding_Body (Node5-Sem)
-
-     N_Package_Body_Stub =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  Library_Unit (Node4-Sem)
-        5 => False),  --  Corresponding_Body (Node5-Sem)
-
-     N_Task_Body_Stub =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  Library_Unit (Node4-Sem)
-        5 => False),  --  Corresponding_Body (Node5-Sem)
-
-     N_Protected_Body_Stub =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  Library_Unit (Node4-Sem)
-        5 => False),  --  Corresponding_Body (Node5-Sem)
-
-     N_Subunit =>
-       (1 => True,    --  Proper_Body (Node1)
-        2 => True,    --  Name (Node2)
-        3 => False,   --  Corresponding_Stub (Node3-Sem)
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Exception_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => False,   --  unused
-        3 => False,   --  Expression (Node3-Sem)
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Handled_Sequence_Of_Statements =>
-       (1 => True,    --  At_End_Proc (Node1)
-        2 => False,   --  First_Real_Statement (Node2-Sem)
-        3 => True,    --  Statements (List3)
-        4 => True,    --  End_Label (Node4)
-        5 => True),   --  Exception_Handlers (List5)
-
-     N_Exception_Handler =>
-       (1 => False,   --  Local_Raise_Statements (Elist1)
-        2 => True,    --  Choice_Parameter (Node2)
-        3 => True,    --  Statements (List3)
-        4 => True,    --  Exception_Choices (List4)
-        5 => False),  --  Exception_Label (Node5)
-
-     N_Raise_Statement =>
-       (1 => False,   --  unused
-        2 => True,    --  Name (Node2)
-        3 => True,    --  Expression (Node3)
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Generic_Subprogram_Declaration =>
-       (1 => True,    --  Specification (Node1)
-        2 => True,    --  Generic_Formal_Declarations (List2)
-        3 => False,   --  unused
-        4 => False,   --  Parent_Spec (Node4-Sem)
-        5 => False),  --  Corresponding_Body (Node5-Sem)
-
-     N_Generic_Package_Declaration =>
-       (1 => True,    --  Specification (Node1)
-        2 => True,    --  Generic_Formal_Declarations (List2)
-        3 => False,   --  Activation_Chain_Entity (Node3-Sem)
-        4 => False,   --  Parent_Spec (Node4-Sem)
-        5 => False),  --  Corresponding_Body (Node5-Sem)
-
-     N_Package_Instantiation =>
-       (1 => True,    --  Defining_Unit_Name (Node1)
-        2 => True,    --  Name (Node2)
-        3 => True,    --  Generic_Associations (List3)
-        4 => False,   --  Parent_Spec (Node4-Sem)
-        5 => False),  --  Instance_Spec (Node5-Sem)
-
-     N_Procedure_Instantiation =>
-       (1 => True,    --  Defining_Unit_Name (Node1)
-        2 => True,    --  Name (Node2)
-        3 => True,    --  Generic_Associations (List3)
-        4 => False,   --  Parent_Spec (Node4-Sem)
-        5 => False),  --  Instance_Spec (Node5-Sem)
-
-     N_Function_Instantiation =>
-       (1 => True,    --  Defining_Unit_Name (Node1)
-        2 => True,    --  Name (Node2)
-        3 => True,    --  Generic_Associations (List3)
-        4 => False,   --  Parent_Spec (Node4-Sem)
-        5 => False),  --  Instance_Spec (Node5-Sem)
-
-     N_Generic_Association =>
-       (1 => True,    --  Explicit_Generic_Actual_Parameter (Node1)
-        2 => True,    --  Selector_Name (Node2)
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Formal_Object_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => False,   --  unused
-        3 => True,    --  Access_Definition (Node3)
-        4 => True,    --  Subtype_Mark (Node4)
-        5 => True),   --  Default_Expression (Node5)
-
-     N_Formal_Type_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => False,   --  unused
-        3 => True,    --  Formal_Type_Definition (Node3)
-        4 => True,    --  Discriminant_Specifications (List4)
-        5 => False),  --  unused
-
-     N_Formal_Private_Type_Definition =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Formal_Derived_Type_Definition =>
-       (1 => False,   --  unused
-        2 => True,    --  Interface_List (List2)
-        3 => False,   --  unused
-        4 => True,    --  Subtype_Mark (Node4)
-        5 => False),  --  unused
-
-     N_Formal_Discrete_Type_Definition =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Formal_Signed_Integer_Type_Definition =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Formal_Modular_Type_Definition =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Formal_Floating_Point_Definition =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Formal_Ordinary_Fixed_Point_Definition =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Formal_Decimal_Fixed_Point_Definition =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Formal_Concrete_Subprogram_Declaration =>
-       (1 => True,    --  Specification (Node1)
-        2 => True,    --  Default_Name (Node2)
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Formal_Abstract_Subprogram_Declaration =>
-       (1 => True,    --  Specification (Node1)
-        2 => True,    --  Default_Name (Node2)
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Formal_Package_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => True,    --  Name (Node2)
-        3 => True,    --  Generic_Associations (List3)
-        4 => False,   --  unused
-        5 => False),  --  Instance_Spec (Node5-Sem)
-
-     N_Attribute_Definition_Clause =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Name (Node2)
-        3 => True,    --  Expression (Node3)
-        4 => False,   --  unused
-        5 => False),  --  Next_Rep_Item (Node5-Sem)
-
-     N_Enumeration_Representation_Clause =>
-       (1 => True,    --  Identifier (Node1)
-        2 => False,   --  unused
-        3 => True,    --  Array_Aggregate (Node3)
-        4 => False,   --  unused
-        5 => False),  --  Next_Rep_Item (Node5-Sem)
-
-     N_Record_Representation_Clause =>
-       (1 => True,    --  Identifier (Node1)
-        2 => True,    --  Mod_Clause (Node2)
-        3 => True,    --  Component_Clauses (List3)
-        4 => False,   --  unused
-        5 => False),  --  Next_Rep_Item (Node5-Sem)
-
-     N_Component_Clause =>
-       (1 => True,    --  Component_Name (Node1)
-        2 => True,    --  Position (Node2)
-        3 => True,    --  First_Bit (Node3)
-        4 => True,    --  Last_Bit (Node4)
-        5 => False),  --  unused
-
-     N_Code_Statement =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Expression (Node3)
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Op_Rotate_Left =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Rotate_Right =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Shift_Left =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Shift_Right_Arithmetic =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Op_Shift_Right =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Left_Opnd (Node2)
-        3 => True,    --  Right_Opnd (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Delta_Constraint =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Delta_Expression (Node3)
-        4 => True,    --  Range_Constraint (Node4)
-        5 => False),  --  unused
-
-     N_At_Clause =>
-       (1 => True,    --  Identifier (Node1)
-        2 => False,   --  unused
-        3 => True,    --  Expression (Node3)
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Mod_Clause =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Expression (Node3)
-        4 => True,    --  Pragmas_Before (List4)
-        5 => False),  --  unused
-
-     N_Conditional_Expression =>
-       (1 => True,    --  Expressions (List1)
-        2 => False,   --  Then_Actions (List2-Sem)
-        3 => False,   --  Else_Actions (List3-Sem)
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Expanded_Name =>
-       (1 => True,    --  Chars (Name1)
-        2 => True,    --  Selector_Name (Node2)
-        3 => True,    --  Prefix (Node3)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Free_Statement =>
-       (1 => False,   --  Storage_Pool (Node1-Sem)
-        2 => False,   --  Procedure_To_Call (Node2-Sem)
-        3 => True,    --  Expression (Node3)
-        4 => False,   --  Actual_Designated_Subtype (Node4-Sem)
-        5 => False),  --  unused
-
-     N_Freeze_Entity =>
-       (1 => True,    --  Actions (List1)
-        2 => False,   --  Access_Types_To_Process (Elist2-Sem)
-        3 => False,   --  TSS_Elist (Elist3-Sem)
-        4 => False,   --  Entity (Node4-Sem)
-        5 => False),  --  First_Subtype_Link (Node5-Sem)
-
-     N_Implicit_Label_Declaration =>
-       (1 => True,    --  Defining_Identifier (Node1)
-        2 => False,   --  Label_Construct (Node2-Sem)
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Itype_Reference =>
-       (1 => False,   --  Itype (Node1-Sem)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Raise_Constraint_Error =>
-       (1 => True,    --  Condition (Node1)
-        2 => False,   --  unused
-        3 => True,    --  Reason (Uint3)
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Raise_Program_Error =>
-       (1 => True,    --  Condition (Node1)
-        2 => False,   --  unused
-        3 => True,    --  Reason (Uint3)
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Raise_Storage_Error =>
-       (1 => True,    --  Condition (Node1)
-        2 => False,   --  unused
-        3 => True,    --  Reason (Uint3)
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Push_Constraint_Error_Label =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Push_Program_Error_Label =>
-       (1 => False,   --  Exception_Label
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  Exception_Label
-
-     N_Push_Storage_Error_Label =>
-       (1 => False,   --  Exception_Label
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  Exception_Label
-
-     N_Pop_Constraint_Error_Label =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Pop_Program_Error_Label =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Pop_Storage_Error_Label =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Reference =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Prefix (Node3)
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Subprogram_Info =>
-       (1 => True,    --  Identifier (Node1)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Unchecked_Expression =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Expression (Node3)
-        4 => False,   --  unused
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Unchecked_Type_Conversion =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => True,    --  Expression (Node3)
-        4 => True,    --  Subtype_Mark (Node4)
-        5 => False),  --  Etype (Node5-Sem)
-
-     N_Validate_Unchecked_Conversion =>
-       (1 => False,   --  Source_Type (Node1-Sem)
-        2 => False,   --  Target_Type (Node2-Sem)
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-   --  End of inserted output from makeisf program
-
-   --  Entries for SCIL nodes
-
-     N_SCIL_Dispatch_Table_Object_Init =>
-       (1 => False,   --  SCIL_Related_Node (Node1-Sem)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  SCIL_Entity (Node4-Sem)
-        5 => False),  --  unused
-
-     N_SCIL_Dispatch_Table_Tag_Init =>
-       (1 => False,   --  SCIL_Related_Node (Node1-Sem)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  SCIL_Entity (Node4-Sem)
-        5 => False),  --  unused
-
-     N_SCIL_Dispatching_Call =>
-       (1 => False,   --  SCIL_Related_Node (Node1-Sem)
-        2 => False,   --  SCIL_Target_Prim (Node2-Sem)
-        3 => False,   --  unused
-        4 => False,   --  SCIL_Entity (Node4-Sem)
-        5 => False),  --  SCIL_Controlling_Tag (Node5-Sem)
-
-     N_SCIL_Membership_Test =>
-       (1 => False,   --  SCIL_Related_Node (Node1-Sem)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  SCIL_Entity (Node4-Sem)
-        5 => False),  --  SCIL_Tag_Value (Node5-Sem)
-
-     N_SCIL_Tag_Init =>
-       (1 => False,   --  SCIL_Related_Node (Node1-Sem)
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  SCIL_Entity (Node4-Sem)
-        5 => False),  --  unused
-
-   --  Entries for Empty, Error and Unused. Even thought these have a Chars
-   --  field for debugging purposes, they are not really syntactic fields, so
-   --  we mark all fields as unused.
-
-     N_Empty =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Error =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Unused_At_Start =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False),  --  unused
-
-     N_Unused_At_End =>
-       (1 => False,   --  unused
-        2 => False,   --  unused
-        3 => False,   --  unused
-        4 => False,   --  unused
-        5 => False)); --  unused
-
-   --------------------
-   -- Inline Pragmas --
-   --------------------
-
-   pragma Inline (ABE_Is_Certain);
-   pragma Inline (Abort_Present);
-   pragma Inline (Abortable_Part);
-   pragma Inline (Abstract_Present);
-   pragma Inline (Accept_Handler_Records);
-   pragma Inline (Accept_Statement);
-   pragma Inline (Access_Definition);
-   pragma Inline (Access_To_Subprogram_Definition);
-   pragma Inline (Access_Types_To_Process);
-   pragma Inline (Actions);
-   pragma Inline (Activation_Chain_Entity);
-   pragma Inline (Acts_As_Spec);
-   pragma Inline (Actual_Designated_Subtype);
-   pragma Inline (Address_Warning_Posted);
-   pragma Inline (Aggregate_Bounds);
-   pragma Inline (Aliased_Present);
-   pragma Inline (All_Others);
-   pragma Inline (All_Present);
-   pragma Inline (Alternatives);
-   pragma Inline (Ancestor_Part);
-   pragma Inline (Array_Aggregate);
-   pragma Inline (Assignment_OK);
-   pragma Inline (Associated_Node);
-   pragma Inline (At_End_Proc);
-   pragma Inline (Attribute_Name);
-   pragma Inline (Aux_Decls_Node);
-   pragma Inline (Backwards_OK);
-   pragma Inline (Bad_Is_Detected);
-   pragma Inline (Body_To_Inline);
-   pragma Inline (Body_Required);
-   pragma Inline (By_Ref);
-   pragma Inline (Box_Present);
-   pragma Inline (Char_Literal_Value);
-   pragma Inline (Chars);
-   pragma Inline (Check_Address_Alignment);
-   pragma Inline (Choice_Parameter);
-   pragma Inline (Choices);
-   pragma Inline (Coextensions);
-   pragma Inline (Comes_From_Extended_Return_Statement);
-   pragma Inline (Compile_Time_Known_Aggregate);
-   pragma Inline (Component_Associations);
-   pragma Inline (Component_Clauses);
-   pragma Inline (Component_Definition);
-   pragma Inline (Component_Items);
-   pragma Inline (Component_List);
-   pragma Inline (Component_Name);
-   pragma Inline (Componentwise_Assignment);
-   pragma Inline (Condition);
-   pragma Inline (Condition_Actions);
-   pragma Inline (Config_Pragmas);
-   pragma Inline (Constant_Present);
-   pragma Inline (Constraint);
-   pragma Inline (Constraints);
-   pragma Inline (Context_Installed);
-   pragma Inline (Context_Items);
-   pragma Inline (Context_Pending);
-   pragma Inline (Controlling_Argument);
-   pragma Inline (Conversion_OK);
-   pragma Inline (Corresponding_Body);
-   pragma Inline (Corresponding_Formal_Spec);
-   pragma Inline (Corresponding_Generic_Association);
-   pragma Inline (Corresponding_Integer_Value);
-   pragma Inline (Corresponding_Spec);
-   pragma Inline (Corresponding_Stub);
-   pragma Inline (Dcheck_Function);
-   pragma Inline (Debug_Statement);
-   pragma Inline (Declarations);
-   pragma Inline (Default_Expression);
-   pragma Inline (Default_Name);
-   pragma Inline (Defining_Identifier);
-   pragma Inline (Defining_Unit_Name);
-   pragma Inline (Delay_Alternative);
-   pragma Inline (Delay_Statement);
-   pragma Inline (Delta_Expression);
-   pragma Inline (Digits_Expression);
-   pragma Inline (Discr_Check_Funcs_Built);
-   pragma Inline (Discrete_Choices);
-   pragma Inline (Discrete_Range);
-   pragma Inline (Discrete_Subtype_Definition);
-   pragma Inline (Discrete_Subtype_Definitions);
-   pragma Inline (Discriminant_Specifications);
-   pragma Inline (Discriminant_Type);
-   pragma Inline (Do_Accessibility_Check);
-   pragma Inline (Do_Discriminant_Check);
-   pragma Inline (Do_Length_Check);
-   pragma Inline (Do_Division_Check);
-   pragma Inline (Do_Overflow_Check);
-   pragma Inline (Do_Range_Check);
-   pragma Inline (Do_Storage_Check);
-   pragma Inline (Do_Tag_Check);
-   pragma Inline (Elaborate_Present);
-   pragma Inline (Elaborate_All_Desirable);
-   pragma Inline (Elaborate_All_Present);
-   pragma Inline (Elaborate_Desirable);
-   pragma Inline (Elaboration_Boolean);
-   pragma Inline (Else_Actions);
-   pragma Inline (Else_Statements);
-   pragma Inline (Elsif_Parts);
-   pragma Inline (Enclosing_Variant);
-   pragma Inline (End_Label);
-   pragma Inline (End_Span);
-   pragma Inline (Entity);
-   pragma Inline (Entity_Or_Associated_Node);
-   pragma Inline (Entry_Body_Formal_Part);
-   pragma Inline (Entry_Call_Alternative);
-   pragma Inline (Entry_Call_Statement);
-   pragma Inline (Entry_Direct_Name);
-   pragma Inline (Entry_Index);
-   pragma Inline (Entry_Index_Specification);
-   pragma Inline (Etype);
-   pragma Inline (Exception_Choices);
-   pragma Inline (Exception_Handlers);
-   pragma Inline (Exception_Junk);
-   pragma Inline (Exception_Label);
-   pragma Inline (Expansion_Delayed);
-   pragma Inline (Explicit_Actual_Parameter);
-   pragma Inline (Explicit_Generic_Actual_Parameter);
-   pragma Inline (Expression);
-   pragma Inline (Expressions);
-   pragma Inline (First_Bit);
-   pragma Inline (First_Inlined_Subprogram);
-   pragma Inline (First_Name);
-   pragma Inline (First_Named_Actual);
-   pragma Inline (First_Real_Statement);
-   pragma Inline (First_Subtype_Link);
-   pragma Inline (Float_Truncate);
-   pragma Inline (Formal_Type_Definition);
-   pragma Inline (Forwards_OK);
-   pragma Inline (From_At_End);
-   pragma Inline (From_At_Mod);
-   pragma Inline (From_Default);
-   pragma Inline (Generic_Associations);
-   pragma Inline (Generic_Formal_Declarations);
-   pragma Inline (Generic_Parent);
-   pragma Inline (Generic_Parent_Type);
-   pragma Inline (Handled_Statement_Sequence);
-   pragma Inline (Handler_List_Entry);
-   pragma Inline (Has_Created_Identifier);
-   pragma Inline (Has_Dynamic_Length_Check);
-   pragma Inline (Has_Dynamic_Range_Check);
-   pragma Inline (Has_Init_Expression);
-   pragma Inline (Has_Local_Raise);
-   pragma Inline (Has_Self_Reference);
-   pragma Inline (Has_No_Elaboration_Code);
-   pragma Inline (Has_Priority_Pragma);
-   pragma Inline (Has_Private_View);
-   pragma Inline (Has_Relative_Deadline_Pragma);
-   pragma Inline (Has_Storage_Size_Pragma);
-   pragma Inline (Has_Task_Info_Pragma);
-   pragma Inline (Has_Task_Name_Pragma);
-   pragma Inline (Has_Wide_Character);
-   pragma Inline (Has_Wide_Wide_Character);
-   pragma Inline (Hidden_By_Use_Clause);
-   pragma Inline (High_Bound);
-   pragma Inline (Identifier);
-   pragma Inline (Implicit_With);
-   pragma Inline (Interface_List);
-   pragma Inline (Interface_Present);
-   pragma Inline (Includes_Infinities);
-   pragma Inline (In_Present);
-   pragma Inline (Instance_Spec);
-   pragma Inline (Intval);
-   pragma Inline (Is_Accessibility_Actual);
-   pragma Inline (Is_Asynchronous_Call_Block);
-   pragma Inline (Is_Component_Left_Opnd);
-   pragma Inline (Is_Component_Right_Opnd);
-   pragma Inline (Is_Controlling_Actual);
-   pragma Inline (Is_Dynamic_Coextension);
-   pragma Inline (Is_Elsif);
-   pragma Inline (Is_Entry_Barrier_Function);
-   pragma Inline (Is_Expanded_Build_In_Place_Call);
-   pragma Inline (Is_Folded_In_Parser);
-   pragma Inline (Is_In_Discriminant_Check);
-   pragma Inline (Is_Machine_Number);
-   pragma Inline (Is_Null_Loop);
-   pragma Inline (Is_Overloaded);
-   pragma Inline (Is_Power_Of_2_For_Shift);
-   pragma Inline (Is_Protected_Subprogram_Body);
-   pragma Inline (Is_Static_Coextension);
-   pragma Inline (Is_Static_Expression);
-   pragma Inline (Is_Subprogram_Descriptor);
-   pragma Inline (Is_Task_Allocation_Block);
-   pragma Inline (Is_Task_Master);
-   pragma Inline (Iteration_Scheme);
-   pragma Inline (Itype);
-   pragma Inline (Kill_Range_Check);
-   pragma Inline (Last_Bit);
-   pragma Inline (Last_Name);
-   pragma Inline (Library_Unit);
-   pragma Inline (Label_Construct);
-   pragma Inline (Left_Opnd);
-   pragma Inline (Limited_View_Installed);
-   pragma Inline (Limited_Present);
-   pragma Inline (Literals);
-   pragma Inline (Local_Raise_Not_OK);
-   pragma Inline (Local_Raise_Statements);
-   pragma Inline (Loop_Actions);
-   pragma Inline (Loop_Parameter_Specification);
-   pragma Inline (Low_Bound);
-   pragma Inline (Mod_Clause);
-   pragma Inline (More_Ids);
-   pragma Inline (Must_Be_Byte_Aligned);
-   pragma Inline (Must_Not_Freeze);
-   pragma Inline (Must_Not_Override);
-   pragma Inline (Must_Override);
-   pragma Inline (Name);
-   pragma Inline (Names);
-   pragma Inline (Next_Entity);
-   pragma Inline (Next_Implicit_With);
-   pragma Inline (Next_Named_Actual);
-   pragma Inline (Next_Pragma);
-   pragma Inline (Next_Rep_Item);
-   pragma Inline (Next_Use_Clause);
-   pragma Inline (No_Ctrl_Actions);
-   pragma Inline (No_Elaboration_Check);
-   pragma Inline (No_Entities_Ref_In_Spec);
-   pragma Inline (No_Initialization);
-   pragma Inline (No_Truncation);
-   pragma Inline (Null_Present);
-   pragma Inline (Null_Exclusion_Present);
-   pragma Inline (Null_Exclusion_In_Return_Present);
-   pragma Inline (Null_Record_Present);
-   pragma Inline (Object_Definition);
-   pragma Inline (Original_Discriminant);
-   pragma Inline (Original_Entity);
-   pragma Inline (Others_Discrete_Choices);
-   pragma Inline (Out_Present);
-   pragma Inline (Parameter_Associations);
-   pragma Inline (Parameter_Specifications);
-   pragma Inline (Parameter_List_Truncated);
-   pragma Inline (Parameter_Type);
-   pragma Inline (Parent_Spec);
-   pragma Inline (Position);
-   pragma Inline (Pragma_Argument_Associations);
-   pragma Inline (Pragma_Enabled);
-   pragma Inline (Pragma_Identifier);
-   pragma Inline (Pragmas_After);
-   pragma Inline (Pragmas_Before);
-   pragma Inline (Prefix);
-   pragma Inline (Present_Expr);
-   pragma Inline (Prev_Ids);
-   pragma Inline (Print_In_Hex);
-   pragma Inline (Private_Declarations);
-   pragma Inline (Private_Present);
-   pragma Inline (Procedure_To_Call);
-   pragma Inline (Proper_Body);
-   pragma Inline (Protected_Definition);
-   pragma Inline (Protected_Present);
-   pragma Inline (Raises_Constraint_Error);
-   pragma Inline (Range_Constraint);
-   pragma Inline (Range_Expression);
-   pragma Inline (Real_Range_Specification);
-   pragma Inline (Realval);
-   pragma Inline (Reason);
-   pragma Inline (Record_Extension_Part);
-   pragma Inline (Redundant_Use);
-   pragma Inline (Renaming_Exception);
-   pragma Inline (Result_Definition);
-   pragma Inline (Return_Object_Declarations);
-   pragma Inline (Return_Statement_Entity);
-   pragma Inline (Reverse_Present);
-   pragma Inline (Right_Opnd);
-   pragma Inline (Rounded_Result);
-   pragma Inline (SCIL_Controlling_Tag);
-   pragma Inline (SCIL_Entity);
-   pragma Inline (SCIL_Related_Node);
-   pragma Inline (SCIL_Tag_Value);
-   pragma Inline (SCIL_Target_Prim);
-   pragma Inline (Scope);
-   pragma Inline (Select_Alternatives);
-   pragma Inline (Selector_Name);
-   pragma Inline (Selector_Names);
-   pragma Inline (Shift_Count_OK);
-   pragma Inline (Source_Type);
-   pragma Inline (Specification);
-   pragma Inline (Statements);
-   pragma Inline (Static_Processing_OK);
-   pragma Inline (Storage_Pool);
-   pragma Inline (Strval);
-   pragma Inline (Subtype_Indication);
-   pragma Inline (Subtype_Mark);
-   pragma Inline (Subtype_Marks);
-   pragma Inline (Suppress_Loop_Warnings);
-   pragma Inline (Synchronized_Present);
-   pragma Inline (Tagged_Present);
-   pragma Inline (Target_Type);
-   pragma Inline (Task_Definition);
-   pragma Inline (Task_Present);
-   pragma Inline (Then_Actions);
-   pragma Inline (Then_Statements);
-   pragma Inline (Triggering_Alternative);
-   pragma Inline (Triggering_Statement);
-   pragma Inline (Treat_Fixed_As_Integer);
-   pragma Inline (TSS_Elist);
-   pragma Inline (Type_Definition);
-   pragma Inline (Unit);
-   pragma Inline (Unknown_Discriminants_Present);
-   pragma Inline (Unreferenced_In_Spec);
-   pragma Inline (Variant_Part);
-   pragma Inline (Variants);
-   pragma Inline (Visible_Declarations);
-   pragma Inline (Was_Originally_Stub);
-   pragma Inline (Zero_Cost_Handling);
-
-   pragma Inline (Set_ABE_Is_Certain);
-   pragma Inline (Set_Abort_Present);
-   pragma Inline (Set_Abortable_Part);
-   pragma Inline (Set_Abstract_Present);
-   pragma Inline (Set_Accept_Handler_Records);
-   pragma Inline (Set_Accept_Statement);
-   pragma Inline (Set_Access_Definition);
-   pragma Inline (Set_Access_To_Subprogram_Definition);
-   pragma Inline (Set_Access_Types_To_Process);
-   pragma Inline (Set_Actions);
-   pragma Inline (Set_Activation_Chain_Entity);
-   pragma Inline (Set_Acts_As_Spec);
-   pragma Inline (Set_Actual_Designated_Subtype);
-   pragma Inline (Set_Address_Warning_Posted);
-   pragma Inline (Set_Aggregate_Bounds);
-   pragma Inline (Set_Aliased_Present);
-   pragma Inline (Set_All_Others);
-   pragma Inline (Set_All_Present);
-   pragma Inline (Set_Alternatives);
-   pragma Inline (Set_Ancestor_Part);
-   pragma Inline (Set_Array_Aggregate);
-   pragma Inline (Set_Assignment_OK);
-   pragma Inline (Set_Associated_Node);
-   pragma Inline (Set_At_End_Proc);
-   pragma Inline (Set_Attribute_Name);
-   pragma Inline (Set_Aux_Decls_Node);
-   pragma Inline (Set_Backwards_OK);
-   pragma Inline (Set_Bad_Is_Detected);
-   pragma Inline (Set_Body_To_Inline);
-   pragma Inline (Set_Body_Required);
-   pragma Inline (Set_By_Ref);
-   pragma Inline (Set_Box_Present);
-   pragma Inline (Set_Char_Literal_Value);
-   pragma Inline (Set_Chars);
-   pragma Inline (Set_Check_Address_Alignment);
-   pragma Inline (Set_Choice_Parameter);
-   pragma Inline (Set_Choices);
-   pragma Inline (Set_Coextensions);
-   pragma Inline (Set_Comes_From_Extended_Return_Statement);
-   pragma Inline (Set_Compile_Time_Known_Aggregate);
-   pragma Inline (Set_Component_Associations);
-   pragma Inline (Set_Component_Clauses);
-   pragma Inline (Set_Component_Definition);
-   pragma Inline (Set_Component_Items);
-   pragma Inline (Set_Component_List);
-   pragma Inline (Set_Component_Name);
-   pragma Inline (Set_Componentwise_Assignment);
-   pragma Inline (Set_Condition);
-   pragma Inline (Set_Condition_Actions);
-   pragma Inline (Set_Config_Pragmas);
-   pragma Inline (Set_Constant_Present);
-   pragma Inline (Set_Constraint);
-   pragma Inline (Set_Constraints);
-   pragma Inline (Set_Context_Installed);
-   pragma Inline (Set_Context_Items);
-   pragma Inline (Set_Context_Pending);
-   pragma Inline (Set_Controlling_Argument);
-   pragma Inline (Set_Conversion_OK);
-   pragma Inline (Set_Corresponding_Body);
-   pragma Inline (Set_Corresponding_Formal_Spec);
-   pragma Inline (Set_Corresponding_Generic_Association);
-   pragma Inline (Set_Corresponding_Integer_Value);
-   pragma Inline (Set_Corresponding_Spec);
-   pragma Inline (Set_Corresponding_Stub);
-   pragma Inline (Set_Dcheck_Function);
-   pragma Inline (Set_Debug_Statement);
-   pragma Inline (Set_Declarations);
-   pragma Inline (Set_Default_Expression);
-   pragma Inline (Set_Default_Name);
-   pragma Inline (Set_Defining_Identifier);
-   pragma Inline (Set_Defining_Unit_Name);
-   pragma Inline (Set_Delay_Alternative);
-   pragma Inline (Set_Delay_Statement);
-   pragma Inline (Set_Delta_Expression);
-   pragma Inline (Set_Digits_Expression);
-   pragma Inline (Set_Discr_Check_Funcs_Built);
-   pragma Inline (Set_Discrete_Choices);
-   pragma Inline (Set_Discrete_Range);
-   pragma Inline (Set_Discrete_Subtype_Definition);
-   pragma Inline (Set_Discrete_Subtype_Definitions);
-   pragma Inline (Set_Discriminant_Specifications);
-   pragma Inline (Set_Discriminant_Type);
-   pragma Inline (Set_Do_Accessibility_Check);
-   pragma Inline (Set_Do_Discriminant_Check);
-   pragma Inline (Set_Do_Length_Check);
-   pragma Inline (Set_Do_Division_Check);
-   pragma Inline (Set_Do_Overflow_Check);
-   pragma Inline (Set_Do_Range_Check);
-   pragma Inline (Set_Do_Storage_Check);
-   pragma Inline (Set_Do_Tag_Check);
-   pragma Inline (Set_Elaborate_Present);
-   pragma Inline (Set_Elaborate_All_Desirable);
-   pragma Inline (Set_Elaborate_All_Present);
-   pragma Inline (Set_Elaborate_Desirable);
-   pragma Inline (Set_Elaboration_Boolean);
-   pragma Inline (Set_Else_Actions);
-   pragma Inline (Set_Else_Statements);
-   pragma Inline (Set_Elsif_Parts);
-   pragma Inline (Set_Enclosing_Variant);
-   pragma Inline (Set_End_Label);
-   pragma Inline (Set_End_Span);
-   pragma Inline (Set_Entity);
-   pragma Inline (Set_Entry_Body_Formal_Part);
-   pragma Inline (Set_Entry_Call_Alternative);
-   pragma Inline (Set_Entry_Call_Statement);
-   pragma Inline (Set_Entry_Direct_Name);
-   pragma Inline (Set_Entry_Index);
-   pragma Inline (Set_Entry_Index_Specification);
-   pragma Inline (Set_Etype);
-   pragma Inline (Set_Exception_Choices);
-   pragma Inline (Set_Exception_Handlers);
-   pragma Inline (Set_Exception_Junk);
-   pragma Inline (Set_Exception_Label);
-   pragma Inline (Set_Expansion_Delayed);
-   pragma Inline (Set_Explicit_Actual_Parameter);
-   pragma Inline (Set_Explicit_Generic_Actual_Parameter);
-   pragma Inline (Set_Expression);
-   pragma Inline (Set_Expressions);
-   pragma Inline (Set_First_Bit);
-   pragma Inline (Set_First_Inlined_Subprogram);
-   pragma Inline (Set_First_Name);
-   pragma Inline (Set_First_Named_Actual);
-   pragma Inline (Set_First_Real_Statement);
-   pragma Inline (Set_First_Subtype_Link);
-   pragma Inline (Set_Float_Truncate);
-   pragma Inline (Set_Formal_Type_Definition);
-   pragma Inline (Set_Forwards_OK);
-   pragma Inline (Set_From_At_End);
-   pragma Inline (Set_From_At_Mod);
-   pragma Inline (Set_From_Default);
-   pragma Inline (Set_Generic_Associations);
-   pragma Inline (Set_Generic_Formal_Declarations);
-   pragma Inline (Set_Generic_Parent);
-   pragma Inline (Set_Generic_Parent_Type);
-   pragma Inline (Set_Handled_Statement_Sequence);
-   pragma Inline (Set_Handler_List_Entry);
-   pragma Inline (Set_Has_Created_Identifier);
-   pragma Inline (Set_Has_Dynamic_Length_Check);
-   pragma Inline (Set_Has_Init_Expression);
-   pragma Inline (Set_Has_Local_Raise);
-   pragma Inline (Set_Has_Dynamic_Range_Check);
-   pragma Inline (Set_Has_No_Elaboration_Code);
-   pragma Inline (Set_Has_Priority_Pragma);
-   pragma Inline (Set_Has_Private_View);
-   pragma Inline (Set_Has_Relative_Deadline_Pragma);
-   pragma Inline (Set_Has_Storage_Size_Pragma);
-   pragma Inline (Set_Has_Task_Info_Pragma);
-   pragma Inline (Set_Has_Task_Name_Pragma);
-   pragma Inline (Set_Has_Wide_Character);
-   pragma Inline (Set_Has_Wide_Wide_Character);
-   pragma Inline (Set_Hidden_By_Use_Clause);
-   pragma Inline (Set_High_Bound);
-   pragma Inline (Set_Identifier);
-   pragma Inline (Set_Implicit_With);
-   pragma Inline (Set_Includes_Infinities);
-   pragma Inline (Set_Interface_List);
-   pragma Inline (Set_Interface_Present);
-   pragma Inline (Set_In_Present);
-   pragma Inline (Set_Instance_Spec);
-   pragma Inline (Set_Intval);
-   pragma Inline (Set_Is_Accessibility_Actual);
-   pragma Inline (Set_Is_Asynchronous_Call_Block);
-   pragma Inline (Set_Is_Component_Left_Opnd);
-   pragma Inline (Set_Is_Component_Right_Opnd);
-   pragma Inline (Set_Is_Controlling_Actual);
-   pragma Inline (Set_Is_Dynamic_Coextension);
-   pragma Inline (Set_Is_Elsif);
-   pragma Inline (Set_Is_Entry_Barrier_Function);
-   pragma Inline (Set_Is_Expanded_Build_In_Place_Call);
-   pragma Inline (Set_Is_Folded_In_Parser);
-   pragma Inline (Set_Is_In_Discriminant_Check);
-   pragma Inline (Set_Is_Machine_Number);
-   pragma Inline (Set_Is_Null_Loop);
-   pragma Inline (Set_Is_Overloaded);
-   pragma Inline (Set_Is_Power_Of_2_For_Shift);
-   pragma Inline (Set_Is_Protected_Subprogram_Body);
-   pragma Inline (Set_Has_Self_Reference);
-   pragma Inline (Set_Is_Static_Coextension);
-   pragma Inline (Set_Is_Static_Expression);
-   pragma Inline (Set_Is_Subprogram_Descriptor);
-   pragma Inline (Set_Is_Task_Allocation_Block);
-   pragma Inline (Set_Is_Task_Master);
-   pragma Inline (Set_Iteration_Scheme);
-   pragma Inline (Set_Itype);
-   pragma Inline (Set_Kill_Range_Check);
-   pragma Inline (Set_Last_Bit);
-   pragma Inline (Set_Last_Name);
-   pragma Inline (Set_Library_Unit);
-   pragma Inline (Set_Label_Construct);
-   pragma Inline (Set_Left_Opnd);
-   pragma Inline (Set_Limited_View_Installed);
-   pragma Inline (Set_Limited_Present);
-   pragma Inline (Set_Literals);
-   pragma Inline (Set_Local_Raise_Not_OK);
-   pragma Inline (Set_Local_Raise_Statements);
-   pragma Inline (Set_Loop_Actions);
-   pragma Inline (Set_Loop_Parameter_Specification);
-   pragma Inline (Set_Low_Bound);
-   pragma Inline (Set_Mod_Clause);
-   pragma Inline (Set_More_Ids);
-   pragma Inline (Set_Must_Be_Byte_Aligned);
-   pragma Inline (Set_Must_Not_Freeze);
-   pragma Inline (Set_Must_Not_Override);
-   pragma Inline (Set_Must_Override);
-   pragma Inline (Set_Name);
-   pragma Inline (Set_Names);
-   pragma Inline (Set_Next_Entity);
-   pragma Inline (Set_Next_Implicit_With);
-   pragma Inline (Set_Next_Named_Actual);
-   pragma Inline (Set_Next_Pragma);
-   pragma Inline (Set_Next_Rep_Item);
-   pragma Inline (Set_Next_Use_Clause);
-   pragma Inline (Set_No_Ctrl_Actions);
-   pragma Inline (Set_No_Elaboration_Check);
-   pragma Inline (Set_No_Entities_Ref_In_Spec);
-   pragma Inline (Set_No_Initialization);
-   pragma Inline (Set_No_Truncation);
-   pragma Inline (Set_Null_Present);
-   pragma Inline (Set_Null_Exclusion_Present);
-   pragma Inline (Set_Null_Exclusion_In_Return_Present);
-   pragma Inline (Set_Null_Record_Present);
-   pragma Inline (Set_Object_Definition);
-   pragma Inline (Set_Original_Discriminant);
-   pragma Inline (Set_Original_Entity);
-   pragma Inline (Set_Others_Discrete_Choices);
-   pragma Inline (Set_Out_Present);
-   pragma Inline (Set_Parameter_Associations);
-   pragma Inline (Set_Parameter_Specifications);
-   pragma Inline (Set_Parameter_List_Truncated);
-   pragma Inline (Set_Parameter_Type);
-   pragma Inline (Set_Parent_Spec);
-   pragma Inline (Set_Position);
-   pragma Inline (Set_Pragma_Argument_Associations);
-   pragma Inline (Set_Pragma_Enabled);
-   pragma Inline (Set_Pragma_Identifier);
-   pragma Inline (Set_Pragmas_After);
-   pragma Inline (Set_Pragmas_Before);
-   pragma Inline (Set_Prefix);
-   pragma Inline (Set_Present_Expr);
-   pragma Inline (Set_Prev_Ids);
-   pragma Inline (Set_Print_In_Hex);
-   pragma Inline (Set_Private_Declarations);
-   pragma Inline (Set_Private_Present);
-   pragma Inline (Set_Procedure_To_Call);
-   pragma Inline (Set_Proper_Body);
-   pragma Inline (Set_Protected_Definition);
-   pragma Inline (Set_Protected_Present);
-   pragma Inline (Set_Raises_Constraint_Error);
-   pragma Inline (Set_Range_Constraint);
-   pragma Inline (Set_Range_Expression);
-   pragma Inline (Set_Real_Range_Specification);
-   pragma Inline (Set_Realval);
-   pragma Inline (Set_Reason);
-   pragma Inline (Set_Record_Extension_Part);
-   pragma Inline (Set_Redundant_Use);
-   pragma Inline (Set_Renaming_Exception);
-   pragma Inline (Set_Result_Definition);
-   pragma Inline (Set_Return_Object_Declarations);
-   pragma Inline (Set_Reverse_Present);
-   pragma Inline (Set_Right_Opnd);
-   pragma Inline (Set_Rounded_Result);
-   pragma Inline (Set_SCIL_Controlling_Tag);
-   pragma Inline (Set_SCIL_Entity);
-   pragma Inline (Set_SCIL_Related_Node);
-   pragma Inline (Set_SCIL_Tag_Value);
-   pragma Inline (Set_SCIL_Target_Prim);
-   pragma Inline (Set_Scope);
-   pragma Inline (Set_Select_Alternatives);
-   pragma Inline (Set_Selector_Name);
-   pragma Inline (Set_Selector_Names);
-   pragma Inline (Set_Shift_Count_OK);
-   pragma Inline (Set_Source_Type);
-   pragma Inline (Set_Specification);
-   pragma Inline (Set_Statements);
-   pragma Inline (Set_Static_Processing_OK);
-   pragma Inline (Set_Storage_Pool);
-   pragma Inline (Set_Strval);
-   pragma Inline (Set_Subtype_Indication);
-   pragma Inline (Set_Subtype_Mark);
-   pragma Inline (Set_Subtype_Marks);
-   pragma Inline (Set_Suppress_Loop_Warnings);
-   pragma Inline (Set_Synchronized_Present);
-   pragma Inline (Set_Tagged_Present);
-   pragma Inline (Set_Target_Type);
-   pragma Inline (Set_Task_Definition);
-   pragma Inline (Set_Task_Present);
-   pragma Inline (Set_Then_Actions);
-   pragma Inline (Set_Then_Statements);
-   pragma Inline (Set_Triggering_Alternative);
-   pragma Inline (Set_Triggering_Statement);
-   pragma Inline (Set_Treat_Fixed_As_Integer);
-   pragma Inline (Set_TSS_Elist);
-   pragma Inline (Set_Type_Definition);
-   pragma Inline (Set_Unit);
-   pragma Inline (Set_Unknown_Discriminants_Present);
-   pragma Inline (Set_Unreferenced_In_Spec);
-   pragma Inline (Set_Variant_Part);
-   pragma Inline (Set_Variants);
-   pragma Inline (Set_Visible_Declarations);
-   pragma Inline (Set_Was_Originally_Stub);
-   pragma Inline (Set_Zero_Cost_Handling);
-
-   N_Simple_Return_Statement : constant Node_Kind := N_Return_Statement;
-   --  Rename N_Return_Statement to be N_Simple_Return_Statement. Clients
-   --  should refer to N_Simple_Return_Statement.
+   --  Chars is set to Error_Name
+   --  Etype
 
 end Sinfo;

@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 B o d y                                  --
 --                                                                          --
---          Copyright (C) 2001-2008, Free Software Foundation, Inc.         --
+--          Copyright (C) 2001-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -24,9 +24,11 @@
 ------------------------------------------------------------------------------
 
 with Opt;      use Opt;
-with Targparm; use Targparm;
+with Output;   use Output;
 
 package body Osint.B is
+
+   Current_List_File : File_Descriptor := Invalid_FD;
 
    -------------------------
    -- Close_Binder_Output --
@@ -45,6 +47,19 @@ package body Osint.B is
 
    end Close_Binder_Output;
 
+   ---------------------
+   -- Close_List_File --
+   ---------------------
+
+   procedure Close_List_File is
+   begin
+      if Current_List_File /= Invalid_FD then
+         Close (Current_List_File);
+         Current_List_File := Invalid_FD;
+         Set_Standard_Output;
+      end if;
+   end Close_List_File;
+
    --------------------------
    -- Create_Binder_Output --
    --------------------------
@@ -59,14 +74,13 @@ package body Osint.B is
       Findex2   : Natural;
       Flength   : Natural;
 
-      Bind_File_Prefix_Len : Natural := 2;
-      --  Length of binder file prefix (normally set to 2 for b~, but gets
-      --  reset to 3 for VMS for b__).
+      Bind_File_Prefix_Len : constant Natural := 2;
+      --  Length of binder file prefix (2 for b~)
 
    begin
       if Output_File_Name /= "" then
-         Name_Buffer (Output_File_Name'Range) := Output_File_Name;
-         Name_Buffer (Output_File_Name'Last + 1) := ASCII.NUL;
+         Name_Buffer (1 .. Output_File_Name'Length) := Output_File_Name;
+         Name_Buffer (Output_File_Name'Length + 1)  := ASCII.NUL;
 
          if Typ = 's' then
             Name_Buffer (Output_File_Name'Last) := 's';
@@ -104,10 +118,6 @@ package body Osint.B is
 
          if Maximum_File_Name_Length > 0 then
 
-            if OpenVMS_On_Target and then Typ /= 'c' then
-               Bind_File_Prefix_Len := 3;
-            end if;
-
             --  Make room for the extra two characters in "b?"
 
             while Int (Flength) >
@@ -123,31 +133,15 @@ package body Osint.B is
               File_Name (Findex1 .. Findex2 - 1);
          Name_Buffer (Flength + Bind_File_Prefix_Len + 1) := '.';
 
-         --  C bind file, name is b_xxx.c
-
-         if Typ = 'c' then
-            Name_Buffer (2) := '_';
-            Name_Buffer (Flength + 4) := 'c';
-            Name_Buffer (Flength + 5) := ASCII.NUL;
-            Name_Len := Flength + 4;
-
          --  Ada bind file, name is b~xxx.adb or b~xxx.ads
-         --  (with __ instead of ~ in VMS)
 
-         else
-            if OpenVMS_On_Target then
-               Name_Buffer (2) := '_';
-               Name_Buffer (3) := '_';
-            else
-               Name_Buffer (2) := '~';
-            end if;
+         Name_Buffer (2) := '~';
 
-            Name_Buffer (Flength + Bind_File_Prefix_Len + 2) := 'a';
-            Name_Buffer (Flength + Bind_File_Prefix_Len + 3) := 'd';
-            Name_Buffer (Flength + Bind_File_Prefix_Len + 4) := Typ;
-            Name_Buffer (Flength + Bind_File_Prefix_Len + 5) := ASCII.NUL;
-            Name_Len := Flength + Bind_File_Prefix_Len + 4;
-         end if;
+         Name_Buffer (Flength + Bind_File_Prefix_Len + 2) := 'a';
+         Name_Buffer (Flength + Bind_File_Prefix_Len + 3) := 'd';
+         Name_Buffer (Flength + Bind_File_Prefix_Len + 4) := Typ;
+         Name_Buffer (Flength + Bind_File_Prefix_Len + 5) := ASCII.NUL;
+         Name_Len := Flength + Bind_File_Prefix_Len + 4;
       end if;
 
       Bfile := Name_Find;
@@ -159,7 +153,7 @@ package body Osint.B is
    -- More_Lib_Files --
    --------------------
 
-   function More_Lib_Files return Boolean renames  More_Files;
+   function More_Lib_Files return Boolean renames More_Files;
 
    ------------------------
    -- Next_Main_Lib_File --
@@ -175,6 +169,22 @@ package body Osint.B is
    begin
       Current_File_Name_Index := To;
    end Set_Current_File_Name_Index;
+
+   -------------------
+   -- Set_List_File --
+   -------------------
+
+   procedure Set_List_File (Filename : String) is
+   begin
+      pragma Assert (Current_List_File = Invalid_FD);
+      Current_List_File := Create_File (Filename, Text);
+
+      if Current_List_File = Invalid_FD then
+         Fail ("cannot create list file: " & Filename);
+      else
+         Set_Output (Current_List_File);
+      end if;
+   end Set_List_File;
 
    -----------------------
    -- Write_Binder_Info --

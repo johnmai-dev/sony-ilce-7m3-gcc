@@ -1,6 +1,6 @@
 // -*- C++ -*-
 
-// Copyright (C) 2007, 2008, 2009 Free Software Foundation, Inc.
+// Copyright (C) 2007-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the terms
@@ -118,7 +118,7 @@ namespace __gnu_parallel
   /** @brief Random shuffle code executed by each thread.
     *  @param __pus Array of thread-local data records. */
   template<typename _RAIter, typename _RandomNumberGenerator>
-    void 
+    void
     __parallel_random_shuffle_drs_pu(_DRSSorterPU<_RAIter,
 				     _RandomNumberGenerator>* __pus)
     {
@@ -209,7 +209,7 @@ namespace __gnu_parallel
           _ThreadIndex __target_p = __bin_proc[__target_bin];
 
           // Last column [__d->_M_num_threads] stays unchanged.
-          ::new(&(__temporaries[__target_p][__dist[__target_bin + 1]++]))
+	  ::new(&(__temporaries[__target_p][__dist[__target_bin + 1]++]))
               _ValueType(*(__source + __i + __start));
 	}
 
@@ -227,8 +227,8 @@ namespace __gnu_parallel
 	    (__sd->_M_temporaries[__iam]
 	     + (__b == __d->_M_bins_begin
 		? 0 : __sd->_M_dist[__b][__d->_M_num_threads])),
-	  * __end = (__sd->_M_temporaries[__iam]
-		     + __sd->_M_dist[__b + 1][__d->_M_num_threads]);
+	    *__end = (__sd->_M_temporaries[__iam]
+		      + __sd->_M_dist[__b + 1][__d->_M_num_threads]);
 
           __sequential_random_shuffle(__begin, __end, __rng);
           std::copy(__begin, __end, __sd->_M_source + __global_offset
@@ -236,13 +236,15 @@ namespace __gnu_parallel
 		       ? 0 : __sd->_M_dist[__b][__d->_M_num_threads]));
 	}
 
+      for (_SequenceIndex __i = 0; __i < __offset; ++__i)
+	__sd->_M_temporaries[__iam][__i].~_ValueType();
       ::operator delete(__sd->_M_temporaries[__iam]);
     }
 
   /** @brief Round up to the next greater power of 2.
     *  @param __x _Integer to round up */
   template<typename _Tp>
-    _Tp 
+    _Tp
     __round_up_to_pow2(_Tp __x)
     {
       if (__x <= 1)
@@ -343,7 +345,7 @@ namespace __gnu_parallel
 #       pragma omp single
 	{
 	  __pus = new _DRSSorterPU<_RAIter, _RandomNumber>[__num_threads];
-	  
+
 	  __sd._M_temporaries = new _ValueType*[__num_threads];
 	  __sd._M_dist = new _DifferenceType*[__num_bins + 1];
 	  __sd._M_bin_proc = new _ThreadIndex[__num_bins];
@@ -488,7 +490,7 @@ namespace __gnu_parallel
 
           // Distribute according to oracles.
           for (_DifferenceType __i = 0; __i < __n; ++__i)
-            ::new(&(__target[(__dist0[__oracles[__i]])++])) 
+            ::new(&(__target[(__dist0[__oracles[__i]])++]))
 		_ValueType(*(__begin + __i));
 
           for (int __b = 0; __b < __num_bins; ++__b)
@@ -501,6 +503,9 @@ namespace __gnu_parallel
           delete[] __dist0;
           delete[] __dist1;
           delete[] __oracles;
+
+	  for (_DifferenceType __i = 0; __i < __n; ++__i)
+	    __target[__i].~_ValueType();
           ::operator delete(__target);
 	}
       else

@@ -5,10 +5,15 @@
 using namespace std;
 extern "C" void *malloc (size_t);
 
-int special;
-int space = 0xdeadbeef;
+typedef int int32_t __attribute__((mode (__SI__)));
 
-void *operator new (size_t size) throw (bad_alloc)
+int32_t special;
+int32_t space = 0xdeadbeef;
+
+void *operator new (size_t size)
+#if __cplusplus <= 199711L
+  throw (std::bad_alloc)
+#endif
 {
   if (special)
     return &space;
@@ -18,7 +23,7 @@ void *operator new (size_t size) throw (bad_alloc)
 int main ()
 {
   special = 1;
-  int *p = new int();
+  int32_t *p = new int32_t();
   special = 0;
   return *p != 0;
 }

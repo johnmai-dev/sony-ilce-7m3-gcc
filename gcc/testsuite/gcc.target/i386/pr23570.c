@@ -1,6 +1,5 @@
 /* { dg-do compile } */
 /* { dg-options "-O2 -msse2" } */
-/* { dg-require-effective-target sse2 } */
 
 typedef float __v4sf __attribute__ ((__vector_size__ (16)));
 typedef float __m128 __attribute__ ((__vector_size__ (16)));
@@ -71,6 +70,9 @@ sse_swap_rowf (float *r1, float *r2, int n)
       r1++;
     }
 }
+
+void swap_index (int *, int, int);
+void sse_add_rowf (float *, float *, float, int);
 
 void
 ludcompf (float *m, int nw, int *prow, int n)

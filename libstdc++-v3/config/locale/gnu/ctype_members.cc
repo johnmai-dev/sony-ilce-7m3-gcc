@@ -1,7 +1,6 @@
 // std::ctype implementation details, GNU version -*- C++ -*-
 
-// Copyright (C) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010
-// Free Software Foundation, Inc.
+// Copyright (C) 2001-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the
@@ -33,17 +32,19 @@
 #include <cstdio>
 #include <bits/c++locale_internal.h>
 
-_GLIBCXX_BEGIN_NAMESPACE(std)
+namespace std _GLIBCXX_VISIBILITY(default)
+{
+_GLIBCXX_BEGIN_NAMESPACE_VERSION
 
   // NB: The other ctype<char> specializations are in src/locale.cc and
   // various /config/os/* files.
   ctype_byname<char>::ctype_byname(const char* __s, size_t __refs)
-  : ctype<char>(0, false, __refs) 
-  { 		
+  : ctype<char>(0, false, __refs)
+  {
     if (std::strcmp(__s, "C") != 0 && std::strcmp(__s, "POSIX") != 0)
       {
 	this->_S_destroy_c_locale(this->_M_c_locale_ctype);
-	this->_S_create_c_locale(this->_M_c_locale_ctype, __s); 
+	this->_S_create_c_locale(this->_M_c_locale_ctype, __s);
 	this->_M_toupper = this->_M_c_locale_ctype->__ctype_toupper;
 	this->_M_tolower = this->_M_c_locale_ctype->__ctype_tolower;
 	this->_M_table = this->_M_c_locale_ctype->__ctype_b;
@@ -53,7 +54,7 @@ _GLIBCXX_BEGIN_NAMESPACE(std)
   ctype_byname<char>::~ctype_byname()
   { }
 
-#ifdef _GLIBCXX_USE_WCHAR_T  
+#ifdef _GLIBCXX_USE_WCHAR_T
   ctype<wchar_t>::__wmask_type
   ctype<wchar_t>::_M_convert_to_wmask(const mask __m) const throw()
   {
@@ -93,12 +94,15 @@ _GLIBCXX_BEGIN_NAMESPACE(std)
       case graph:
 	__ret = __wctype_l("graph", _M_c_locale_ctype);
 	break;
+      case blank:
+	__ret = __wctype_l("blank", _M_c_locale_ctype);
+	break;
       default:
 	__ret = __wmask_type();
       }
     return __ret;
   }
-  
+
   wchar_t
   ctype<wchar_t>::do_toupper(wchar_t __c) const
   { return __towupper_l(__c, _M_c_locale_ctype); }
@@ -113,11 +117,11 @@ _GLIBCXX_BEGIN_NAMESPACE(std)
       }
     return __hi;
   }
-  
+
   wchar_t
   ctype<wchar_t>::do_tolower(wchar_t __c) const
   { return __towlower_l(__c, _M_c_locale_ctype); }
-  
+
   const wchar_t*
   ctype<wchar_t>::do_tolower(wchar_t* __lo, const wchar_t* __hi) const
   {
@@ -132,7 +136,7 @@ _GLIBCXX_BEGIN_NAMESPACE(std)
   bool
   ctype<wchar_t>::
   do_is(mask __m, wchar_t __c) const
-  { 
+  {
     // The case of __m == ctype_base::space is particularly important,
     // due to its use in many istream functions.  Therefore we deal with
     // it first, exploiting the knowledge that on GNU systems _M_bit[5]
@@ -143,8 +147,7 @@ _GLIBCXX_BEGIN_NAMESPACE(std)
       __ret = __iswctype_l(__c, _M_wmask[5], _M_c_locale_ctype);
     else
       {
-	// Highest bitmask in ctype_base == 10, but extra in "C"
-	// library for blank.
+	// Highest bitmask in ctype_base == 11
 	const size_t __bitmasksize = 11;
 	for (size_t __bitcur = 0; __bitcur <= __bitmasksize; ++__bitcur)
 	  if (__m & _M_bit[__bitcur])
@@ -158,18 +161,17 @@ _GLIBCXX_BEGIN_NAMESPACE(std)
 		break;
 	    }
       }
-    return __ret;    
+    return __ret;
   }
 
-  const wchar_t* 
+  const wchar_t*
   ctype<wchar_t>::
   do_is(const wchar_t* __lo, const wchar_t* __hi, mask* __vec) const
   {
     for (; __lo < __hi; ++__vec, ++__lo)
       {
-	// Highest bitmask in ctype_base == 10, but extra in "C"
-	// library for blank.
-	const size_t __bitmasksize = 11; 
+	// Highest bitmask in ctype_base == 11
+	const size_t __bitmasksize = 11;
 	mask __m = 0;
 	for (size_t __bitcur = 0; __bitcur <= __bitmasksize; ++__bitcur)
 	  if (__iswctype_l(*__lo, _M_wmask[__bitcur], _M_c_locale_ctype))
@@ -178,8 +180,8 @@ _GLIBCXX_BEGIN_NAMESPACE(std)
       }
     return __hi;
   }
-  
-  const wchar_t* 
+
+  const wchar_t*
   ctype<wchar_t>::
   do_scan_is(mask __m, const wchar_t* __lo, const wchar_t* __hi) const
   {
@@ -202,7 +204,7 @@ _GLIBCXX_BEGIN_NAMESPACE(std)
   do_widen(char __c) const
   { return _M_widen[static_cast<unsigned char>(__c)]; }
 
-  const char* 
+  const char*
   ctype<wchar_t>::
   do_widen(const char* __lo, const char* __hi, wchar_t* __dest) const
   {
@@ -215,11 +217,20 @@ _GLIBCXX_BEGIN_NAMESPACE(std)
     return __hi;
   }
 
+  // True if c can be looked up in _M_narrow.
+  [[gnu::always_inline]]
+  static inline bool
+  use_table(wchar_t c)
+  {
+    using U = std::make_unsigned<wchar_t>::type;
+    return U(c) < 128;
+  }
+
   char
   ctype<wchar_t>::
   do_narrow(wchar_t __wc, char __dfault) const
   {
-    if (__wc >= 0 && __wc < 128 && _M_narrow_ok)
+    if (use_table(__wc) && _M_narrow_ok)
       return _M_narrow[__wc];
 #if __GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ > 2)
     __c_locale __old = __uselocale(_M_c_locale_ctype);
@@ -228,12 +239,12 @@ _GLIBCXX_BEGIN_NAMESPACE(std)
 #if __GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ > 2)
     __uselocale(__old);
 #endif
-    return (__c == EOF ? __dfault : static_cast<char>(__c)); 
+    return (__c == EOF ? __dfault : static_cast<char>(__c));
   }
 
   const wchar_t*
   ctype<wchar_t>::
-  do_narrow(const wchar_t* __lo, const wchar_t* __hi, char __dfault, 
+  do_narrow(const wchar_t* __lo, const wchar_t* __hi, char __dfault,
 	    char* __dest) const
   {
 #if __GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ > 2)
@@ -242,7 +253,7 @@ _GLIBCXX_BEGIN_NAMESPACE(std)
     if (_M_narrow_ok)
       while (__lo < __hi)
 	{
-	  if (*__lo >= 0 && *__lo < 128)
+	  if (use_table(*__lo))
 	    *__dest = _M_narrow[*__lo];
 	  else
 	    {
@@ -290,7 +301,7 @@ _GLIBCXX_BEGIN_NAMESPACE(std)
       _M_widen[__j] = btowc(__j);
 
     for (size_t __k = 0; __k <= 11; ++__k)
-      { 
+      {
 	_M_bit[__k] = static_cast<mask>(_ISbit(__k));
 	_M_wmask[__k] = _M_convert_to_wmask(_M_bit[__k]);
       }
@@ -300,4 +311,5 @@ _GLIBCXX_BEGIN_NAMESPACE(std)
   }
 #endif //  _GLIBCXX_USE_WCHAR_T
 
-_GLIBCXX_END_NAMESPACE
+_GLIBCXX_END_NAMESPACE_VERSION
+} // namespace

@@ -1,6 +1,6 @@
 /* PR tree-optimization/45241 */
 /* { dg-do compile } */
-/* { dg-options "-fno-tree-vectorize" } */
+/* { dg-additional-options "-fno-tree-pre" } */
 
 int
 foo (short x)
@@ -16,6 +16,4 @@ foo (short x)
 
   return sum;
 }
-
-/* { dg-final { cleanup-tree-dump "vect" } } */
 

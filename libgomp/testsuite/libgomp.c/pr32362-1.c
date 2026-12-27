@@ -1,6 +1,6 @@
 /* PR middle-end/32362 */
 /* { dg-do run } */
-/* { dg-options "-O2" } */
+/* { dg-additional-options "-Wno-deprecated-declarations" } */
 
 #include <omp.h>
 #include <stdlib.h>

@@ -4,18 +4,17 @@ struct A;
 
 struct B
 {
-  B (A const &);		// { dg-message "note" }
+  B (A const &);
   B (B &);			// { dg-message "note" }
 };
 
 struct A
 {
-  A (B);
+  A (B);			// { dg-message "initializing" }
 };
 
 B
 f (B const& b)
 {
-  return b;			// { dg-error "matching" "matching" }
-                                // { dg-error "initializing" "initializing" { target *-*-* } 19 }
+  return b;			// { dg-error "" }
 }

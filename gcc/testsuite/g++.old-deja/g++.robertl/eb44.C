@@ -1,4 +1,5 @@
 // { dg-do assemble  }
+// { dg-skip-if "requires hosted libstdc++ for cstdio" { ! hostedlib } }
 // spurious 'const' in error.
 // For egcs-2.91.34, the warning message refers to
 // class ostream & operator <<(class ostream &, const class Vector<T> &)
@@ -15,7 +16,7 @@ template <class T>
 class Vector
 {
   friend ostream& operator<< (ostream& out, const Vector<T> & vec); // { dg-warning "non-template" "warn" } 
-  // { dg-message "note" "note" { target *-*-* } 17 }
+  // { dg-message "note" "note" { target *-*-* } .-1 }
 };
 
 template <class T>

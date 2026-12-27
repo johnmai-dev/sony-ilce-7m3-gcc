@@ -1,6 +1,6 @@
 // { dg-do assemble  }
 template <class T, class U>    
-int func(U, T);			// { dg-message "candidates" }
+int func(U, T);			// { dg-message "note" }
 
 template <class T, class U>    
 int func(T, U)			// { dg-message "note" }

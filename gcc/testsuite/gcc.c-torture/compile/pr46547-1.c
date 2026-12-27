@@ -4,4 +4,3 @@ void foo (void) {
 
   d = *s++;
 }
-

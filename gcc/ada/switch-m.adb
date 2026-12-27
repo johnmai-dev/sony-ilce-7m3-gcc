@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 B o d y                                  --
 --                                                                          --
---          Copyright (C) 2001-2009, Free Software Foundation, Inc.         --
+--          Copyright (C) 2001-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -24,12 +24,11 @@
 ------------------------------------------------------------------------------
 
 with Debug;    use Debug;
-with Makeutl;  use Makeutl;
 with Osint;    use Osint;
 with Opt;      use Opt;
-with Prj;      use Prj;
-with Prj.Ext;  use Prj.Ext;
 with Table;
+
+with System.Multiprocessors; use System.Multiprocessors;
 
 package body Switch.M is
 
@@ -48,6 +47,8 @@ package body Switch.M is
 
    Global_Switches : Argument_List_Access := null;
    --  Used by function Normalize_Compiler_Switches
+
+   Subdirs_Option : constant String := "--subdirs=";
 
    ---------------------------------
    -- Normalize_Compiler_Switches --
@@ -71,7 +72,7 @@ package body Switch.M is
       procedure Add_Switch_Component (S : String);
       --  Add a new String_Access component in Switches. If a string equal
       --  to S is already stored in the table Normalized_Switches, use it.
-      --  Other wise add a new component to the table.
+      --  Otherwise add a new component to the table.
 
       --------------------------
       -- Add_Switch_Component --
@@ -148,7 +149,6 @@ package body Switch.M is
          --  Processing for a switch
 
          case Switch_Starts_With_Gnat is
-
             when False =>
 
                --  All switches that don't start with -gnat stay as is,
@@ -194,6 +194,12 @@ package body Switch.M is
                      Add_Switch_Component ("-mrtp");
                   end if;
 
+               --  Special case for -fstack-check (alias for
+               --  -fstack-check=specific)
+
+               elsif Switch_Chars = "-fstack-check" then
+                  Add_Switch_Component ("-fstack-check=specific");
+
                --  Take only into account switches that are transmitted to
                --  gnat1 by the gcc driver and stored by gnat1 in the ALI file.
 
@@ -210,15 +216,15 @@ package body Switch.M is
                return;
 
             when True =>
-
                case C is
 
                   --  One-letter switches
 
-                  when 'a' | 'A' | 'b' | 'c' | 'D' | 'E' | 'f' |
-                    'F' | 'g' | 'h' | 'H' | 'k' | 'l' | 'L' | 'n' | 'N' |
-                    'o' | 'O' | 'p' | 'P' | 'q' | 'Q' | 'r' | 's' | 't' |
-                    'u' | 'U' | 'v' | 'x' | 'X' | 'Z' =>
+                  when 'a' | 'A' | 'b' | 'B' | 'c' | 'C' | 'E' | 'f' | 'F'
+                     | 'g' | 'h' | 'H' | 'I' | 'L' | 'N' | 'p' | 'P' | 'q'
+                     | 'Q' | 'r' | 's' | 'S' | 't' | 'u' | 'U' | 'v' | 'x'
+                     | 'X' | 'Z'
+                  =>
                      Storing (First_Stored) := C;
                      Add_Switch_Component
                        (Storing (Storing'First .. First_Stored));
@@ -226,9 +232,13 @@ package body Switch.M is
 
                   --  One-letter switches followed by a positive number
 
-                  when 'm' | 'T' =>
+                  when 'D' | 'G' | 'j' | 'k' | 'm' | 'T' =>
                      Storing (First_Stored) := C;
                      Last_Stored := First_Stored;
+
+                     if Ptr <= Max and then Switch_Chars (Ptr) = '=' then
+                        Ptr := Ptr + 1;
+                     end if;
 
                      loop
                         Ptr := Ptr + 1;
@@ -268,63 +278,102 @@ package body Switch.M is
 
                   when 'e' =>
 
-                     --  Store -gnateD, -gnatep= and -gnateG in the ALI file.
-                     --  The other -gnate switches do not need to be stored.
+                     --  Some of the gnate... switches are not stored
 
                      Storing (First_Stored) := 'e';
                      Ptr := Ptr + 1;
 
-                     if Ptr > Max
-                       or else (Switch_Chars (Ptr) /= 'D'
-                                 and then Switch_Chars (Ptr) /= 'G'
-                                 and then Switch_Chars (Ptr) /= 'p')
-                     then
+                     if Ptr > Max then
                         Last := 0;
                         return;
+
+                     else
+                        case Switch_Chars (Ptr) is
+                           when 'A' =>
+                              Ptr := Ptr + 1;
+                              Add_Switch_Component ("-gnateA");
+
+                           when 'D' =>
+                              Storing (First_Stored + 1 ..
+                                         First_Stored + Max - Ptr + 1) :=
+                                  Switch_Chars (Ptr .. Max);
+                              Add_Switch_Component
+                                (Storing (Storing'First ..
+                                   First_Stored + Max - Ptr + 1));
+                              Ptr := Max + 1;
+
+                           when 'E' | 'F' | 'G' | 'S' | 'u' | 'V' | 'Y' =>
+                              Add_Switch_Component
+                                ("-gnate" & Switch_Chars (Ptr));
+                              Ptr := Ptr + 1;
+
+                           when 'i' | 'I' =>
+                              declare
+                                 First : constant Positive := Ptr;
+
+                              begin
+                                 Ptr := Ptr + 1;
+
+                                 if Ptr <= Max and then
+                                   Switch_Chars (Ptr) = '='
+                                 then
+                                    Ptr := Ptr + 1;
+                                 end if;
+
+                                 while Ptr <= Max and then
+                                       Switch_Chars (Ptr) in '0' .. '9'
+                                 loop
+                                    Ptr := Ptr + 1;
+                                 end loop;
+
+                                 Storing (First_Stored + 1 ..
+                                            First_Stored + Ptr - First) :=
+                                     Switch_Chars (First .. Ptr - 1);
+                                 Add_Switch_Component
+                                   (Storing (Storing'First ..
+                                      First_Stored + Ptr - First));
+                              end;
+
+                           when 'l' =>
+                              Ptr := Ptr + 1;
+                              Add_Switch_Component ("-gnatel");
+
+                           when 'L' =>
+                              Ptr := Ptr + 1;
+                              Add_Switch_Component ("-gnateL");
+
+                           when 'p' =>
+                              Ptr := Ptr + 1;
+
+                              if Ptr = Max then
+                                 Last := 0;
+                                 return;
+                              end if;
+
+                              if Switch_Chars (Ptr) = '=' then
+                                 Ptr := Ptr + 1;
+                              end if;
+
+                              --  To normalize, always put a '=' after
+                              --  -gnatep. Because that could lengthen the
+                              --  switch string, declare a local variable.
+
+                              declare
+                                 To_Store : String (1 .. Max - Ptr + 9);
+                              begin
+                                 To_Store (1 .. 8) := "-gnatep=";
+                                 To_Store (9 .. Max - Ptr + 9) :=
+                                   Switch_Chars (Ptr .. Max);
+                                 Add_Switch_Component (To_Store);
+                              end;
+
+                              return;
+
+                           when others =>
+                              Last := 0;
+                              return;
+                        end case;
                      end if;
-
-                     --  Processing for -gnateD
-
-                     if Switch_Chars (Ptr) = 'D' then
-                        Storing (First_Stored + 1 ..
-                                 First_Stored + Max - Ptr + 1) :=
-                          Switch_Chars (Ptr .. Max);
-                        Add_Switch_Component
-                          (Storing (Storing'First ..
-                                      First_Stored + Max - Ptr + 1));
-
-                     --  Processing for -gnatep=
-
-                     elsif Switch_Chars (Ptr) = 'p' then
-                        Ptr := Ptr + 1;
-
-                        if Ptr = Max then
-                           Last := 0;
-                           return;
-                        end if;
-
-                        if Switch_Chars (Ptr) = '=' then
-                           Ptr := Ptr + 1;
-                        end if;
-
-                        --  To normalize, always put a '=' after -gnatep.
-                        --  Because that could lengthen the switch string,
-                        --  declare a local variable.
-
-                        declare
-                           To_Store : String (1 .. Max - Ptr + 9);
-                        begin
-                           To_Store (1 .. 8) := "-gnatep=";
-                           To_Store (9 .. Max - Ptr + 9) :=
-                             Switch_Chars (Ptr .. Max);
-                           Add_Switch_Component (To_Store);
-                        end;
-
-                     elsif Switch_Chars (Ptr) = 'G' then
-                        Add_Switch_Component ("-gnateG");
-                     end if;
-
-                     return;
 
                   when 'i' =>
                      Storing (First_Stored) := 'i';
@@ -355,40 +404,110 @@ package body Switch.M is
                         return;
                      end if;
 
-                  --  -gnatR may be followed by '0', '1', '2' or '3',
-                  --  then by 's'
+                  --  -gnatl may be -gnatl=<file name>
+
+                  when 'l' =>
+                     Ptr := Ptr + 1;
+
+                     if Ptr > Max or else Switch_Chars (Ptr) /= '=' then
+                        Add_Switch_Component ("-gnatl");
+
+                     else
+                        Add_Switch_Component
+                          ("-gnatl" & Switch_Chars (Ptr .. Max));
+                        return;
+                     end if;
+
+                  --  -gnatn may be -gnatn, -gnatn1, or -gnatn2
+
+                  when 'n' =>
+                     Last_Stored := First_Stored;
+                     Storing (Last_Stored) := 'n';
+                     Ptr := Ptr + 1;
+
+                     if Ptr <= Max
+                       and then Switch_Chars (Ptr) in '1' .. '2'
+                     then
+                        Last_Stored := Last_Stored + 1;
+                        Storing (Last_Stored) := Switch_Chars (Ptr);
+                        Ptr := Ptr + 1;
+                     end if;
+
+                     Add_Switch_Component
+                       (Storing (Storing'First .. Last_Stored));
+
+                  --  -gnato may be -gnatox or -gnatoxx, with x=0/1/2/3
+
+                  when 'o' =>
+                     Last_Stored := First_Stored;
+                     Storing (Last_Stored) := 'o';
+                     Ptr := Ptr + 1;
+
+                     if Ptr <= Max
+                       and then Switch_Chars (Ptr) in '0' .. '3'
+                     then
+                        Last_Stored := Last_Stored + 1;
+                        Storing (Last_Stored) := Switch_Chars (Ptr);
+                        Ptr := Ptr + 1;
+
+                        if Ptr <= Max
+                          and then Switch_Chars (Ptr) in '0' .. '3'
+                        then
+                           Last_Stored := Last_Stored + 1;
+                           Storing (Last_Stored) := Switch_Chars (Ptr);
+                           Ptr := Ptr + 1;
+                        end if;
+                     end if;
+
+                     Add_Switch_Component
+                       (Storing (Storing'First .. Last_Stored));
+
+                  --  -gnatR may be followed by '0', '1', '2', '3' or '4',
+                  --  then by 'e', 'j', 'm' or 's'.
 
                   when 'R' =>
                      Last_Stored := First_Stored;
                      Storing (Last_Stored) := 'R';
                      Ptr := Ptr + 1;
 
-                     if Ptr <= Max
-                       and then Switch_Chars (Ptr) in '0' .. '9'
-                     then
+                     while Ptr <= Max loop
                         C := Switch_Chars (Ptr);
 
-                        if C in '4' .. '9' then
-                           Last := 0;
-                           return;
+                        case C is
 
-                        else
+                        when '0' .. '4' | 'e' | 'j' | 'm' | 's' =>
                            Last_Stored := Last_Stored + 1;
                            Storing (Last_Stored) := C;
                            Ptr := Ptr + 1;
 
-                           if Ptr <= Max
-                             and then Switch_Chars (Ptr) = 's'
-                           then
-                              Last_Stored := Last_Stored + 1;
-                              Storing (Last_Stored) := 's';
-                              Ptr := Ptr + 1;
-                           end if;
-                        end if;
-                     end if;
+                        when others =>
+                           Last := 0;
+                           return;
+                        end case;
+                     end loop;
 
                      Add_Switch_Component
                        (Storing (Storing'First .. Last_Stored));
+
+                  --  -gnatWx, x = 'h'. 'u', 's', 'e', '8' or 'b'
+
+                  when 'W' =>
+                     Storing (First_Stored) := 'W';
+                     Ptr := Ptr + 1;
+
+                     if Ptr <= Max then
+                        case Switch_Chars (Ptr) is
+                           when 'h' | 'u' | 's' | 'e' | '8' | 'b' =>
+                              Storing (First_Stored + 1) := Switch_Chars (Ptr);
+                              Add_Switch_Component
+                                (Storing (Storing'First .. First_Stored + 1));
+                              Ptr := Ptr + 1;
+
+                           when others =>
+                              Last := 0;
+                              return;
+                        end case;
+                     end if;
 
                   --  Multiple switches
 
@@ -478,6 +597,58 @@ package body Switch.M is
                         Ptr := Ptr + 1;
                      end if;
 
+                  --  -gnat12
+
+                  when '1' =>
+                     Last_Stored := First_Stored;
+                     Storing (Last_Stored) := C;
+                     Ptr := Ptr + 1;
+
+                     if Ptr /= Max or else Switch_Chars (Ptr) /= '2' then
+
+                        --  Invalid switch
+
+                        Last := 0;
+                        return;
+
+                     else
+                        Last_Stored := Last_Stored + 1;
+                        Storing (Last_Stored) := '2';
+                        Add_Switch_Component
+                          (Storing (Storing'First .. Last_Stored));
+                        Ptr := Ptr + 1;
+                     end if;
+
+                  --  -gnat2005 -gnat2012
+
+                  when '2' =>
+                     if Ptr + 3 /= Max then
+                        Last := 0;
+                        return;
+
+                     elsif Switch_Chars (Ptr + 1 .. Ptr + 3) = "005" then
+                        Last_Stored := First_Stored + 3;
+                        Storing (First_Stored .. Last_Stored) := "2005";
+                        Add_Switch_Component
+                          (Storing (Storing'First .. Last_Stored));
+                        Ptr := Max + 1;
+
+                     elsif Switch_Chars (Ptr + 1 .. Ptr + 3) = "012" then
+                        Last_Stored := First_Stored + 3;
+                        Storing (First_Stored .. Last_Stored) := "2012";
+                        Add_Switch_Component
+                          (Storing (Storing'First .. Last_Stored));
+                        Ptr := Max + 1;
+
+                     else
+
+                        --  Invalid switch
+
+                        Last := 0;
+                        return;
+
+                     end if;
+
                   --  -gnat83
 
                   when '8' =>
@@ -505,9 +676,7 @@ package body Switch.M is
                   when others =>
                      Last := 0;
                      return;
-
                end case;
-
          end case;
       end loop;
    end Normalize_Compiler_Switches;
@@ -532,8 +701,7 @@ package body Switch.M is
    ------------------------
 
    procedure Scan_Make_Switches
-     (Project_Node_Tree : Prj.Tree.Project_Node_Tree_Ref;
-      Switch_Chars      : String;
+     (Switch_Chars      : String;
       Success           : out Boolean)
    is
       Ptr : Integer          := Switch_Chars'First;
@@ -567,6 +735,10 @@ package body Switch.M is
 
       --  Multiple character switches
 
+      --  To preserve building gnat_util, it is not possible to use the
+      --  constant Strings declare in Make_Util, as Make_Util is not in
+      --  gnat_util.
+
       if Switch_Chars'Length > 2 then
          if Switch_Chars = "--create-missing-dirs" then
             Setup_Projects := True;
@@ -579,10 +751,21 @@ package body Switch.M is
                                                             Subdirs_Option
          then
             Subdirs :=
-              new String'
-                (Switch_Chars
-                  (Switch_Chars'First + Subdirs_Option'Length ..
-                   Switch_Chars'Last));
+              new String'(Switch_Chars
+                           (Switch_Chars'First + Subdirs_Option'Length ..
+                            Switch_Chars'Last));
+
+         elsif Switch_Chars = "--unchecked-shared-lib-imports" then
+            Opt.Unchecked_Shared_Lib_Imports := True;
+
+         elsif Switch_Chars = "--single-compile-per-obj-dir" then
+            Opt.One_Compilation_Per_Obj_Dir := True;
+
+         elsif Switch_Chars = "--no-exit-message" then
+            Opt.No_Exit_Message := True;
+
+         elsif Switch_Chars = "--keep-temp-files" then
+            Opt.Keep_Temporary_Files := True;
 
          elsif Switch_Chars (Ptr) = '-' then
             Bad_Switch (Switch_Chars);
@@ -590,26 +773,18 @@ package body Switch.M is
          elsif Switch_Chars'Length > 3
            and then Switch_Chars (Ptr .. Ptr + 1) = "aP"
          then
-            Add_Search_Project_Directory
-              (Project_Node_Tree,
-               Switch_Chars (Ptr + 2 .. Switch_Chars'Last));
+            null;
+            --  This is only used by gprbuild
 
          elsif C = 'v' and then Switch_Chars'Length = 3 then
             Ptr := Ptr + 1;
             Verbose_Mode := True;
 
             case Switch_Chars (Ptr) is
-               when 'l' =>
-                  Verbosity_Level := Opt.Low;
-
-               when 'm' =>
-                  Verbosity_Level := Opt.Medium;
-
-               when 'h' =>
-                  Verbosity_Level := Opt.High;
-
-               when others =>
-                  Success := False;
+            when 'l'    => Verbosity_Level := Opt.Low;
+            when 'm'    => Verbosity_Level := Opt.Medium;
+            when 'h'    => Verbosity_Level := Opt.High;
+            when others => Success := False;
             end case;
 
          elsif C = 'd' then
@@ -640,51 +815,60 @@ package body Switch.M is
 
                --  Processing for eI switch
 
-               when 'I' =>
-                  Ptr := Ptr + 1;
-                  Scan_Pos (Switch_Chars, Max, Ptr, Main_Index, C);
+            when 'I' =>
+               Ptr := Ptr + 1;
+               Scan_Pos (Switch_Chars, Max, Ptr, Main_Index, C);
 
-                  if Ptr <= Max then
-                     Bad_Switch (Switch_Chars);
-                  end if;
+               if Ptr <= Max then
+                  Bad_Switch (Switch_Chars);
+               end if;
 
                --  Processing for eL switch
 
-               when 'L' =>
-                  if Ptr /= Max then
-                     Bad_Switch (Switch_Chars);
+            when 'L' =>
+               if Ptr /= Max then
+                  Bad_Switch (Switch_Chars);
 
-                  else
-                     Follow_Links_For_Files := True;
-                     Follow_Links_For_Dirs  := True;
-                  end if;
+               else
+                  Follow_Links_For_Files := True;
+                  Follow_Links_For_Dirs  := True;
+               end if;
 
                --  Processing for eS switch
 
-               when 'S' =>
-                  if Ptr /= Max then
-                     Bad_Switch (Switch_Chars);
-
-                  else
-                     Commands_To_Stdout := True;
-                  end if;
-
-               when others =>
+            when 'S' =>
+               if Ptr /= Max then
                   Bad_Switch (Switch_Chars);
+
+               else
+                  Commands_To_Stdout := True;
+               end if;
+
+            when others =>
+               Bad_Switch (Switch_Chars);
             end case;
 
          elsif C = 'j' then
             Ptr := Ptr + 1;
 
             declare
-               Max_Proc : Pos;
+               Max_Proc : Nat;
+
             begin
-               Scan_Pos (Switch_Chars, Max, Ptr, Max_Proc, C);
+               Scan_Nat (Switch_Chars, Max, Ptr, Max_Proc, C);
 
                if Ptr <= Max then
                   Bad_Switch (Switch_Chars);
 
                else
+                  if Max_Proc = 0 then
+                     Max_Proc := Nat (Number_Of_CPUs);
+
+                     if Max_Proc = 0 then
+                        Max_Proc := 1;
+                     end if;
+                  end if;
+
                   Maximum_Processes := Positive (Max_Proc);
                end if;
             end;
@@ -713,9 +897,7 @@ package body Switch.M is
 
       else
          Check_Switch : begin
-
             case C is
-
                when 'a' =>
                   Check_Readonly_Files := True;
 
@@ -739,7 +921,7 @@ package body Switch.M is
                --  Processing for C switch
 
                when 'C' =>
-                  Create_Mapping_File := True;
+                  Opt.Create_Mapping_File := True;
 
                --  Processing for D switch
 
@@ -835,17 +1017,18 @@ package body Switch.M is
                   Verbose_Mode := True;
                   Verbosity_Level := Opt.High;
 
-                  --  Processing for x switch
+               --  Processing for x switch
 
                when 'x' =>
                   External_Unit_Compilation_Allowed := True;
+                  Use_Include_Path_File := True;
 
-                  --  Processing for z switch
+               --  Processing for z switch
 
                when 'z' =>
                   No_Main_Subprogram := True;
 
-                  --  Any other small letter is an illegal switch
+               --  Any other small letter is an illegal switch
 
                when others =>
                   if C in 'a' .. 'z' then
@@ -854,7 +1037,6 @@ package body Switch.M is
                   else
                      Success := False;
                   end if;
-
             end case;
          end Check_Switch;
       end if;

@@ -1,9 +1,9 @@
-// { dg-options "-std=gnu++0x" }
+// { dg-do run { target c++11 } }
 // { dg-add-options ieee }
 
 // 2010-02-25  Ed Smith-Rowland
 
-// Copyright (C) 2010 Free Software Foundation
+// Copyright (C) 2010-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the
@@ -23,31 +23,19 @@
 // 18.2.1.1 template class numeric_limits
 
 #include <limits>
-#include <type_traits>
 #include <testsuite_hooks.h>
 
 template<typename T>
   void
-  do_test(std::true_type)
-  {
-    bool test __attribute__((unused)) = true;
-    T limits_min = std::numeric_limits<T>::min();
-    VERIFY( std::numeric_limits<T>::lowest() == limits_min );
-  }
-
-template<typename T>
-  void
-  do_test(std::false_type)
-  {
-    bool test __attribute__((unused)) = true;
-    T limits_max = std::numeric_limits<T>::max();
-    VERIFY( std::numeric_limits<T>::lowest() == -limits_max );
-  }
-
-template<typename Tp>
-  void
   do_test()
-  { do_test<Tp>(typename std::is_integral<Tp>::type()); }
+  {
+    T limits_min = std::numeric_limits<T>::min();
+    T limits_max = std::numeric_limits<T>::max();
+    if (std::numeric_limits<T>::is_integer)
+      VERIFY( std::numeric_limits<T>::lowest() == limits_min );
+    else
+      VERIFY( std::numeric_limits<T>::lowest() == -limits_max );
+  }
 
 void test01()
 {
@@ -55,6 +43,9 @@ void test01()
   do_test<signed char>();
   do_test<unsigned char>();
   do_test<wchar_t>();
+#ifdef _GLIBCXX_USE_CHAR8_T
+  do_test<char8_t>();
+#endif
   do_test<char16_t>();
   do_test<char32_t>();
 
@@ -69,6 +60,12 @@ void test01()
 
   do_test<long long>();
   do_test<unsigned long long>();
+
+  // GNU Extensions.
+#ifdef __SIZEOF_INT128__
+  do_test<__int128>();
+  do_test<unsigned __int128>();
+#endif
 
   do_test<float>();
   do_test<double>();

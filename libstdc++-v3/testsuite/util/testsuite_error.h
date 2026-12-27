@@ -1,7 +1,7 @@
 // -*- C++ -*-
-// Error handling utils for the C++ library testsuite. 
+// Error handling utils for the C++ library testsuite.
 //
-// Copyright (C) 2007, 2008, 2009 Free Software Foundation, Inc.
+// Copyright (C) 2007-2026 Free Software Foundation, Inc.
 //
 // This file is part of the GNU ISO C++ Library.  This library is free
 // software; you can redistribute it and/or modify it under the
@@ -19,33 +19,34 @@
 // <http://www.gnu.org/licenses/>.
 //
 
-#include <string>
-#include <testsuite_hooks.h>
-
 #ifndef _TESTSUITE_ERROR_H
 #define _TESTSUITE_ERROR_H 1
+
+#include <string>
+#include <system_error>
+#include <testsuite_hooks.h>
 
 namespace __gnu_test
 {
   struct test_category : public std::error_category
-  { 
+  {
     virtual const char*
-    name() const 
-    { 
+    name() const noexcept
+    {
       const char* s = "__gnu_test::test_category";
       return s;
     }
 
-    virtual std::string 
+    virtual std::string
     message(int) const
     { return std::string("message to be determined"); }
   };
 
   struct test_derived_category : public test_category
-  { 
+  {
     virtual const char*
-    name() const 
-    { 
+    name() const noexcept
+    {
       const char* s = "__gnu_test::test_derived_category";
       return s;
     }

@@ -1,5 +1,4 @@
-// Copyright (C) 1994, 1996, 1997, 1998, 1999, 2000, 2001, 2002, 2007, 2009
-// Free Software Foundation
+// Copyright (C) 1994-2026 Free Software Foundation, Inc.
 //
 // This file is part of GCC.
 //
@@ -39,10 +38,10 @@ __pointer_catch (const __pbase_type_info *thr_type,
   // thr_type is really a __pointer_to_member_type_info.
   const __pointer_to_member_type_info *thrown_type =
     static_cast <const __pointer_to_member_type_info *> (thr_type);
-  
+
   if (*__context != *thrown_type->__context)
     return false;     // not pointers to member of same class
-  
+
   return __pbase_type_info::__pointer_catch (thrown_type, thr_obj, outer);
 }
 

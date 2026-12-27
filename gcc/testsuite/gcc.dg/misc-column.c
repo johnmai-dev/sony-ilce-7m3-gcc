@@ -13,13 +13,13 @@ extern void bar();
 
 void foo (void)
 {
-  if (a == b) /* { dg-warning "9:comparing floating point with" } */
+  if (a == b) /* { dg-warning "9:comparing floating-point with" } */
     bar ();
 
   if (p < q) /* { dg-warning "9:comparison of distinct pointer types" } */
     bar ();
 
-  if (&p == 0) /* { dg-warning "10:will never be NULL" } */
+  if (&p == 0) /* { dg-warning "10:comparison will always evaluate as 'false'" } */
     bar();
 
   if (p == 4) /* { dg-warning "9:comparison between pointer and integer" } */

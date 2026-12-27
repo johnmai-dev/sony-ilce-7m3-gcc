@@ -35,4 +35,3 @@ main()
 {
   apply<reverse_view >::type a2;
 }
-

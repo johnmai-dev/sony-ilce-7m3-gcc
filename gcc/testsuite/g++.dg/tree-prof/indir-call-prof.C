@@ -1,4 +1,4 @@
-/* { dg-options "-O2 -fdump-tree-optimized -fdump-tree-tree_profile" } */
+/* { dg-options "-O2 -fdump-tree-optimized-blocks-details -fdump-ipa-profile-optimized -fdump-ipa-afdo-optimized" } */
 
 struct A {
   A () {}
@@ -15,6 +15,7 @@ struct B : public A {
   { return 1; }
 };
 
+void * __attribute__((noinline,noclone)) wrap (void *p) { return p; }
 int
 main (void)
 {
@@ -23,17 +24,20 @@ main (void)
   
   A* p;
 
-  p = &a;
-  p->AA ();
+  int i;
 
-  p = &b;
-  p->AA ();
+  for (i = 0; i < 10000000; i++)
+    {
+      p = (A *)wrap ((void *)&a);
+      p->AA ();
+
+      p = (B *)wrap ((void *)&b);
+      p->AA ();
+    }
   
   return 0;
 }
 
-/* { dg-final-use { scan-tree-dump "Indirect call -> direct call.* AA transformation on insn" "tree_profile"} } */
-/* { dg-final-use { scan-tree-dump-not "Invalid sum" "optimized"} } */                                                                                
-/* { dg-final-use { cleanup-tree-dump "optimized" } } */                                                                                              
-/* { dg-final-use { cleanup-tree-dump "tree_profile" } } */                                                                                           
-
+/* { dg-final-use-not-autofdo { scan-ipa-dump "Indirect call -> direct call.* AA .will resolve by ipa-profile" "profile" } } */
+/* { dg-final-use-autofdo { scan-ipa-dump "Indirect call -> direct call.* AA .will resolve by ipa-profile" "afdo" } } */
+/* { dg-final-use-not-autofdo { scan-tree-dump-not "Invalid sum" "optimized" } } */

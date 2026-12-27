@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 B o d y                                  --
 --                                                                          --
---          Copyright (C) 2000-2007, Free Software Foundation, Inc.         --
+--          Copyright (C) 2000-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -23,24 +23,28 @@
 --                                                                          --
 ------------------------------------------------------------------------------
 
-with Atree;    use Atree;
-with Einfo;    use Einfo;
-with Lib;      use Lib;
-with Nlists;   use Nlists;
-with Sem_Util; use Sem_Util;
-with Sinfo;    use Sinfo;
-with Types;    use Types;
+with Atree;          use Atree;
+with Einfo.Entities; use Einfo.Entities;
+with Einfo.Utils;    use Einfo.Utils;
+with Lib;            use Lib;
+with Nlists;         use Nlists;
+with Sem_Aux;        use Sem_Aux;
+with Sem_Util;       use Sem_Util;
+with Sinfo.Nodes;    use Sinfo.Nodes;
+with Sinfo.Utils;    use Sinfo.Utils;
+with Types;          use Types;
 
 package body Live is
 
    --  Name_Set
 
-   --  The Name_Set type is used to store the temporary mark bits
-   --  used by the garbage collection of entities. Using a separate
-   --  array prevents using up any valuable per-node space and possibly
-   --  results in better locality and cache usage.
+   --  The Name_Set type is used to store the temporary mark bits used by the
+   --  garbage collection of entities. Using a separate array prevents using up
+   --  any valuable per-node space and possibly results in better locality and
+   --  cache usage.
 
-   type Name_Set is array (Node_Id range <>) of Boolean;
+   type Name_Set is array (Node_Id'Base range <>) of Boolean;
+   --  We use 'Base here, in case we want to add a predicate to Node_Id
    pragma Pack (Name_Set);
 
    function Marked (Marks : Name_Set; Name : Node_Id) return Boolean;
@@ -65,14 +69,13 @@ package body Live is
    --  The Mark phase is split into two phases:
 
    procedure Init_Marked (Root : Node_Id; Marks : out Name_Set);
-   --  For all subprograms, reset Is_Public flag if a pragma Eliminate
-   --  applies to the entity, and set the Marked flag to Is_Public
+   --  For all subprograms, reset Is_Public flag if a pragma Eliminate applies
+   --  to the entity, and set the Marked flag to Is_Public.
 
    procedure Trace_Marked (Root : Node_Id; Marks : in out Name_Set);
-   --  Traverse the tree skipping any unmarked subprogram bodies.
-   --  All visited entities are marked, as well as entities denoted
-   --  by a visited identifier or operator. When an entity is first
-   --  marked it is traced as well.
+   --  Traverse the tree skipping any unmarked subprogram bodies. All visited
+   --  entities are marked, as well as entities denoted by a visited identifier
+   --  or operator. When an entity is first marked it is traced as well.
 
    --  Local functions
 
@@ -81,9 +84,6 @@ package body Live is
 
    function Spec_Of (N : Node_Id) return Entity_Id;
    --  Given a subprogram body N, return defining identifier of its declaration
-
-   --  ??? the body of this package contains no comments at all, this
-   --  should be fixed!
 
    -------------
    -- Body_Of --
@@ -136,6 +136,10 @@ package body Live is
       function Process (N : Node_Id) return Traverse_Result;
       procedure Traverse is new Traverse_Proc (Process);
 
+      -------------
+      -- Process --
+      -------------
+
       function Process (N : Node_Id) return Traverse_Result is
       begin
          case Nkind (N) is
@@ -150,8 +154,8 @@ package body Live is
                Traverse (Spec_Of (N));
 
             when N_Package_Body_Stub =>
-               if Present (Library_Unit (N)) then
-                  Traverse (Proper_Body (Unit (Library_Unit (N))));
+               if Present (Subunit_Parent (N)) then
+                  Traverse (Proper_Body (Unit (Stub_Subunit (N))));
                end if;
 
             when N_Package_Body =>
@@ -232,6 +236,10 @@ package body Live is
       function Process (N : Node_Id) return Traverse_Result;
       procedure Traverse is new Traverse_Proc (Process);
 
+      -------------
+      -- Process --
+      -------------
+
       function Process (N : Node_Id) return Traverse_Result is
       begin
          case Nkind (N) is
@@ -242,8 +250,8 @@ package body Live is
                Traverse (Spec_Of (N));
 
             when N_Package_Body_Stub =>
-               if Present (Library_Unit (N)) then
-                  Traverse (Proper_Body (Unit (Library_Unit (N))));
+               if Present (Stub_Subunit (N)) then
+                  Traverse (Proper_Body (Unit (Stub_Subunit (N))));
                end if;
 
             when N_Package_Body =>
@@ -259,8 +267,11 @@ package body Live is
             when others =>
                null;
          end case;
+
          return OK;
       end Process;
+
+   --  Start of processing for Sweep
 
    begin
       Traverse (Root);
@@ -275,6 +286,10 @@ package body Live is
       function  Process (N : Node_Id) return Traverse_Result;
       procedure Process (N : Node_Id);
       procedure Traverse is new Traverse_Proc (Process);
+
+      -------------
+      -- Process --
+      -------------
 
       procedure Process (N : Node_Id) is
          Result : Traverse_Result;
@@ -291,8 +306,11 @@ package body Live is
 
       begin
          case Nkind (N) is
-            when N_Pragma | N_Generic_Declaration'Range |
-                 N_Subprogram_Declaration | N_Subprogram_Body_Stub =>
+            when N_Generic_Declaration'Range
+               | N_Pragma
+               | N_Subprogram_Body_Stub
+               | N_Subprogram_Declaration
+            =>
                Result := Skip;
 
             when N_Subprogram_Body =>
@@ -301,11 +319,14 @@ package body Live is
                end if;
 
             when N_Package_Body_Stub =>
-               if Present (Library_Unit (N)) then
-                  Traverse (Proper_Body (Unit (Library_Unit (N))));
+               if Present (Stub_Subunit (N)) then
+                  Traverse (Proper_Body (Unit (Stub_Subunit (N))));
                end if;
 
-            when N_Identifier | N_Operator_Symbol | N_Expanded_Name =>
+            when N_Expanded_Name
+               | N_Identifier
+               | N_Operator_Symbol
+            =>
                E := Entity (N);
 
                if E /= Empty and then not Marked (Marks, E) then
@@ -321,7 +342,7 @@ package body Live is
                end if;
 
             when N_Entity'Range =>
-               if (Ekind (N) = E_Component) and then not Marked (Marks, N) then
+               if Ekind (N) = E_Component and then not Marked (Marks, N) then
                   if Present (Discriminant_Checking_Func (N)) then
                      Process (Discriminant_Checking_Func (N));
                   end if;

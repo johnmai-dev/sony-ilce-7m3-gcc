@@ -1,7 +1,5 @@
 /* { dg-require-effective-target vect_condition } */
 
-#include <stdlib.h> 
-#include <stdio.h> 
 #include "tree-vect.h"
 
 #define M 32
@@ -19,7 +17,7 @@ __attribute__ ((noinline)) void
 foo (int z)
 {
   int j, i, x;
-  int curr_a, flag, next_a, curr_b, next_b;
+  int curr_a, curr_b;
 
   for (j = 0; j < M; j++) 
     {
@@ -30,7 +28,7 @@ foo (int z)
       for (i = 0; i < N; i++) 
         {
           curr_a = x > c[i] ? curr_a : z;
-          curr_b = x > c[i] ? next_b : 5;
+          curr_b = x > c[i] ? curr_b : 5;
         }
 
       x_out_a[j] = curr_a;
@@ -49,6 +47,7 @@ int main (void)
 
   foo (125);
 
+#pragma GCC novector
   for (j = 0; j < M; j++)
     if (x_out_a[j] != 125
         || x_out_b[j] != 5)
@@ -57,7 +56,6 @@ int main (void)
   return 0;
 }
 
-/* { dg-final { scan-tree-dump-times "OUTER LOOP VECTORIZED" 1 "vect" { xfail vect_no_align } } } */
-/* { dg-final { cleanup-tree-dump "vect" } } */
+/* { dg-final { scan-tree-dump-times "OUTER LOOP VECTORIZED" 1 "vect" { xfail { vect_no_align && { ! vect_hw_misalign } } } } } */
 
 

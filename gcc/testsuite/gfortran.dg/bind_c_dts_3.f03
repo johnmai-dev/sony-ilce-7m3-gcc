@@ -26,14 +26,12 @@ type, bind(c):: t3 ! { dg-error "BIND.C. derived type" }
 end type t3
 
 contains
-  subroutine sub0(my_type, expected_value) bind(c) ! { dg-error "is not C interoperable" }
+  subroutine sub0(my_type, expected_value) bind(c)
     type(my_c_type_1) :: my_type
     integer(c_int), value :: expected_value
 
     if (my_type%my_nested_type%i .ne. expected_value) then
-       call abort ()
+       STOP 1
     end if
   end subroutine sub0
 end module bind_c_dts_3
-
-! { dg-final { cleanup-modules "bind_c_dts_3" } }

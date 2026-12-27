@@ -3,7 +3,7 @@
 
 namespace foo
 {
-  void x (bool);     // { dg-message "candidates" }
+  void x (bool);     // { dg-message "note" }
   void x (char);     // { dg-message "note" } candidates
   void x (int);      // { dg-message "note" } candidates
   void x (double);   // { dg-message "note" } candidates

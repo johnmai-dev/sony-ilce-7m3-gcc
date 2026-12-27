@@ -1,10 +1,15 @@
 // PR c++/36872
-// { dg-do "run" }
+// { dg-do run }
+// { dg-skip-if "requires hosted libstdc++ for cassert" { ! hostedlib } }
 #include <cassert>
 
 struct S {
     S (const S&) throw ();
-    S (int) throw (int);
+    S (int)
+#if __cplusplus <= 201402L
+    throw (int)			// { dg-warning "deprecated" "" { target { c++11 && { ! c++17 } } } }
+#endif
+    ;
 };
 
 int main ()

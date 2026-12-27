@@ -1,5 +1,8 @@
-#ifndef NO_LABEL_VALUES
-f ()
+/* { dg-require-effective-target label_values } */
+/* { dg-require-effective-target indirect_jumps } */
+
+void
+f (void)
 {
   long *sp;
   long *pc;
@@ -26,6 +29,3 @@ f ()
     goto *pc++;
   }
 }
-#else
-int x;
-#endif

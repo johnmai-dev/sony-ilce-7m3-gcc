@@ -4,10 +4,10 @@
 
 template <class T>
 struct A {
-  A<T>();
+  A<T>(); // { dg-error "template-id" "" { target c++20 } }
 };
 
 template <class T>
 A<T>::A<T>()   // { dg-error "constructor|qualified name" }
 {
-} // { dg-error "end of input" }
+}

@@ -12,6 +12,9 @@
    forced a splitter through the output pattern "#", but there was no
    matching splitter.  */
 
+void abort (void);
+void exit (int);
+
 struct xx
  {
    int a;

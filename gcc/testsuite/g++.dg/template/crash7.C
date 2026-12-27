@@ -6,10 +6,8 @@
 // nested type.
 
 template <typename> struct A
-{					// { not-dg-error "candidates" }
-    template <typename> A(typename A::X) {} // { dg-error "no type" }
+{
+    template <typename> A(typename A::X) {} // { dg-error "does not name a type" }
 };
 
-A<void> a;	// { not-dg-error "instantiated|no match" }
-// We currently don't give the "no match" error because we don't add the
-// invalid constructor template to TYPE_METHODS.
+A<void> a;			// { dg-error "no match" }

@@ -1,5 +1,6 @@
 ! { dg-do compile }
 ! { dg-require-effective-target vect_float }
+! { dg-additional-options "--param vect-max-version-for-alias-checks=0" }
 
 subroutine s243(ntimes,ld,n,ctime,dtime,a,b,c,d,e,aa,bb,cc)
       
@@ -12,5 +13,4 @@ real t1,t2,chksum,ctime,dtime,cs1d
 end
 
 ! { dg-final { scan-tree-dump-times "vectorized 2 loops" 1 "vect"   } }
-! { dg-final { cleanup-tree-dump "vect" } }
 

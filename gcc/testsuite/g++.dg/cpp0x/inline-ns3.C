@@ -1,3 +1,5 @@
+// { dg-do compile { target c++11 } }
+
 namespace C
 {
   void f();

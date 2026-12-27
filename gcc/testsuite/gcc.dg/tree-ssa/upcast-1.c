@@ -1,4 +1,4 @@
-/* { do-go compile } */
+/* { dg-do compile } */
 /* { dg-options "-fdump-tree-gimple" } */
 
 typedef struct { int i; } Foo;
@@ -9,4 +9,3 @@ Foo *bar(void)
 }
 
 /* { dg-final { scan-tree-dump "&foo;" "gimple" } } */
-/* { dg-final { cleanup-tree-dump "gimple" } } */

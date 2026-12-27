@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 B o d y                                  --
 --                                                                          --
---          Copyright (C) 1997-2008, Free Software Foundation, Inc.         --
+--          Copyright (C) 1997-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -26,20 +26,20 @@
 --  GNATDLL is a Windows specific tool for building a DLL.
 --  Both relocatable and non-relocatable DLL's are supported
 
+with Gnatvsn;
+with MDLL.Fil; use MDLL.Fil;
+with MDLL.Utl;
+with Switch;   use Switch;
+
 with Ada.Text_IO;           use Ada.Text_IO;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Exceptions;        use Ada.Exceptions;
 with Ada.Command_Line;      use Ada.Command_Line;
-with GNAT.OS_Lib;           use GNAT.OS_Lib;
-with GNAT.Command_Line;     use GNAT.Command_Line;
-with Gnatvsn;
 
-with MDLL.Fil;              use MDLL.Fil;
-with MDLL.Utl;              use MDLL.Utl;
+with GNAT.OS_Lib;       use GNAT.OS_Lib;
+with GNAT.Command_Line; use GNAT.Command_Line;
 
 procedure Gnatdll is
-
-   use type GNAT.OS_Lib.Argument_List;
 
    procedure Syntax;
    --  Print out usage
@@ -134,10 +134,8 @@ procedure Gnatdll is
       P ("   -l file       File contains a list-of-files to be added to "
          & "the library");
       P ("   -e file       Definition file containing exports");
-      P ("   -d file       Put objects in the relocatable dynamic "
+      P ("   -d file       Put objects in the dynamic "
          & "library <file>");
-      P ("   -b addr       Set base address for the relocatable DLL");
-      P ("                 default address is " & Default_DLL_Address);
       P ("   -a[addr]      Build non-relocatable DLL at address <addr>");
       P ("                 if <addr> is not specified use "
          & Default_DLL_Address);
@@ -172,11 +170,8 @@ procedure Gnatdll is
       --  Add the files listed in List_Filename (one by line) to the list
       --  of file to handle
 
-      Max_Files   : constant := 5_000;
-      Max_Options : constant :=   100;
-      --  These are arbitrary limits, a better way will be to use linked list.
-      --  No, a better choice would be to use tables ???
-      --  Limits on what???
+      Max_Files   : constant := 50_000;
+      Max_Options : constant :=  1_000;
 
       Ofiles : Argument_List (1 .. Max_Files);
       O      : Positive := Ofiles'First;
@@ -269,7 +264,6 @@ procedure Gnatdll is
 
       loop
          case Getopt ("g h v q k a? b: d: e: l: n m I:") is
-
             when ASCII.NUL =>
                exit;
 
@@ -303,11 +297,9 @@ procedure Gnatdll is
                end if;
 
             when 'k' =>
-
                MDLL.Kill_Suffix := True;
 
             when 'a' =>
-
                if Parameter = "" then
 
                   --  Default address for a relocatable dynamic library.
@@ -321,14 +313,7 @@ procedure Gnatdll is
 
                Must_Build_Relocatable := False;
 
-            when 'b' =>
-
-               DLL_Address := To_Unbounded_String (Parameter);
-
-               Must_Build_Relocatable := True;
-
             when 'e' =>
-
                Def_Filename := To_Unbounded_String (Parameter);
 
             when 'd' =>
@@ -345,11 +330,9 @@ procedure Gnatdll is
                Build_Mode := Dynamic_Lib;
 
             when 'm' =>
-
                Gen_Map_File := True;
 
             when 'n' =>
-
                Build_Import := False;
 
             when 'l' =>
@@ -396,14 +379,12 @@ procedure Gnatdll is
 
       loop
          case Getopt ("*") is
-
             when ASCII.NUL =>
                exit;
 
             when others =>
                Bopts (B) := new String'(Full_Switch);
                B := B + 1;
-
          end case;
       end loop;
 
@@ -502,9 +483,13 @@ procedure Gnatdll is
       end loop;
    end Check_Context;
 
+   procedure Check_Version_And_Help is new Check_Version_And_Help_G (Syntax);
+
 --  Start of processing for Gnatdll
 
 begin
+   Check_Version_And_Help ("GNATDLL", "1997");
+
    if Ada.Command_Line.Argument_Count = 0 then
       Help := True;
    else

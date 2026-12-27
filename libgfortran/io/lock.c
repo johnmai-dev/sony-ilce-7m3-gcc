@@ -1,8 +1,8 @@
 /* Thread/recursion locking
-   Copyright 2002, 2003, 2004, 2005, 2007, 2009 Free Software Foundation, Inc.
+   Copyright (C) 2002-2026 Free Software Foundation, Inc.
    Contributed by Paul Brook <paul@nowt.org> and Andy Vaught
 
-This file is part of the GNU Fortran 95 runtime library (libgfortran).
+This file is part of the GNU Fortran runtime library (libgfortran).
 
 Libgfortran is free software; you can redistribute it and/or
 modify it under the terms of the GNU General Public
@@ -41,7 +41,7 @@ library_start (st_parameter_common *cmp)
 void
 free_ionml (st_parameter_dt *dtp)
 {
-  namelist_info * t1, *t2;
+  namelist_info *t1, *t2;
 
   /* Delete the namelist, if it exists.  */
 
@@ -52,13 +52,13 @@ free_ionml (st_parameter_dt *dtp)
 	{
 	  t2 = t1;
 	  t1 = t1->next;
-	  free_mem (t2->var_name);
+	  free (t2->var_name);
 	  if (t2->var_rank)
 	    {
-	     free_mem (t2->dim);
-	     free_mem (t2->ls);
+	     free (t2->dim);
+	     free (t2->ls);
 	    }
-	  free_mem (t2);
+	  free (t2);
 	}
     }
   dtp->u.p.ionml = NULL;

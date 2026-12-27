@@ -1,3 +1,5 @@
+/* { dg-add-options stack_size } */
+
 /* PR optimization/8750
    Used to fail under Cygwin with 
    -O2 -fomit-frame-pointer        
@@ -21,7 +23,7 @@ static void foo ()
     a[0]=0;
     memset( &a[0], 0xCD, STRLEN );
     a[STRLEN]=0;
-    if (strlen(a) != STRLEN)
+    if (__builtin_strlen(a) != STRLEN)
       abort ();
 }
 

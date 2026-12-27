@@ -1,7 +1,6 @@
 /* { dg-require-effective-target vect_int } */
 
 #include <stdarg.h>
-#include <stdlib.h>
 #include "tree-vect.h"
 
 #define N 128
@@ -28,11 +27,14 @@ main ()
 {
   int i;
 
+  check_vect ();
+
   for (i = 0; i < N; i++)
     a[i] = i;
 
   main1 ();
 
+#pragma GCC novector
   for (i = 0; i < N; i++)
     if (res[i] != a[i] >> 8)
       abort ();
@@ -40,4 +42,3 @@ main ()
   return 0;
 }
 
-/* { dg-final { cleanup-tree-dump "vect" } } */

@@ -1,6 +1,7 @@
 /* PR gcov-profile/34610 */
 /* { dg-do compile } */
 /* { dg-options "-O2 -fprofile-arcs -fopenmp" } */
+/* { dg-require-profiling "-fprofile-generate" } */
 
 extern void bar (int);
 extern void baz (int) __attribute__((noreturn));
@@ -26,5 +27,3 @@ foo (int k)
   for (i = 0; i < 10; ++i)
     bar (i);
 }
-
-/* { dg-final { cleanup-coverage-files } } */

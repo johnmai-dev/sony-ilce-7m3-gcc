@@ -13,5 +13,5 @@ struct A
 
 template<int> void foo()
 {
-  unique(A().begin); // { dg-error "no matching function" "" }
+  unique(A().begin); // { dg-error "invalid use of non-static member function" }
 }

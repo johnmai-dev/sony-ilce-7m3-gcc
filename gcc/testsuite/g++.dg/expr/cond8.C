@@ -1,5 +1,4 @@
 // PR c++/22434
-// { dg-options "" }
 
 struct A
 {
@@ -9,5 +8,5 @@ struct A
 
 void foo(const int i, bool b)
 {
-  b ? A(0) : i; // { dg-error "conversion|initializing" } 
+  b ? A(0) : i; // { dg-error "" }
 }

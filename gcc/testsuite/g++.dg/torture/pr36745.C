@@ -1,6 +1,6 @@
 /* PR target/36745 */
 /* { dg-do compile } */
-/* { dg-options "-O2 -fPIC" } */
+/* { dg-options "-O2 -fPIC -Wno-return-type" } */
 /* { dg-require-effective-target fpic } */
 
 typedef __SIZE_TYPE__ size_t;
@@ -52,6 +52,7 @@ public: inline QMap ():d (&QMapData::shared_null)
 };
 struct QVectorData
 {
+  QBasicAtomicInt ref;
   static QVectorData shared_null;
 };
 template < typename T > struct QVectorTypedData

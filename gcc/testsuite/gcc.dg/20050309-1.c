@@ -2,7 +2,12 @@
    output reloads.  */
 
 /* { dg-do compile } */
-/* { dg-options "-O2 -fprofile-generate" } */
+/* { dg-require-profiling "-fprofile-generate" } */
+/* { dg-options "-std=gnu17 -O2 -fprofile-generate" } */
+
+void lookup ();
+int hash ();
+void error ();
 
 char *
 test(char *ret, int *counter, void *schema,
@@ -34,5 +39,3 @@ test(char *ret, int *counter, void *schema,
   error (1, 0, 0, node, "%s", name);
   return 0;
 }
-
-/* { dg-final { cleanup-coverage-files } } */

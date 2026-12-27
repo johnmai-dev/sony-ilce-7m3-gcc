@@ -1,4 +1,5 @@
 ! { dg-do compile }
+! { dg-options "-std=legacy" }
 ! PR fortran/25071
 ! Check if actual argument is too short
 !
@@ -47,3 +48,6 @@
            y(1) = 'hello world'
         end subroutine
        end
+
+ ! Remove -Wstringop-overflow warnings.
+ ! { dg-prune-output "overflows the destination" }

@@ -1,8 +1,8 @@
-// { dg-do compile }
-// { dg-options "-Wall" { target *-*-* } }
+// { dg-do compile { target c++11 } }
+// { dg-options "-Wall" }
 // -*- C++ -*-
  
-// Copyright (C) 2004, 2009 Free Software Foundation, Inc.
+// Copyright (C) 2004-2026 Free Software Foundation, Inc.
  
 // This library is free software; you can redistribute it and/or
 // modify it under the terms of the GNU General Public License as
@@ -44,7 +44,12 @@ case_labels(bitmask_type b)
       break;
     case std::ios_base::trunc:
       break;
-    case std::_S_ios_openmode_end:
+#ifdef __cpp_lib_ios_noreplace
+    case std::ios_base::noreplace:
       break;
+#endif
     }
+  using underlying_type = std::underlying_type<bitmask_type>::type;
+  static_assert( sizeof(underlying_type) == sizeof(int),
+      "underlying type has same range of values as int");
 }

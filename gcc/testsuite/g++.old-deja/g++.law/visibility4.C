@@ -8,10 +8,11 @@
 
 class A {
 public:
-     int b; // { dg-error "" } private
+     int b; 
 };
 
-class C : private A {                   // NOTE WELL. private, not public
+class C : private A // { dg-message "" } private
+{                   
 public:
         int d;
 };

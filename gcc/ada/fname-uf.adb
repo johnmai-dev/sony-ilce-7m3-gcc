@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 B o d y                                  --
 --                                                                          --
---          Copyright (C) 1992-2007, Free Software Foundation, Inc.         --
+--          Copyright (C) 1992-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -30,7 +30,6 @@ with Krunch;
 with Opt;      use Opt;
 with Osint;    use Osint;
 with Table;
-with Targparm; use Targparm;
 with Uname;    use Uname;
 with Widechar; use Widechar;
 
@@ -73,8 +72,8 @@ package body Fname.UF is
      Key        => Unit_Name_Type,
      Hash       => SFN_Hash,
      Equal      => "=");
-   --  Hash table allowing rapid access to SFN_Table, the element value
-   --  is an index into this table.
+   --  Hash table allowing rapid access to SFN_Table, the element value is an
+   --  index into this table.
 
    type SFN_Pattern_Entry is record
       Pat : String_Ptr;   -- File name pattern (with asterisk in it)
@@ -91,9 +90,18 @@ package body Fname.UF is
      Table_Initial        => 10,
      Table_Increment      => 100,
      Table_Name           => "SFN_Patterns");
-   --  Table recording all calls to Set_File_Name_Pattern. Note that the
-   --  first two entries are set to represent the standard GNAT rules
-   --  for file naming.
+   --  Table recording calls to Set_File_Name_Pattern. Note that the last two
+   --  entries are set to represent the standard GNAT rules for file naming;
+   --  that invariant is maintained by Set_File_Name_Pattern.
+
+   procedure Instantiate_SFN_Pattern
+     (Pattern   : SFN_Pattern_Entry;
+      Buf       : in out Bounded_String;
+      Is_Predef : Boolean := False);
+   --  On entry, Buf must contain a unit name. After returning, Buf contains
+   --  the file name corresponding to the unit following the naming pattern
+   --  described by Pattern. Is_Predef must be whether the unit name in Buf
+   --  is a predefined unit name as defined by Is_Predefined_Unit_Name.
 
    -----------------------
    -- File_Name_Of_Body --
@@ -127,9 +135,9 @@ package body Fname.UF is
      (Fname : File_Name_Type) return Expected_Unit_Type
    is
    begin
-      --  In syntax checking only mode or in multiple unit per file mode,
-      --  there can be more than one unit in a file, so the file name is
-      --  not a useful guide to the nature of the unit.
+      --  In syntax checking only mode or in multiple unit per file mode, there
+      --  can be more than one unit in a file, so the file name is not a useful
+      --  guide to the nature of the unit.
 
       if Operating_Mode = Check_Syntax
         or else Multiple_Unit_Index /= 0
@@ -137,8 +145,8 @@ package body Fname.UF is
          return Unknown;
       end if;
 
-      --  Search the file mapping table, if we find an entry for this
-      --  file we know whether it is a spec or a body.
+      --  Search the file mapping table, if we find an entry for this file we
+      --  know whether it is a spec or a body.
 
       for J in SFN_Table.First .. SFN_Table.Last loop
          if Fname = SFN_Table.Table (J).F then
@@ -150,8 +158,8 @@ package body Fname.UF is
          end if;
       end loop;
 
-      --  If no entry in file naming table, assume .ads/.adb for spec/body
-      --  and return unknown if we have neither of these two cases.
+      --  If no entry in file naming table, assume .ads/.adb for spec/body and
+      --  return unknown if we have neither of these two cases.
 
       Get_Name_String (Fname);
 
@@ -166,6 +174,31 @@ package body Fname.UF is
       return Unknown;
    end Get_Expected_Unit_Type;
 
+   ---------------------------
+   -- Get_Default_File_Name --
+   ---------------------------
+
+   function Get_Default_File_Name (Uname : Unit_Name_Type) return String is
+      L : constant Int := SFN_Patterns.Last;
+
+      Buf : Bounded_String;
+
+      Pattern : SFN_Pattern_Entry;
+   begin
+      Get_Unit_Name_String (Buf, Uname, False);
+
+      if Is_Spec_Name (Uname) then
+         Pattern := SFN_Patterns.Table (L - 1);
+      else
+         pragma Assert (Is_Body_Name (Uname));
+         Pattern := SFN_Patterns.Table (L);
+      end if;
+
+      Instantiate_SFN_Pattern (Pattern, Buf);
+
+      return To_String (Buf);
+   end Get_Default_File_Name;
+
    -------------------
    -- Get_File_Name --
    -------------------
@@ -179,8 +212,8 @@ package body Fname.UF is
       --  Set to 's' or 'b' for spec or body or to 'u' for a subunit
 
       Unit_Char_Search : Character;
-      --  Same as Unit_Char, except that in the case of 'u' for a subunit,
-      --  we set Unit_Char_Search to 'b' if we do not find a subunit match.
+      --  Same as Unit_Char, except that in the case of 'u' for a subunit, we
+      --  set Unit_Char_Search to 'b' if we do not find a subunit match.
 
       N : Int;
 
@@ -188,9 +221,11 @@ package body Fname.UF is
       Fname : File_Name_Type := No_File;
       --  Path name and File name for mapping
 
+      Unit_Buf : Bounded_String;
+
    begin
-      --  Null or error name means that some previous error occurred
-      --  This is an unrecoverable error, so signal it.
+      --  Null or error name means that some previous error occurred. This is
+      --  an unrecoverable error, so signal it.
 
       if Uname in Error_Unit_Name_Or_No_Unit_Name then
          raise Unrecoverable_Error;
@@ -200,8 +235,8 @@ package body Fname.UF is
 
       Fname := Mapped_File_Name (Uname);
 
-      --  If the unit name is already mapped, return the corresponding
-      --  file name from the map.
+      --  If the unit name is already mapped, return the corresponding file
+      --  name from the map.
 
       if Fname /= No_File then
          return Fname;
@@ -217,7 +252,7 @@ package body Fname.UF is
 
       --  Here for the case where the name was not found in the table
 
-      Get_Decoded_Name_String (Uname);
+      Append_Decoded (Unit_Buf, Uname);
 
       --  A special fudge, normally we don't have operator symbols present,
       --  since it is always an error to do so. However, if we do, at this
@@ -232,25 +267,31 @@ package body Fname.UF is
 
       --    _and_.ads
 
-      --  which is bit peculiar, but we keep it that way. This means that
-      --  we avoid bombs due to writing a bad file name, and w get expected
-      --  error processing downstream, e.g. a compilation following gnatchop.
+      --  which is bit peculiar, but we keep it that way. This means that we
+      --  avoid bombs due to writing a bad file name, and we get expected error
+      --  processing downstream, e.g. a compilation following gnatchop.
 
-      if Name_Buffer (1) = '"' then
-         Get_Name_String (Uname);
-         Name_Len := Name_Len + 1;
-         Name_Buffer (Name_Len)     := Name_Buffer (Name_Len - 1);
-         Name_Buffer (Name_Len - 1) := Name_Buffer (Name_Len - 2);
-         Name_Buffer (Name_Len - 2) := '_';
-         Name_Buffer (1)            := '_';
+      if Unit_Buf.Chars (1) = '"' then
+         Unit_Buf.Length := 0;
+         Append (Unit_Buf, Uname);
+         Unit_Buf.Length := Unit_Buf.Length + 1;
+         Unit_Buf.Chars (Unit_Buf.Length) :=
+           Unit_Buf.Chars (Unit_Buf.Length - 1);
+         Unit_Buf.Chars (Unit_Buf.Length - 1) :=
+           Unit_Buf.Chars (Unit_Buf.Length - 2);
+         Unit_Buf.Chars (Unit_Buf.Length - 2) := '_';
+         Unit_Buf.Chars (1) := '_';
       end if;
 
       --  Deal with spec or body suffix
 
-      Unit_Char := Name_Buffer (Name_Len);
+      Unit_Char := Unit_Buf.Chars (Unit_Buf.Length);
       pragma Assert (Unit_Char = 'b' or else Unit_Char = 's');
-      pragma Assert (Name_Len >= 3 and then Name_Buffer (Name_Len - 1) = '%');
-      Name_Len := Name_Len - 2;
+      pragma
+        Assert
+          (Unit_Buf.Length >= 3
+             and then Unit_Buf.Chars (Unit_Buf.Length - 1) = '%');
+      Unit_Buf.Length := Unit_Buf.Length - 2;
 
       if Subunit then
          Unit_Char := 'u';
@@ -259,36 +300,18 @@ package body Fname.UF is
       --  Now we need to find the proper translation of the name
 
       declare
-         Uname : constant String (1 .. Name_Len) :=
-                   Name_Buffer (1 .. Name_Len);
-
          Pent : Nat;
-         Plen : Natural;
          Fnam : File_Name_Type := No_File;
-         J    : Natural;
-         Dot  : String_Ptr;
-         Dotl : Natural;
-
-         Is_Predef : Boolean;
-         --  Set True for predefined file
-
-         function C (N : Natural) return Character;
-         --  Return N'th character of pattern
-
-         function C (N : Natural) return Character is
-         begin
-            return SFN_Patterns.Table (Pent).Pat (N);
-         end C;
 
       --  Start of search through pattern table
 
       begin
-         --  Search pattern table to find a matching entry. In the general
-         --  case we do two complete searches. The first time through we
-         --  stop only if a matching file is found, the second time through
-         --  we accept the first match regardless. Note that there will
-         --  always be a match the second time around, because of the
-         --  default entries at the end of the table.
+         --  Search pattern table to find a matching entry. In the general case
+         --  we do two complete searches. The first time through we stop only
+         --  if a matching file is found, the second time through we accept the
+         --  first match regardless. Note that there will always be a match the
+         --  second time around, because of the default entries at the end of
+         --  the table.
 
          for No_File_Check in False .. True loop
             Unit_Char_Search := Unit_Char;
@@ -300,144 +323,26 @@ package body Fname.UF is
             Pent := SFN_Patterns.First;
             while Pent <= SFN_Patterns.Last loop
                if SFN_Patterns.Table (Pent).Typ = Unit_Char_Search then
-                  Name_Len := 0;
-
-                  --  Determine if we have a predefined file name
-
-                  Name_Len := Uname'Length;
-                  Name_Buffer (1 .. Name_Len) := Uname;
-                  Is_Predef :=
-                    Is_Predefined_File_Name (Renamings_Included => True);
-
                   --  Found a match, execute the pattern
+                  declare
+                     Is_Predef : constant Boolean :=
+                       Is_Predefined_Unit_Name
+                         (Uname, Renamings_Included => True);
 
-                  Name_Len := Uname'Length;
-                  Name_Buffer (1 .. Name_Len) := Uname;
+                     Buf : Bounded_String;
+                  begin
+                     Append (Buf, Unit_Buf);
 
-                  --  Apply casing, except that we do not do this for the case
-                  --  of a predefined library file. For the latter, we always
-                  --  use the all lower case name, regardless of the setting.
+                     Instantiate_SFN_Pattern
+                       (SFN_Patterns.Table (Pent), Buf, Is_Predef);
 
-                  if not Is_Predef then
-                     Set_Casing (SFN_Patterns.Table (Pent).Cas);
-                  end if;
-
-                  --  If dot translation required do it
-
-                  Dot  := SFN_Patterns.Table (Pent).Dot;
-                  Dotl := Dot.all'Length;
-
-                  if Dot.all /= "." then
-                     J := 1;
-
-                     while J <= Name_Len loop
-                        if Name_Buffer (J) = '.' then
-
-                           if Dotl = 1 then
-                              Name_Buffer (J) := Dot (Dot'First);
-
-                           else
-                              Name_Buffer (J + Dotl .. Name_Len + Dotl - 1) :=
-                                Name_Buffer (J + 1 .. Name_Len);
-                              Name_Buffer (J .. J + Dotl - 1) := Dot.all;
-                              Name_Len := Name_Len + Dotl - 1;
-                           end if;
-
-                           J := J + Dotl;
-
-                        --  Skip past wide char sequences to avoid messing
-                        --  with dot characters that are part of a sequence.
-
-                        elsif Name_Buffer (J) = ASCII.ESC
-                          or else (Upper_Half_Encoding
-                                    and then
-                                      Name_Buffer (J) in Upper_Half_Character)
-                        then
-                           Skip_Wide (Name_Buffer, J);
-                        else
-                           J := J + 1;
-                        end if;
-                     end loop;
-                  end if;
-
-                  --  Here move result to right if preinsertion before *
-
-                  Plen := SFN_Patterns.Table (Pent).Pat'Length;
-                  for K in 1 .. Plen loop
-                     if C (K) = '*' then
-                        if K /= 1 then
-                           Name_Buffer (1 + K - 1 .. Name_Len + K - 1) :=
-                             Name_Buffer (1 .. Name_Len);
-
-                           for L in 1 .. K - 1 loop
-                              Name_Buffer (L) := C (L);
-                           end loop;
-
-                           Name_Len := Name_Len + K - 1;
-                        end if;
-
-                        for L in K + 1 .. Plen loop
-                           Name_Len := Name_Len + 1;
-                           Name_Buffer (Name_Len) := C (L);
-                        end loop;
-
-                        exit;
-                     end if;
-                  end loop;
-
-                  --  Execute possible crunch on constructed name. The krunch
-                  --  operation excludes any extension that may be present.
-
-                  J := Name_Len;
-                  while J > 1 loop
-                     exit when Name_Buffer (J) = '.';
-                     J := J - 1;
-                  end loop;
-
-                  --  Case of extension present
-
-                  if J > 1 then
-                     declare
-                        Ext : constant String := Name_Buffer (J .. Name_Len);
-
-                     begin
-                        --  Remove extension
-
-                        Name_Len := J - 1;
-
-                        --  Krunch what's left
-
-                        Krunch
-                          (Name_Buffer,
-                           Name_Len,
-                           Integer (Maximum_File_Name_Length),
-                           Debug_Flag_4,
-                           OpenVMS_On_Target);
-
-                        --  Replace extension
-
-                        Name_Buffer
-                          (Name_Len + 1 .. Name_Len + Ext'Length) := Ext;
-                        Name_Len := Name_Len + Ext'Length;
-                     end;
-
-                  --  Case of no extension present, straight krunch on
-                  --  the entire file name.
-
-                  else
-                     Krunch
-                       (Name_Buffer,
-                        Name_Len,
-                        Integer (Maximum_File_Name_Length),
-                        Debug_Flag_4);
-                  end if;
-
-                  Fnam := Name_Find;
+                     Fnam := Name_Find (Buf);
+                  end;
 
                   --  If we are in the second search of the table, we accept
-                  --  the file name without checking, because we know that
-                  --  the file does not exist, except when May_Fail is True,
-                  --  in which case we return No_File.
+                  --  the file name without checking, because we know that the
+                  --  file does not exist, except when May_Fail is True, in
+                  --  which case we return No_File.
 
                   if No_File_Check then
                      if May_Fail then
@@ -451,31 +356,35 @@ package body Fname.UF is
                   else
                      Pname := Find_File (Fnam, Source);
 
-                     --  If it does exist, we add it to the mappings and
-                     --  return the file name.
+                     --  If it does exist, we add it to the mappings and return
+                     --  the file name.
 
                      if Pname /= No_File then
 
-                        --  Add to mapping, so that we don't do another
-                        --  path search in Find_File for this file name
-                        --  and, if we use a mapping file, we are ready
-                        --  to update it at the end of this compilation
-                        --  for the benefit of other compilation processes.
+                        --  Add to mapping, so that we don't do another path
+                        --  search in Find_File for this file name and, if we
+                        --  use a mapping file, we are ready to update it at
+                        --  the end of this compilation for the benefit of
+                        --  other compilation processes.
 
                         Add_To_File_Map (Get_File_Name.Uname, Fnam, Pname);
                         return Fnam;
 
-                     --  If there are only two entries, they are those of
-                     --  the default GNAT naming scheme. The file does
-                     --  not exist, but there is no point doing the
-                     --  second search, because we will end up with the
-                     --  same file name. Just return the file name.
+                     --  If there are only two entries, they are those of the
+                     --  default GNAT naming scheme. The file does not exist,
+                     --  but there is no point doing the second search, because
+                     --  we will end up with the same file name. Just return
+                     --  the file name, or No_File if May_Fail is True.
 
                      elsif SFN_Patterns.Last = 2 then
-                        return Fnam;
+                        if May_Fail then
+                           return No_File;
+                        else
+                           return Fnam;
+                        end if;
 
-                     --  The file does not exist, but there may be other
-                     --  naming scheme. Keep on searching.
+                     --  The file does not exist, but there may be other naming
+                     --  scheme. Keep on searching.
 
                      else
                         Fnam := No_File;
@@ -486,9 +395,9 @@ package body Fname.UF is
                Pent := Pent + 1;
             end loop;
 
-            --  If search failed, and was for a subunit, repeat the search
-            --  with Unit_Char_Search reset to 'b', since in the normal case
-            --  we simply treat subunits as bodies.
+            --  If search failed, and was for a subunit, repeat the search with
+            --  Unit_Char_Search reset to 'b', since in the normal case we
+            --  simply treat subunits as bodies.
 
             if Fnam = No_File and then Unit_Char_Search = 'u' then
                Unit_Char_Search := 'b';
@@ -499,8 +408,8 @@ package body Fname.UF is
 
          end loop;
 
-         --  Something is wrong if search fails completely, since the
-         --  default entries should catch all possibilities at this stage.
+         --  Something is wrong if search fails completely, since the default
+         --  entries should catch all possibilities at this stage.
 
          raise Program_Error;
       end;
@@ -529,8 +438,8 @@ package body Fname.UF is
       SFN_Table.Init;
       SFN_Patterns.Init;
 
-      --  Add default entries to SFN_Patterns.Table to represent the
-      --  standard default GNAT rules for file name translation.
+      --  Add default entries to SFN_Patterns.Table to represent the standard
+      --  default GNAT rules for file name translation.
 
       SFN_Patterns.Append (New_Val =>
         (Pat => new String'("*.ads"),
@@ -545,14 +454,153 @@ package body Fname.UF is
          Cas => All_Lower_Case));
    end Initialize;
 
+   -----------------------------
+   -- Instantiate_SFN_Pattern --
+   -----------------------------
+
+   procedure Instantiate_SFN_Pattern
+     (Pattern   : SFN_Pattern_Entry;
+      Buf       : in out Bounded_String;
+      Is_Predef : Boolean := False)
+   is
+      function C (N : Natural) return Character;
+      --  Return N'th character of pattern
+
+      function C (N : Natural) return Character is
+      begin
+         return Pattern.Pat (N);
+      end C;
+
+      Dot : constant String_Ptr := Pattern.Dot;
+
+      Dotl : constant Natural := Dot.all'Length;
+
+      Plen : constant Natural := Pattern.Pat'Length;
+
+      J : Natural;
+   begin
+      --  Apply casing, except that we do not do this for the case
+      --  of a predefined library file. For the latter, we always
+      --  use the all lower case name, regardless of the setting.
+
+      if not Is_Predef then
+         Set_Casing (Buf, Pattern.Cas);
+      end if;
+
+      --  If dot translation required do it
+
+      if Dot.all /= "." then
+         J := 1;
+
+         while J <= Buf.Length loop
+            if Buf.Chars (J) = '.' then
+
+               if Dotl = 1 then
+                  Buf.Chars (J) := Dot (Dot'First);
+
+               else
+                  Buf.Chars (J + Dotl .. Buf.Length + Dotl - 1) :=
+                    Buf.Chars (J + 1 .. Buf.Length);
+                  Buf.Chars (J .. J + Dotl - 1) := Dot.all;
+                  Buf.Length := Buf.Length + Dotl - 1;
+               end if;
+
+               J := J + Dotl;
+
+            --  Skip past wide char sequences to avoid messing with
+            --  dot characters that are part of a sequence.
+
+            elsif Buf.Chars (J) = ASCII.ESC
+              or else (Upper_Half_Encoding
+                        and then
+                          Buf.Chars (J) in Upper_Half_Character)
+            then
+               Skip_Wide (Buf.Chars, J);
+            else
+               J := J + 1;
+            end if;
+         end loop;
+      end if;
+
+      --  Here move result to right if preinsertion before *
+
+      for K in 1 .. Plen loop
+         if C (K) = '*' then
+            if K /= 1 then
+               Buf.Chars (1 + K - 1 .. Buf.Length + K - 1) :=
+                 Buf.Chars (1 .. Buf.Length);
+
+               for L in 1 .. K - 1 loop
+                  Buf.Chars (L) := C (L);
+               end loop;
+
+               Buf.Length := Buf.Length + K - 1;
+            end if;
+
+            for L in K + 1 .. Plen loop
+               Buf.Length := Buf.Length + 1;
+               Buf.Chars (Buf.Length) := C (L);
+            end loop;
+
+            exit;
+         end if;
+      end loop;
+
+      --  Execute possible crunch on constructed name. The krunch
+      --  operation excludes any extension that may be present.
+
+      J := Buf.Length;
+      while J > 1 loop
+         exit when Buf.Chars (J) = '.';
+         J := J - 1;
+      end loop;
+
+      --  Case of extension present
+
+      if J > 1 then
+         declare
+            Ext : constant String := Buf.Chars (J .. Buf.Length);
+
+         begin
+            --  Remove extension
+
+            Buf.Length := J - 1;
+
+            --  Krunch what's left
+
+            Krunch
+              (Buf.Chars,
+               Buf.Length,
+               Integer (Maximum_File_Name_Length),
+               Debug_Flag_4);
+
+            --  Replace extension
+
+            Buf.Chars
+              (Buf.Length + 1 .. Buf.Length + Ext'Length) := Ext;
+            Buf.Length := Buf.Length + Ext'Length;
+         end;
+
+      --  Case of no extension present, straight krunch on the
+      --  entire file name.
+
+      else
+         Krunch
+           (Buf.Chars,
+            Buf.Length,
+            Integer (Maximum_File_Name_Length),
+            Debug_Flag_4);
+      end if;
+   end Instantiate_SFN_Pattern;
+
    ----------
    -- Lock --
    ----------
 
    procedure Lock is
    begin
-      SFN_Table.Locked := True;
       SFN_Table.Release;
+      SFN_Table.Locked := True;
    end Lock;
 
    -------------------
@@ -585,9 +633,9 @@ package body Fname.UF is
    begin
       SFN_Patterns.Increment_Last;
 
-      --  Move up the last two entries (the default ones) and then
-      --  put the new entry into the table just before them (we
-      --  always have the default entries be the last ones).
+      --  Move up the last two entries (the default ones) and then put the new
+      --  entry into the table just before them (we always have the default
+      --  entries be the last ones).
 
       SFN_Patterns.Table (L + 1) := SFN_Patterns.Table (L);
       SFN_Patterns.Table (L)     := SFN_Patterns.Table (L - 1);
@@ -600,7 +648,7 @@ package body Fname.UF is
 
    function SFN_Hash (F : Unit_Name_Type) return SFN_Header_Num is
    begin
-      return SFN_Header_Num (Int (F) rem SFN_Header_Num'Range_Length);
+      return SFN_Header_Num (Int (F) mod SFN_Header_Num'Range_Length);
    end SFN_Hash;
 
 begin

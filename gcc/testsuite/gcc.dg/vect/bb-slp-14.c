@@ -1,7 +1,6 @@
 /* { dg-require-effective-target vect_int } */
 
 #include <stdarg.h>
-#include <stdio.h>
 #include "tree-vect.h"
 
 #define N 16 
@@ -15,7 +14,8 @@ main1 (unsigned int x, unsigned int y)
   int i;
   unsigned int a0, a1, a2, a3;
 
-  /* Not consecutive load with permutation - not supported.  */
+  /* Not consecutive load with permutation - supported with building up
+     the vector from scalars.  */
   a0 = in[0] + 23;
   a1 = in[1] + 142;
   a2 = in[1] + 2;
@@ -25,6 +25,9 @@ main1 (unsigned int x, unsigned int y)
   out[1] = a1 * y;
   out[2] = a2 * x;
   out[3] = a3 * y;
+
+  if (x)
+    __asm__ volatile ("" : : : "memory");
 
   /* Check results.  */
   if (out[0] != (in[0] + 23) * x
@@ -45,6 +48,5 @@ int main (void)
   return 0;
 }
 
-/* { dg-final { scan-tree-dump-times "basic block vectorized using SLP" 0 "slp"  } } */
-/* { dg-final { cleanup-tree-dump "slp" } } */
+/* { dg-final { scan-tree-dump-times "optimized: basic block" 1 "slp2" { target vect_int_mult } } } */
   

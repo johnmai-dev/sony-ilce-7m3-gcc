@@ -1,4 +1,5 @@
 /* { dg-do compile } */
+/* { dg-additional-options "-ffast-math" } */
 
 typedef double d_type;
 struct
@@ -29,5 +30,4 @@ main (void)
 {
   d_type tmp = main1 ();
 }
-/* { dg-final { cleanup-tree-dump "vect" } } */
 

@@ -1,3 +1,4 @@
+/* { dg-additional-options "-ffast-math" } */
 /* { dg-require-effective-target vect_double } */
 
 /* need -funsafe-math-optimizations to vectorize the summation.
@@ -52,4 +53,3 @@ int main (void)
 }
 
 /* { dg-final { scan-tree-dump-times "vectorized 3 loops" 1 "vect" } } */
-/* { dg-final { cleanup-tree-dump "vect" } } */

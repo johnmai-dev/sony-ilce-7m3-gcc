@@ -1,5 +1,6 @@
 // { dg-do run  }
 // { dg-options "-O" }
+
 typedef struct { } e;
 
 char *p;

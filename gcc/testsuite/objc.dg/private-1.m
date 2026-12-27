@@ -1,6 +1,7 @@
 /* Test errors for accessing @private and @protected variables.  */
 /* Author: Nicola Pero <nicola@brainstorm.co.uk>.  */
 /* { dg-do compile } */
+/* { dg-additional-options "-Wno-objc-root-class" } */
 #include <objc/objc.h>
 
 @interface MySuperClass
@@ -34,8 +35,8 @@
 - (void) test
 {
   /* Private variables simply don't exist in the subclass.  */
-  private = 12;/* { dg-error "undeclared" } */
-  /* { dg-message "function it appears in" "" { target *-*-* } { 37 } } */
+  private = 12;  /* { dg-error "instance variable" } */
+  /* { dg-message "function it appears in" "" { target *-*-* } .-1 } */
 
   protected = 12; /* Ok  */
   public = 12;    /* Ok  */

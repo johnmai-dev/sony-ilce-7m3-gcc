@@ -6,7 +6,7 @@
 --                                                                          --
 --                                 B o d y                                  --
 --                                                                          --
---          Copyright (C) 1992-2009, Free Software Foundation, Inc.         --
+--          Copyright (C) 1992-2026, Free Software Foundation, Inc.         --
 --                                                                          --
 -- GNAT is free software;  you can  redistribute it  and/or modify it under --
 -- terms of the  GNU General Public License as published  by the Free Soft- --
@@ -33,13 +33,22 @@ package body Ch2 is
    --  Local functions, used only in this chapter
 
    procedure Scan_Pragma_Argument_Association
-     (Identifier_Seen : in out Boolean;
-      Association     : out Node_Id);
-   --  Scans out a pragma argument association. Identifier_Seen is true on
-   --  entry if a previous association had an identifier, and gets set True if
-   --  the scanned association has an identifier (this is used to check the
+     (Identifier_Seen   : in out Boolean;
+      Association       : out Node_Id;
+      Reserved_Words_OK : Boolean := False);
+   --  Scans out a pragma argument association. Identifier_Seen is True on
+   --  entry if a previous association had an identifier, and gets set True
+   --  if the scanned association has an identifier (this is used to check the
    --  rule that no associations without identifiers can follow an association
-   --  which has an identifier). The result is returned in Association.
+   --  which has an identifier). The result is returned in Association. Flag
+   --  For_Pragma_Restrictions should be set when arguments are being parsed
+   --  for pragma Restrictions.
+   --
+   --  Note: We allow attribute forms Pre'Class, Post'Class, Invariant'Class,
+   --  Type_Invariant'Class in place of a pragma argument identifier. Rather
+   --  than handle this case specially, we replace such references with
+   --  one of the special internal identifiers _Pre, _Post, _Invariant, or
+   --  _Type_Invariant, and this procedure is where this replacement occurs.
 
    ---------------------
    -- 2.3  Identifier --
@@ -53,41 +62,24 @@ package body Ch2 is
 
    --  Error recovery: can raise Error_Resync (cannot return Error)
 
-   function P_Identifier (C : Id_Check := None) return Node_Id is
+   function P_Identifier
+     (C         : Id_Check := None;
+      Force_Msg : Boolean  := False)
+     return Node_Id
+   is
       Ident_Node : Node_Id;
 
    begin
       --  All set if we do indeed have an identifier
 
       if Token = Tok_Identifier then
-
-         --  Ada 2005 (AI-284): Compiling in Ada95 mode we warn that INTERFACE,
-         --  OVERRIDING, and SYNCHRONIZED are new reserved words.
-
-         if Ada_Version = Ada_95
-           and then Warn_On_Ada_2005_Compatibility
-         then
-            if Token_Name = Name_Overriding
-              or else Token_Name = Name_Synchronized
-              or else (Token_Name = Name_Interface
-                        and then Prev_Token /= Tok_Pragma)
-            then
-               Error_Msg_N ("& is a reserved word in Ada 2005?", Token_Node);
-            end if;
-         end if;
-
-         Ident_Node := Token_Node;
-         Scan; -- past Identifier
-         return Ident_Node;
+         Check_Future_Keyword;
 
       --  If we have a reserved identifier, manufacture an identifier with
       --  a corresponding name after posting an appropriate error message
 
       elsif Is_Reserved_Identifier (C) then
-         Scan_Reserved_Identifier (Force_Msg => False);
-         Ident_Node := Token_Node;
-         Scan; -- past the node
-         return Ident_Node;
+         Scan_Reserved_Identifier (Force_Msg => Force_Msg);
 
       --  Otherwise we have junk that cannot be interpreted as an identifier
 
@@ -95,6 +87,15 @@ package body Ch2 is
          T_Identifier; -- to give message
          raise Error_Resync;
       end if;
+
+      if Style_Check then
+         Style.Check_Defining_Identifier_Casing;
+      end if;
+
+      Ident_Node := Token_Node;
+      Scan; -- past the identifier
+
+      return Ident_Node;
    end P_Identifier;
 
    --------------------------
@@ -198,6 +199,82 @@ package body Ch2 is
 
    --  Handled by scanner as part of string literal handling (see 2.4)
 
+   ---------------------------------------
+   --  2.6  Interpolated String Literal --
+   ---------------------------------------
+
+   --  INTERPOLATED_STRING_LITERAL ::=
+   --    'f' "{INTERPOLATED_STRING_ELEMENT}" {
+   --        "{INTERPOLATED_STRING_ELEMENT}" }
+
+   --  INTERPOLATED_STRING_ELEMENT ::=
+   --     ESCAPED_CHARACTER | INTERPOLATED_EXPRESSION
+   --   | non_quotation_mark_non_left_brace_GRAPHIC_CHARACTER
+
+   --  ESCAPED_CHARACTER ::= '\GRAPHIC_CHARACTER'
+
+   --  INTERPOLATED_EXPRESSION ::= '{' EXPRESSION '}'
+
+   --  Interpolated string element and escaped character rules are handled by
+   --  scanner as part of string literal handling.
+
+   -----------------------------------
+   -- P_Interpolated_String_Literal --
+   -----------------------------------
+
+   function P_Interpolated_String_Literal return Node_Id is
+      Elements_List : constant List_Id := New_List;
+      Saved_State   : constant Boolean := Inside_Interpolated_String_Literal;
+      String_Node   : Node_Id;
+
+   begin
+      String_Node := New_Node (N_Interpolated_String_Literal, Token_Ptr);
+      Inside_Interpolated_String_Literal := True;
+
+      Scan;   --  past 'f'
+
+      if Token /= Tok_String_Literal then
+         Error_Msg_SC ("string literal expected");
+
+      else
+         Set_Is_Interpolated_String_Literal (Token_Node);
+         Append_To (Elements_List, Token_Node);
+         Scan;  --  past string_literal
+
+         while Token in Tok_Left_Curly_Bracket | Tok_String_Literal loop
+
+            --  Interpolated expression
+
+            if Token = Tok_Left_Curly_Bracket then
+               declare
+                  Saved_In_Expr : constant Boolean :=
+                    Inside_Interpolated_String_Expression;
+
+               begin
+                  Scan; --  past '{'
+                  Inside_Interpolated_String_Expression := True;
+                  Append_To (Elements_List, P_Expression);
+                  Inside_Interpolated_String_Expression := Saved_In_Expr;
+                  T_Right_Curly_Bracket;
+               end;
+            else
+               if Prev_Token /= Tok_Right_Curly_Bracket then
+                  Error_Msg_SC ("unexpected string literal");
+               end if;
+
+               Set_Is_Interpolated_String_Literal (Token_Node);
+               Append_To (Elements_List, Token_Node);
+               Scan; --  past string_literal
+            end if;
+         end loop;
+      end if;
+
+      Inside_Interpolated_String_Literal := Saved_State;
+      Set_Expressions (String_Node, Elements_List);
+
+      return String_Node;
+   end P_Interpolated_String_Literal;
+
    ------------------
    -- 2.7  Comment --
    ------------------
@@ -228,26 +305,6 @@ package body Ch2 is
    --  in fact the bodies ARE present, supplied by these pragmas.
 
    function P_Pragma (Skipping : Boolean := False) return Node_Id is
-      Interface_Check_Required : Boolean := False;
-      --  Set True if check of pragma INTERFACE is required
-
-      Import_Check_Required : Boolean := False;
-      --  Set True if check of pragma IMPORT is required
-
-      Arg_Count : Int := 0;
-      --  Number of argument associations processed
-
-      Identifier_Seen : Boolean := False;
-      --  Set True if an identifier is encountered for a pragma argument. Used
-      --  to check that there are no more arguments without identifiers.
-
-      Prag_Node     : Node_Id;
-      Prag_Name     : Name_Id;
-      Semicolon_Loc : Source_Ptr;
-      Ident_Node    : Node_Id;
-      Assoc_Node    : Node_Id;
-      Result        : Node_Id;
-
       procedure Skip_Pragma_Semicolon;
       --  Skip past semicolon at end of pragma
 
@@ -257,29 +314,41 @@ package body Ch2 is
 
       procedure Skip_Pragma_Semicolon is
       begin
-         if Token /= Tok_Semicolon then
+         --  If skipping the pragma, ignore a missing semicolon
 
-            --  If skipping the pragma, ignore a missing semicolon
+         if Token /= Tok_Semicolon and then Skipping then
+            null;
 
-            if Skipping then
-               null;
-
-            --  Otherwise demand a semicolon
-
-            else
-               T_Semicolon;
-            end if;
-
-         --  Scan past semicolon if present
+         --  Otherwise demand a semicolon
 
          else
-            Scan;
+            T_Semicolon;
          end if;
       end Skip_Pragma_Semicolon;
+
+      --  Local variables
+
+      Import_Check_Required : Boolean := False;
+      --  Set True if check of pragma IMPORT or INTERFACE is required
+
+      Arg_Count : Nat := 0;
+      --  Number of argument associations processed
+
+      Identifier_Seen : Boolean := False;
+      --  Set True if an identifier is encountered for a pragma argument. Used
+      --  to check that there are no more arguments without identifiers.
+
+      Assoc_Node    : Node_Id;
+      Ident_Node    : Node_Id;
+      Prag_Name     : Name_Id;
+      Prag_Node     : Node_Id;
+      Result        : Node_Id;
+      Semicolon_Loc : Source_Ptr;
 
    --  Start of processing for P_Pragma
 
    begin
+      Inside_Pragma := True;
       Prag_Node := New_Node (N_Pragma, Token_Ptr);
       Scan; -- past PRAGMA
       Prag_Name := Token_Name;
@@ -291,12 +360,10 @@ package body Ch2 is
       --  Ada 2005 (AI-284): INTERFACE is a new reserved word but it is
       --  allowed as a pragma name.
 
-      if Ada_Version >= Ada_05
-        and then Token = Tok_Interface
-      then
-         Prag_Name := Name_Interface;
-         Ident_Node  := Make_Identifier (Token_Ptr, Name_Interface);
-         Scan; -- past INTERFACE
+      if Is_Reserved_Keyword (Token) then
+         Prag_Name  := Keyword_Name (Token);
+         Ident_Node := Make_Identifier (Token_Ptr, Prag_Name);
+         Scan; -- past the keyword
       else
          Ident_Node := P_Identifier;
       end if;
@@ -306,11 +373,20 @@ package body Ch2 is
       --  See if special INTERFACE/IMPORT check is required
 
       if SIS_Entry_Active then
-         Interface_Check_Required := (Prag_Name = Name_Interface);
-         Import_Check_Required    := (Prag_Name = Name_Import);
+         Import_Check_Required :=
+           Prag_Name = Name_Import or else Prag_Name = Name_Interface;
       else
-         Interface_Check_Required := False;
-         Import_Check_Required    := False;
+         Import_Check_Required := False;
+      end if;
+
+      --  Set global to indicate if we are within a Depends pragma
+
+      if Chars (Ident_Node) = Name_Depends
+        or else Chars (Ident_Node) = Name_Refined_Depends
+      then
+         Inside_Depends := True;
+      elsif Chars (Ident_Node) = Name_Abstract_State then
+         Inside_Abstract_State := True;
       end if;
 
       --  Scan arguments. We assume that arguments are present if there is
@@ -319,18 +395,21 @@ package body Ch2 is
 
       if Token = Tok_Left_Paren
         or else (Token /= Tok_Semicolon
-                   and then not Token_Is_At_Start_Of_Line)
+                  and then not Token_Is_At_Start_Of_Line)
       then
          Set_Pragma_Argument_Associations (Prag_Node, New_List);
          T_Left_Paren;
 
          loop
             Arg_Count := Arg_Count + 1;
-            Scan_Pragma_Argument_Association (Identifier_Seen, Assoc_Node);
 
-            if Arg_Count = 2
-              and then (Interface_Check_Required or else Import_Check_Required)
-            then
+            Scan_Pragma_Argument_Association
+              (Identifier_Seen   => Identifier_Seen,
+               Association       => Assoc_Node,
+               Reserved_Words_OK =>
+                 Prag_Name in Name_Restriction_Warnings | Name_Restrictions);
+
+            if Arg_Count = 2 and then Import_Check_Required then
                --  Here is where we cancel the SIS active status if this pragma
                --  supplies a body for the currently active subprogram spec.
 
@@ -364,6 +443,12 @@ package body Ch2 is
 
       Semicolon_Loc := Token_Ptr;
 
+      --  Cancel indication of being within a pragma
+
+      Inside_Depends        := False;
+      Inside_Abstract_State := False;
+      Inside_Pragma         := False;
+
       --  Now we have two tasks left, we need to scan out the semicolon
       --  following the pragma, and we have to call Par.Prag to process
       --  the pragma. Normally we do them in this order, however, there
@@ -389,8 +474,10 @@ package body Ch2 is
    exception
       when Error_Resync =>
          Resync_Past_Semicolon;
+         Inside_Depends        := False;
+         Inside_Abstract_State := False;
+         Inside_Pragma         := False;
          return Error;
-
    end P_Pragma;
 
    --  This routine is called if a pragma is encountered in an inappropriate
@@ -433,18 +520,16 @@ package body Ch2 is
    --  Error recovery: Cannot raise Error_Resync
 
    procedure P_Pragmas_Opt (List : List_Id) is
-      P     : Node_Id;
+      P : Node_Id;
 
    begin
       while Token = Tok_Pragma loop
          P := P_Pragma;
 
          if Nkind (P) /= N_Error
-          and then (Pragma_Name (P) = Name_Assert
-                      or else
-                    Pragma_Name (P) = Name_Debug)
+           and then Pragma_Name_Unmapped (P) in Name_Assert | Name_Debug
          then
-            Error_Msg_Name_1 := Pragma_Name (P);
+            Error_Msg_Name_1 := Pragma_Name_Unmapped (P);
             Error_Msg_N
               ("pragma% must be in declaration/statement context", P);
          else
@@ -461,19 +546,94 @@ package body Ch2 is
    --    [pragma_argument_IDENTIFIER =>] NAME
    --  | [pragma_argument_IDENTIFIER =>] EXPRESSION
 
+   --  In Ada 2012, there are two more possibilities:
+
+   --  PRAGMA_ARGUMENT_ASSOCIATION ::=
+   --    [pragma_argument_ASPECT_MARK =>] NAME
+   --  | [pragma_argument_ASPECT_MARK =>] EXPRESSION
+
+   --  where the interesting allowed cases (which do not fit the syntax of the
+   --  first alternative above) are
+
+   --  ASPECT_MARK ::=
+   --    Pre'Class | Post'Class | Invariant'Class | Type_Invariant'Class
+
+   --  We allow this special usage in all Ada modes, but it would be a pain to
+   --  allow these aspects to pervade the pragma syntax, and the representation
+   --  of pragma nodes internally. So what we do is to replace these
+   --  ASPECT_MARK forms with identifiers whose name is one of the special
+   --  internal names _Pre, _Post, _Invariant, or _Type_Invariant.
+
    --  Error recovery: cannot raise Error_Resync
 
    procedure Scan_Pragma_Argument_Association
-     (Identifier_Seen : in out Boolean;
-      Association     : out Node_Id)
+     (Identifier_Seen   : in out Boolean;
+      Association       : out Node_Id;
+      Reserved_Words_OK : Boolean := False)
    is
-      Scan_State      : Saved_Scan_State;
+      function P_Expression_Or_Reserved_Word return Node_Id;
+      --  Parse an expression or, if the token is one of the following reserved
+      --  words, construct an identifier with proper Chars field.
+      --    Access
+      --    Delta
+      --    Digits
+      --    Mod
+      --    Range
+
+      -----------------------------------
+      -- P_Expression_Or_Reserved_Word --
+      -----------------------------------
+
+      function P_Expression_Or_Reserved_Word return Node_Id is
+         Word    : Node_Id;
+         Word_Id : Name_Id;
+
+      begin
+         Word_Id := No_Name;
+
+         if Token = Tok_Access then
+            Word_Id := Name_Access;
+            Scan; -- past ACCESS
+
+         elsif Token = Tok_Delta then
+            Word_Id := Name_Delta;
+            Scan; -- past DELTA
+
+         elsif Token = Tok_Digits then
+            Word_Id := Name_Digits;
+            Scan; -- past DIGITS
+
+         elsif Token = Tok_Mod then
+            Word_Id := Name_Mod;
+            Scan; -- past MOD
+
+         elsif Token = Tok_Range then
+            Word_Id := Name_Range;
+            Scan; -- post RANGE
+         end if;
+
+         if Word_Id = No_Name then
+            return P_Expression;
+         else
+            Word := New_Node (N_Identifier, Token_Ptr);
+            Set_Chars (Word, Word_Id);
+            return Word;
+         end if;
+      end P_Expression_Or_Reserved_Word;
+
+      --  Local variables
+
+      Expression_Node : Node_Id;
       Identifier_Node : Node_Id;
-      Id_Present      : Boolean;
+      Identifier_OK   : Boolean;
+      Scan_State      : Saved_Scan_State;
+
+   --  Start of processing for Scan_Pragma_Argument_Association
 
    begin
       Association := New_Node (N_Pragma_Argument_Association, Token_Ptr);
       Set_Chars (Association, No_Name);
+      Identifier_OK := False;
 
       --  Argument starts with identifier
 
@@ -483,34 +643,105 @@ package body Ch2 is
          Scan; -- past Identifier
 
          if Token = Tok_Arrow then
-            Identifier_Seen := True;
             Scan; -- past arrow
-            Set_Chars (Association, Chars (Identifier_Node));
-            Id_Present := True;
+            Identifier_OK := True;
 
-         --  Case of argument with no identifier
+         --  Case of one of the special aspect forms
+
+         elsif Token = Tok_Apostrophe then
+            Scan; -- past apostrophe
+
+            --  We have apostrophe, so check for identifier'Class
+
+            if Token /= Tok_Identifier or else Token_Name /= Name_Class then
+               null;
+
+            --  We have identifier'Class, check for arrow
+
+            else
+               Scan; -- Past Class
+
+               if Token /= Tok_Arrow then
+                  null;
+
+               --  Here we have scanned identifier'Class =>
+
+               else
+                  Identifier_OK := True;
+                  Scan; -- past arrow
+
+                  case Chars (Identifier_Node) is
+                     when Name_Pre =>
+                        Set_Chars (Identifier_Node, Name_uPre);
+
+                     when Name_Post =>
+                        Set_Chars (Identifier_Node, Name_uPost);
+
+                     when Name_Type_Invariant =>
+                        Set_Chars (Identifier_Node, Name_uType_Invariant);
+
+                     when Name_Invariant =>
+                        Set_Chars (Identifier_Node, Name_uInvariant);
+
+                     --  If it is X'Class => for some invalid X, we will give
+                     --  an error, and forget that 'Class was present, which
+                     --  will give better error recovery. We could do a spell
+                     --  check here, but it seems too much work.
+
+                     when others =>
+                        Error_Msg_SC ("invalid aspect id for pragma");
+                  end case;
+               end if;
+            end if;
+         end if;
+
+         --  Identifier was present
+
+         if Identifier_OK then
+            Set_Chars (Association, Chars (Identifier_Node));
+            Identifier_Seen := True;
+
+         --  Identifier not present after all
 
          else
             Restore_Scan_State (Scan_State); -- to Identifier
-            Id_Present := False;
          end if;
+      end if;
 
-      --  Argument does not start with identifier
+      --  Diagnose error of "positional" argument for pragma appearing after
+      --  a "named" argument (quotes here are because that's not quite accurate
+      --  Ada RM terminology).
 
+      --  Since older GNAT versions did not generate this error, disable this
+      --  message in Relaxed_RM_Semantics mode to help legacy code using e.g.
+      --  codepeer.
+
+      if Identifier_Seen
+        and not Identifier_OK
+        and not Relaxed_RM_Semantics
+      then
+         Error_Msg_SC ("|pragma argument identifier required here");
+         Error_Msg_SC ("\since previous argument had identifier (RM 2.8(4))");
+      end if;
+
+      if Identifier_OK then
+
+         --  Certain pragmas such as Restriction_Warnings and Restrictions
+         --  allow reserved words to appear as expressions when checking for
+         --  prohibited uses of attributes.
+
+         if Reserved_Words_OK
+           and then Chars (Identifier_Node) = Name_No_Use_Of_Attribute
+         then
+            Expression_Node := P_Expression_Or_Reserved_Word;
+         else
+            Expression_Node := P_Expression;
+         end if;
       else
-         Id_Present := False;
+         Expression_Node := P_Expression_If_OK;
       end if;
 
-      if Identifier_Seen and not Id_Present then
-         Error_Msg_SC
-           ("|pragma argument identifier required here (RM 2.8(4))");
-      end if;
-
-      if Id_Present then
-         Set_Expression (Association, P_Expression);
-      else
-         Set_Expression (Association, P_Expression_If_OK);
-      end if;
+      Set_Expression (Association, Expression_Node);
    end Scan_Pragma_Argument_Association;
 
 end Ch2;

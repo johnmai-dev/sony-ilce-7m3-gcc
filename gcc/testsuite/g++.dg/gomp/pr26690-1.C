@@ -1,9 +1,9 @@
 // PR c++/26690
 // { dg-do compile }
 
-struct A
-{					// { dg-message "A::A\\(const A&\\)" }
-  A (int);				// { dg-message "candidates" }
+struct A			// { dg-message "A::A|candidate expects" }
+{
+  A (int);				// { dg-message "note" }
 };
 
 void

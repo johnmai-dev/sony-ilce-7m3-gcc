@@ -1,13 +1,14 @@
-// { dg-do assemble  }
+// { dg-do compile  }
 
-class A { // { dg-error "" } synthesized copy ctor
+class A { // { dg-message "A::A\\\(const A&\\\)" } synthesized copy ctor
+  // { dg-message "'class A' defined here" "note" { target *-*-* } .-1 }
 public:
-  A(int);			// { dg-error "" } referenced below
-  A(float);			// { dg-error "" } referenced below
+  A(int);			// { dg-message "A::A\\\(int\\\)" }
+  A(float);			// { dg-message "A::A\\\(float\\\)" }
   ~A();
 };
 
-A::A() {		// { dg-error "" } 
+A::A() {		// { dg-error "no declaration matches" } 
 }
   
 A::A(int) {
