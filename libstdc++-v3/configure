@@ -52612,6 +52612,20 @@ ac_compiler_gnu=$ac_cv_c_compiler_gnu
 
 
 
+# Sony ships glibc with a separate libpthread.  Weak references cannot
+# extract its members from a static archive.  Use the same POSIX binding
+# in the library and its installed inline functions.
+case "$host" in
+  arm-sony-linux-gnueabi)
+    if test "$target_thread_file" = posix; then
+
+$as_echo "#define _GLIBCXX_GTHREAD_USE_WEAK 0" >>confdefs.h
+
+      GLIBCXX_LIBS="$GLIBCXX_LIBS -lpthread"
+    fi
+    ;;
+esac
+
 # For Filesystem TS.
 for ac_header in fcntl.h dirent.h sys/statvfs.h utime.h
 do :
@@ -54156,7 +54170,7 @@ $as_echo "$glibcxx_cv_libbacktrace_atomics" >&6; }
     CXXFLAGS='-O0 -S'
 
     cat > conftest.$ac_ext << EOF
-#line 54159 "configure"
+#line 54173 "configure"
 #include <stddef.h>
 int main()
 {

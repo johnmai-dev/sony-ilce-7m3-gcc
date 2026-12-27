@@ -662,6 +662,9 @@
    undefined for platform defaults */
 #undef _GLIBCXX_FULLY_DYNAMIC_STRING
 
+/* Define to 0 if libstdc++ requires the POSIX thread library. */
+#undef _GLIBCXX_GTHREAD_USE_WEAK
+
 /* Define if gthreads library is available. */
 #undef _GLIBCXX_HAS_GTHREADS
 

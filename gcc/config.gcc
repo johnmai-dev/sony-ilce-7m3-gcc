@@ -1529,6 +1529,9 @@ arm*-*-linux-* | arm*-*-uclinuxfdpiceabi)
 	    tm_file="$tm_file arm/sony-linux.h"
 	    extra_options="$extra_options arm/sony-linux.opt"
 	    extra_gcc_objs="$extra_gcc_objs driver-sony.o"
+	    if test x"$thread_file" = xposix; then
+		tm_defines="$tm_defines LIBSTDCXX_PTHREAD"
+	    fi
 	    ;;
 	*-androideabi)
 	    tmake_file="$tmake_file arm/t-linux-androideabi"

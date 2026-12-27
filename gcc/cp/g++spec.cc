@@ -131,6 +131,11 @@ lang_specific_driver (struct cl_decoded_option **in_decoded_options,
   /* By default, we don't add -lstdc++exp.  */
   bool need_experimental = false;
 
+#ifdef LIBSTDCXX_PTHREAD
+  /* The target libstdc++ and its inline functions require libpthread.  */
+  bool need_pthread = true;
+#endif
+
   /* Whether to also compile module std.  */
   bool std_module = false;
 
@@ -190,6 +195,12 @@ lang_specific_driver (struct cl_decoded_option **in_decoded_options,
 	    /* Unrecognized libraries (e.g. -lfoo) may require libstdc++.  */
 	    library = (library == 0) ? 1 : library;
 	  break;
+
+#ifdef LIBSTDCXX_PTHREAD
+	case OPT_pthread:
+	  need_pthread = false;
+	  break;
+#endif
 
 	case OPT_pg:
 	case OPT_p:
@@ -318,6 +329,9 @@ lang_specific_driver (struct cl_decoded_option **in_decoded_options,
      should be set to NULL to signal that it need not be appended.  */
   if (which_library == USE_LIBCXX && LIBCXXABI != NULL)
     num_args += 4;
+#ifdef LIBSTDCXX_PTHREAD
+  num_args += need_pthread;
+#endif
   new_decoded_options = XNEWVEC (struct cl_decoded_option, num_args);
 
   i = 0;
@@ -461,6 +475,16 @@ lang_specific_driver (struct cl_decoded_option **in_decoded_options,
 	  generate_option (OPT_Wl_, LD_DYNAMIC_OPTION, 1, CL_DRIVER,
 			   &new_decoded_options[j]);
 	  j++;
+	}
+#endif
+#ifdef LIBSTDCXX_PTHREAD
+      /* Put this after LD_DYNAMIC_OPTION so -static-libstdc++ alone
+	 does not pull a static libpthread into a dynamic program.  */
+      if (need_pthread && which_library == USE_LIBSTDCXX)
+	{
+	  generate_option (OPT_l, "pthread", 1, CL_DRIVER,
+			   &new_decoded_options[j++]);
+	  ++added_libraries;
 	}
 #endif
     }

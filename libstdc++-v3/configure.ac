@@ -615,6 +615,19 @@ GLIBCXX_CONFIGURE_TESTSUITE
 # For gthread support.  Depends on GLIBCXX_ENABLE_SYMVERS.
 GLIBCXX_CHECK_GTHREADS
 
+# Sony ships glibc with a separate libpthread.  Weak references cannot
+# extract its members from a static archive.  Use the same POSIX binding
+# in the library and its installed inline functions.
+case "$host" in
+  arm-sony-linux-gnueabi)
+    if test "$target_thread_file" = posix; then
+      AC_DEFINE([_GLIBCXX_GTHREAD_USE_WEAK], [0],
+                [Define to 0 if libstdc++ requires the POSIX thread library.])
+      GLIBCXX_LIBS="$GLIBCXX_LIBS -lpthread"
+    fi
+    ;;
+esac
+
 # For Filesystem TS.
 AC_CHECK_HEADERS([fcntl.h dirent.h sys/statvfs.h utime.h])
 GLIBCXX_ENABLE_FILESYSTEM_TS
