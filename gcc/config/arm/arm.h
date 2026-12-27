@@ -2479,7 +2479,8 @@ const char *arm_be8_option (int argc, const char **argv);
 #define BE8_SPEC_FUNCTION			\
   { "be8_linkopt", arm_be8_option },
 
-# define EXTRA_SPEC_FUNCTIONS			\
+#define EXTRA_SPEC_FUNCTIONS ARM_EXTRA_SPEC_FUNCTIONS
+#define ARM_EXTRA_SPEC_FUNCTIONS		\
   MCPU_MTUNE_NATIVE_FUNCTIONS			\
   ASM_CPU_SPEC_FUNCTIONS			\
   CANON_ARCH_SPEC_FUNCTION			\

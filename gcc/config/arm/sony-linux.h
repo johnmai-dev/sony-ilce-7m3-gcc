@@ -1,5 +1,5 @@
 /* Configuration for SONY ARM GNU/Linux EABI target.
-   Copyright (C) 2010
+   Copyright (C) 2010, 2026
    Free Software Foundation, Inc.
 
 This file is part of GCC.
@@ -18,19 +18,32 @@ You should have received a copy of the GNU General Public License
 along with GCC; see the file COPYING3.  If not see
 <http://www.gnu.org/licenses/>.  */
 
-/* Select dialect defaults before the configured CPU, float ABI and FPU.
-   ARM always supplies a CPU default.  Let the regular ARM specs canonicalize
-   the resulting options for cc1, the assembler and multilib selection.  */
+extern const char *arm_sony_default (int, const char **);
+
+#undef EXTRA_SPEC_FUNCTIONS
+#define EXTRA_SPEC_FUNCTIONS \
+  ARM_EXTRA_SPEC_FUNCTIONS \
+  { "sony_default", arm_sony_default },
+
+/* As in TARGET_MODE_SPECS, an explicit architecture takes precedence.  */
+#define SONY_ARCH_OR_CPU "%{march=*:arch %*;mcpu=*:cpu %*}"
+
+/* ARM always supplies a configured CPU.  Process unset in a separate
+   self-spec so the removed switches are gone before testing for defaults.
+   Leave canonicalization and multilib selection to the ARM driver.  */
 #undef OPTION_DEFAULT_SPECS
 #define OPTION_DEFAULT_SPECS                                            \
-  { "cpu",                                                              \
+  { "cpu", ARCH_CPU_CLEANUP_SPECS },                                   \
+  { "cpu",                                                             \
     "%{tarmv7a:%{tthumb2|tthumb2nfp:%econflicting Sony target options}}" \
     " %{tthumb2:%{tthumb2nfp:%econflicting Sony target options}}"       \
     " %{tarmv7a|tthumb2|tthumb2nfp:%{!march=*:%{!mcpu=*:-march=armv7-a}}}" \
-    " %{tthumb2|tthumb2nfp:%{!marm:%{!mthumb:-mthumb}}}"                \
-    " %{tarmv7a|tthumb2:%{!mfloat-abi=*:-mfloat-abi=softfp}"            \
-    " %{!mfpu=*:-mfpu=vfpv3-d16}}"                                     \
-    " %{tthumb2nfp:%{!mfloat-abi=*:-mfloat-abi=soft}}" },               \
+    " %{tarmv7a:%{!marm:%{!mthumb:"                                   \
+    "  %:sony_default(mode " SONY_ARCH_OR_CPU ")}}}"                   \
+    " %{tthumb2|tthumb2nfp:%{!marm:%{!mthumb:-mthumb}}}"               \
+    " %{tarmv7a|tthumb2:%{!mfloat-abi=*:-mfloat-abi=softfp}"           \
+    " %{!mfpu=*:%:sony_default(fpu " SONY_ARCH_OR_CPU ")}}"            \
+    " %{tthumb2nfp:%{!mfloat-abi=*:-mfloat-abi=soft}}" },              \
   ARM_OPTION_DEFAULT_SPECS
 
 /* Libraries live below the dialect root.  Headers use its tool subtree.  */

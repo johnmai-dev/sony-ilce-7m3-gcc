@@ -1528,6 +1528,7 @@ arm*-*-linux-* | arm*-*-uclinuxfdpiceabi)
 	    target_cpu_cname="arm926ej-s"
 	    tm_file="$tm_file arm/sony-linux.h"
 	    extra_options="$extra_options arm/sony-linux.opt"
+	    extra_gcc_objs="$extra_gcc_objs driver-sony.o"
 	    ;;
 	*-androideabi)
 	    tmake_file="$tmake_file arm/t-linux-androideabi"

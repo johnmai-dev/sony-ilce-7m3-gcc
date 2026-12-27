@@ -1,0 +1,90 @@
+# Copyright (C) 2026 Free Software Foundation, Inc.
+
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with GCC; see the file COPYING3.  If not see
+# <http://www.gnu.org/licenses/>.
+
+# Check Sony defaults before ARM canonicalization, including the distinction
+# between a CPU's implicit FPU and the user's explicit ISA extensions.
+if { ![istarget arm-sony-linux-gnueabi] } {
+    return
+}
+
+load_lib gcc-dg.exp
+
+# Board options can override the defaults under test.
+foreach key {multilib_flags cflags} {
+    if { [board_info [target_info name] exists $key] } {
+	set flags [board_info [target_info name] $key]
+	if { [regexp -- {-m(arm|thumb|arch=|cpu=|fpu=|float-abi=|soft-float|hard-float)} $flags]
+	     || [regexp -- {-t(armv7a|thumb2)} $flags] } {
+	    return
+	}
+    }
+}
+
+# Run these generated cases once in a parallel make check.
+if { ![gcc_parallel_test_run_p sony] } {
+    return
+}
+
+dg-init
+
+proc sony_check_target {opts thumb fp neon} {
+    set flags "$opts -DTHUMB=$thumb -DFP=$fp -DNEON=$neon"
+    set test "Sony ARM driver $opts"
+    if { [check_no_compiler_messages_nocache sony object {
+	#if !defined (__ARM_ARCH_7A__) || !defined (__ARM_PCS)
+	#error wrong architecture or calling convention
+	#endif
+	#if defined (__thumb2__) != THUMB || defined (__thumb__) != THUMB
+	#error wrong instruction set
+	#endif
+	#if __ARM_FP != FP || defined (__ARM_NEON) != NEON
+	#error wrong floating-point or SIMD features
+	#endif
+	double mul (double x, double y) { return x * y; }
+    } $flags] } {
+	pass $test
+    } else {
+	fail $test
+    }
+}
+
+foreach {mode thumb fp} {armv7a 0 12 thumb2 1 12 thumb2nfp 1 0} {
+    foreach reset {-march=unset -mcpu=unset} {
+	set opts "-t$mode $reset"
+	sony_check_target $opts $thumb $fp 0
+	set flags "--sysroot=/sdk -print-sysroot $opts"
+	set root [gcc_target_compile "" "" "none" [list "additional_flags=$flags"]]
+	if { [string trim $root] eq "/sdk/$mode" } {
+	    pass "Sony sysroot $opts"
+	} else {
+	    fail "Sony sysroot $opts"
+	}
+    }
+}
+
+sony_check_target "-tarmv7a -march=armv8-a -march=unset" 0 12 0
+sony_check_target "-tthumb2 -mcpu=cortex-a7+nofp -mcpu=unset" 1 12 0
+sony_check_target "-tthumb2 -march=unset -mcpu=cortex-a7+nofp" 1 0 0
+sony_check_target "-tthumb2 -mcpu=unset -march=armv7-a+simd" 1 12 1
+sony_check_target "-tarmv7a -mcpu=cortex-a9" 0 12 0
+sony_check_target "-tthumb2 -march=armv7-a+mp" 1 12 0
+sony_check_target "-tarmv7a -march=armv7-a+nofp" 0 0 0
+sony_check_target "-tthumb2 -march=armv7-a+simd+nofp" 1 0 0
+sony_check_target "-tthumb2 -mfpu=neon -march=armv7-a+nofp" 1 12 1
+sony_check_target "-tarmv7a -mthumb -mfloat-abi=soft" 1 0 0
+sony_check_target "-tthumb2 -marm -mfpu=neon" 0 12 1
+
+dg-finish

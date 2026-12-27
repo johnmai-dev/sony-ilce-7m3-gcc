@@ -199,6 +199,10 @@ arm-common.o: arm-cpu-cdata.h
 
 driver-arm.o: arm-native.h
 
+driver-sony.o: $(srcdir)/config/arm/driver-sony.cc
+	$(COMPILE) $<
+	$(POSTCOMPILE)
+
 PASSES_EXTRA += $(srcdir)/config/arm/arm-passes.def
 
 aarch-bti-insert.o: $(srcdir)/config/arm/aarch-bti-insert.cc \
