@@ -386,7 +386,8 @@ emission of floating point pcs attributes.  */
    Note: --with-mode is not handled here, that has a special rule
    TARGET_MODE_CHECK that also takes into account the selected CPU and
    architecture.  */
-#define OPTION_DEFAULT_SPECS \
+#define OPTION_DEFAULT_SPECS ARM_OPTION_DEFAULT_SPECS
+#define ARM_OPTION_DEFAULT_SPECS \
   {"arch", "%{!march=*|march=unset:"\
       "%{!mcpu=*|mcpu=unset:%<march=* %<mcpu=* -march=%(VALUE)}}" }, \
   {"tune", "%{!mcpu=*|mcpu=unset:%{!mtune=*:-mtune=%(VALUE)}}" }, \
